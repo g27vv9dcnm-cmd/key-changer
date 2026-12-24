@@ -11,7 +11,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    runs-on: macos-26
+    # 新旧 2 つの iOS で確かめる。片方の Mac が混んでいても、もう片方の結果は出る。
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
       run:
@@ -27,7 +32,8 @@ jobs:
       - name: iPhone のシミュレーターを起動する
         run: |
           xcodebuild -version
-          RUNTIME=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform=="iOS" and .isAvailable)] | last | .identifier')
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)  # 使う Xcode に合う版の iOS を選ぶ
+          RUNTIME=$(xcrun simctl list runtimes -j | jq -r --arg v "${SDK%%.*}." '[.runtimes[] | select(.platform=="iOS" and .isAvailable and (.version | startswith($v)))] | last | .identifier')
           TYPE=$(xcrun simctl list runtimes -j | jq -r --arg r "$RUNTIME" '[.runtimes[] | select(.identifier==$r) | .supportedDeviceTypes[] | select(.productFamily=="iPhone")] | last | .identifier')
           echo "$RUNTIME / $TYPE"
           UDID=$(xcrun simctl create KeyChanger "$TYPE" "$RUNTIME")
@@ -55,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ios-result
+          name: ios-result-${{ matrix.os }}
           path: |
             ios/shots
             ios/build.log
