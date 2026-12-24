@@ -1,0 +1,4 @@
+# XcodeGen が project.yml から作るので、保存しない
+*.xcodeproj/
+KeyChanger/Info.plist
+build/

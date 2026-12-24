@@ -1,0 +1,61 @@
+# iPhone アプリを GitHub の Mac で組み立て、テストし、画面の画像を残す
+name: iPhoneアプリ
+on:
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Xcode のプロジェクトを作る
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: iPhone のシミュレーターを起動する
+        run: |
+          xcodebuild -version
+          RUNTIME=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform=="iOS" and .isAvailable)] | last | .identifier')
+          TYPE=$(xcrun simctl list runtimes -j | jq -r --arg r "$RUNTIME" '[.runtimes[] | select(.identifier==$r) | .supportedDeviceTypes[] | select(.productFamily=="iPhone")] | last | .identifier')
+          echo "$RUNTIME / $TYPE"
+          UDID=$(xcrun simctl create KeyChanger "$TYPE" "$RUNTIME")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: 組み立ててテストする
+        run: |
+          set -o pipefail
+          xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger \
+            -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+            -parallel-testing-enabled NO | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|\*\*" 
+      - name: 画面の画像を撮る
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/KeyChanger.app
+          ID=io.github.g27vv9dcnm-cmd.keychanger
+          mkdir -p shots
+          xcrun simctl install "$UDID" "$APP"
+          shoot() { xcrun simctl launch --terminate-running-process "$UDID" "$ID" "${@:2}"; sleep 6; xcrun simctl io "$UDID" screenshot "shots/$1.png"; }
+          xcrun simctl ui "$UDID" appearance light
+          shoot start; shoot song-light -sampleSong
+          xcrun simctl ui "$UDID" appearance dark
+          shoot song-dark -sampleSong
+          xcrun simctl ui "$UDID" content_size accessibility-large
+          shoot song-large-text -sampleSong
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ios-result
+          path: |
+            ios/shots
+            ios/build.log

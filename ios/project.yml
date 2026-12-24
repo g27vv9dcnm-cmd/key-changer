@@ -1,0 +1,47 @@
+# XcodeGen(エックスコードジェン)の設定。Xcode のプロジェクトをこのファイルから作る。
+name: KeyChanger
+options:
+  bundleIdPrefix: io.github.g27vv9dcnm-cmd
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: ja
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  KeyChanger:
+    type: application
+    platform: iOS
+    sources: [KeyChanger]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.g27vv9dcnm-cmd.keychanger
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: KeyChanger/Info.plist
+      properties:
+        CFBundleDisplayName: キー変更
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+  KeyChangerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [KeyChangerTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: KeyChanger
+schemes:
+  KeyChanger:
+    build:
+      targets:
+        KeyChanger: all
+        KeyChangerTests: [test]
+    test:
+      targets: [KeyChangerTests]
