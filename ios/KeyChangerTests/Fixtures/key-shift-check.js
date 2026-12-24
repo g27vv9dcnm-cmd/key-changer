@@ -36,7 +36,7 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   await sleep(600);
   measure();
   await sleep(900);
-  result.steps.push({ semitones, rate, time: video.currentTime, ...measure(), drift: keyShift.drift, muted: video.muted, reallyMuted: reallyMuted() });
+  result.steps.push({ semitones, rate, time: video.currentTime, ...measure(), drift: keyShift.drift, muted: video.muted, reallyMuted: reallyMuted(), status: keyShift.status });
 }
 // 440Hz から 660Hz へ変わる瞬間が、動画の 6 秒の所に来るか
 video.playbackRate = 1; video.currentTime = 4.8; keyShift.set(12);
@@ -48,4 +48,13 @@ video.pause(); await sleep(400);
 result.peakWhenPaused = measure().peak || 0;
 await video.play(); keyShift.set(0); await sleep(600);
 result.after = { muted: video.muted, reallyMuted: reallyMuted(), peak: measure().peak || 0 };
+// 音の部品が動き出さないとき、どの設定のせいかを見分ける
+result.contexts = {};
+for (const [name, options] of [['plain', {}], ['44100', { sampleRate: 44100 }], ['playback', { latencyHint: 'playback' }]]) {
+  const c = new AudioContext(options);
+  await Promise.race([c.resume(), sleep(1000)]);
+  await sleep(300);
+  result.contexts[name] = `${c.state} ${c.sampleRate} ${c.currentTime} latency=${c.outputLatency}`;
+  c.close();
+}
 return JSON.stringify(result);

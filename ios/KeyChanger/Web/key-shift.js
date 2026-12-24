@@ -95,7 +95,9 @@
   const tracks = new WeakMap();       // SourceBuffer → Track
   const tracksOf = new WeakMap();     // MediaSource → [Track]
   const sourceOfURL = new Map();      // blob: の URL → MediaSource
-  const safely = f => { try { f(); } catch (error) { console.warn('keyShift', error); } };
+  let lastError = null;
+  const note = error => { lastError = String(error); console.warn('keyShift', error); };
+  const safely = f => { try { f(); } catch (error) { note(error); } };
 
   const MediaSourceClass = globalThis.ManagedMediaSource ?? globalThis.MediaSource;
   if (MediaSourceClass) {
@@ -332,7 +334,7 @@
     if (busy) return;
     busy = true;
     try { await tick(); }
-    catch (error) { console.error('keyShift', error); if (context) rest(run?.video); [...silenced.keys()].forEach(unsilence); report('failed'); }
+    catch (error) { note(error); if (context) rest(run?.video); [...silenced.keys()].forEach(unsilence); report('failed'); }
     busy = false;
   }
   setInterval(safeTick, 100);
@@ -341,6 +343,16 @@
     set(value) { semitones = value; reported = null; safeTick(); },
     get drift() { return run ? drift(run) : null; },
     get output() { return master; },
+    // うまく動かないときに原因を探すための情報
+    get status() {
+      const video = document.querySelector('video'), track = video && trackOf(video);
+      return {
+        context: context && `${context.state} ${context.sampleRate}Hz ${context.currentTime}`,
+        video: video && `readyState=${video.readyState} paused=${video.paused} seeking=${video.seeking} time=${video.currentTime} rate=${video.playbackRate}`,
+        pieces: track?.pieces.length ?? null, decoded: track?.pieces.filter(p => p.ready).length ?? null,
+        sources: sourceOfURL.size, running: Boolean(run), lastError,
+      };
+    },
   };
   tell('ready');
 })();

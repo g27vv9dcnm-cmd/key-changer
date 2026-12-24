@@ -12,7 +12,8 @@ final class KeyShiftScriptTests: XCTestCase {
     private struct Result: Decodable {
         struct Mute: Decodable { let muted, reallyMuted: Bool; let peak: Double? }
         struct Step: Decodable {
-            let semitones, rate, time, hz, wobble, peak, drift: Double
+            let semitones, rate, time, peak: Double
+            let hz, wobble, drift: Double?
             let muted, reallyMuted: Bool
         }
         let before, after: Mute
@@ -67,15 +68,19 @@ final class KeyShiftScriptTests: XCTestCase {
         let text = try await view.callAsyncJavaScript(String(contentsOf: url, encoding: .utf8),
                                                       arguments: ["tone": tone], contentWorld: .page) as? String
         let json = try XCTUnwrap(text)
-        print("MEASURE", json)
+        print("MEASURE", json, states)
         let result = try JSONDecoder().decode(Result.self, from: Data(json.utf8))
 
         for step in result.steps {
             let name = "\(step.semitones) 半音、速さ \(step.rate)"
             let expected = (step.time < 6 ? 440 : 660) * pow(2, step.semitones / 12)
-            XCTAssertLessThan(abs(1200 * log2(step.hz / expected)), 10, "\(name): \(step.hz)Hz")
-            XCTAssertLessThan(step.wobble, 0.02, "\(name): 音が途切れている")
-            XCTAssertLessThan(abs(step.drift), 0.08, "\(name): 動画とずれている")
+            guard let hz = step.hz, let wobble = step.wobble, let drift = step.drift else {
+                XCTFail("\(name): 音が出ていない")
+                continue
+            }
+            XCTAssertLessThan(abs(1200 * log2(hz / expected)), 10, "\(name): \(hz)Hz")
+            XCTAssertLessThan(wobble, 0.02, "\(name): 音が途切れている")
+            XCTAssertLessThan(abs(drift), 0.08, "\(name): 動画とずれている")
             XCTAssertTrue(step.reallyMuted, "\(name): 元の音が重なっている")
             XCTAssertFalse(step.muted, "\(name): ページに消音と見えている")
         }
