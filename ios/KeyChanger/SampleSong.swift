@@ -3,10 +3,12 @@ import AVFoundation
 
 /// 画面の確認とテストに使う、機械で作った音。製品版には入らない。
 enum SampleSong {
+    static var isRequested: Bool { ProcessInfo.processInfo.arguments.contains("-sampleSong") }
+
     /// 起動時に「-sampleSong」が付いていたら、見本の曲を開いた状態にする
     @MainActor
     static func loadIfRequested(into player: SongPlayer) {
-        guard ProcessInfo.processInfo.arguments.contains("-sampleSong") else { return }
+        guard isRequested else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("sample.wav")
         do {
             try writeTone([(440, 60)], to: url)

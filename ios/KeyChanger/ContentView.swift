@@ -2,36 +2,58 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
-    @Bindable var player: SongPlayer
+    enum Source: String, CaseIterable {
+        case youTube = "YouTube", file = "ファイル"
+    }
+
+    let player: SongPlayer
+    let page: YouTubePage
+    #if DEBUG
+    @State private var source = SampleSong.isRequested ? Source.file : .youTube
+    #else
+    @State private var source = Source.youTube
+    #endif
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("曲の選び方", selection: $source) {
+                ForEach(Source.allCases, id: \.self) { Text($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            switch source {
+            case .youTube: YouTubeView(page: page)
+            case .file: FileView(player: player)
+            }
+        }
+        .background(Theme.background)
+        .tint(Theme.accent)
+        .onChange(of: source) {
+            player.pause()
+            page.pause()
+        }
+    }
+}
+
+private struct FileView: View {
+    let player: SongPlayer
     @State private var isPicking = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("キー変更")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(Theme.text)
-                Text("曲の速さはそのままで、キー(音の高さ)だけを変えます。")
+                Text("iPhoneの中にある曲を、速さはそのままで、キー(音の高さ)だけ変えて聴けます。")
                     .foregroundStyle(Theme.muted)
-
-                if let message = player.errorMessage {
-                    Text(message)
-                        .foregroundStyle(Theme.errorText)
-                        .padding()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.errorBackground, in: .rect(cornerRadius: 14))
-                }
-
+                if let message = player.errorMessage { ErrorCard(message: message) }
                 pickButton
                 if let song = player.song {
                     PlaybackCard(player: player, song: song)
-                    KeyCard(player: player)
+                    KeyCard(key: Bindable(player).key)
                 }
             }
             .padding()
         }
-        .background(Theme.background)
-        .tint(Theme.accent)
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.audio]) { result in
             switch result {
             case .success(let url): Task { await player.open(url) }
@@ -109,8 +131,20 @@ private struct PlaybackCard: View {
     }
 }
 
-private struct KeyCard: View {
-    let player: SongPlayer
+struct ErrorCard: View {
+    let message: String
+
+    var body: some View {
+        Text(message)
+            .foregroundStyle(Theme.errorText)
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.errorBackground, in: .rect(cornerRadius: 14))
+    }
+}
+
+struct KeyCard: View {
+    @Binding var key: KeyChange
 
     var body: some View {
         VStack(spacing: 12) {
@@ -120,24 +154,24 @@ private struct KeyCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack {
                 stepButton("minus", name: "半音下げる", by: -1)
-                Text(player.key.label)
+                Text(key.label)
                     .font(.title.bold().monospacedDigit())
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel("今のキー \(player.key.label)")
+                    .accessibilityLabel("今のキー \(key.label)")
                 stepButton("plus", name: "半音上げる", by: 1)
             }
-            Button("原曲キーに戻す") { player.key = KeyChange(0) }
+            Button("原曲キーに戻す") { key = KeyChange(0) }
                 .frame(minHeight: 44)
-                .disabled(player.key == KeyChange(0))
+                .disabled(key == KeyChange(0))
         }
         .cardStyle()
     }
 
     private func stepButton(_ symbol: String, name: String, by step: Int) -> some View {
-        let next = KeyChange(player.key.semitones + step)
+        let next = KeyChange(key.semitones + step)
         return Button {
-            player.key = next
+            key = next
         } label: {
             Image(systemName: symbol)
                 .font(.title2.bold())
@@ -145,7 +179,7 @@ private struct KeyCard: View {
                 .background(Theme.accentSoft, in: .rect(cornerRadius: 14))
         }
         .accessibilityLabel(name)
-        .disabled(next == player.key)
+        .disabled(next == key)
     }
 }
 
