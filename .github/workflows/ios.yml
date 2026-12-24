@@ -38,7 +38,7 @@ jobs:
           set -o pipefail
           xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger \
             -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-            -parallel-testing-enabled NO | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|\*\*" 
+            -parallel-testing-enabled NO | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|PROBE|\*\*" 
       - name: 画面の画像を撮る
         run: |
           APP=build/Build/Products/Debug-iphonesimulator/KeyChanger.app
