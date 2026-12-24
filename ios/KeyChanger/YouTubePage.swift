@@ -3,7 +3,7 @@ import UIKit
 import WebKit
 
 /// アプリの中で YouTube のページを開き、再生中の音のキーを変える。
-/// ページの見た目や広告には手を加えず、音も保存しない。
+/// ページの見た目や広告には手を加えず、音をファイルに保存することもしない。
 @MainActor
 @Observable
 final class YouTubePage: NSObject {
@@ -15,18 +15,18 @@ final class YouTubePage: NSObject {
     }
 
     @ObservationIgnored let webView: WKWebView
-    /// ページ側のプログラムと混ざらないよう、アプリのプログラムは別の部屋で動かす
-    @ObservationIgnored private let world = WKContentWorld.world(name: "KeyShift")
 
     override init() {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        // キーのボタンはページの外にあるので、ページに触れていなくても音を鳴らせるようにする
+        config.mediaTypesRequiringUserActionForPlayback = []
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
-        KeyShiftScript.install(in: config.userContentController, world: world) { [weak self] state in
+        KeyShiftScript.install(in: config.userContentController) { [weak self] state in
             self?.received(state)
         }
     }
@@ -60,7 +60,7 @@ final class YouTubePage: NSObject {
 
     private func sendKey() {
         guard isOpen else { return }
-        webView.evaluateJavaScript("globalThis.keyShift?.set(\(key.semitones))", in: nil, in: world)
+        webView.evaluateJavaScript("globalThis.keyShift?.set(\(key.semitones))", in: nil, in: KeyShiftScript.world)
     }
 
     private func received(_ state: KeyShiftScript.State) {

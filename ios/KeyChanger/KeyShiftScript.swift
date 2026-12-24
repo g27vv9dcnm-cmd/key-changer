@@ -6,10 +6,12 @@ enum KeyShiftScript {
         case ready, active, failed
     }
 
+    /// ページが受け取る音のデータを扱うので、ページ自身と同じ場所で動かす
+    static let world = WKContentWorld.page
+
     @MainActor
-    static func install(in controller: WKUserContentController, world: WKContentWorld,
-                        onState: @escaping @MainActor (State) -> Void) {
-        let source = "globalThis.keyShiftWorklet = \(quoted(load("pv-shifter")));\n" + load("key-shift")
+    static func install(in controller: WKUserContentController, onState: @escaping @MainActor (State) -> Void) {
+        let source = load("pv-shifter") + "\n" + load("key-shift")
         controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart,
                                               forMainFrameOnly: true, in: world))
         controller.add(Receiver(onState: onState), contentWorld: world, name: "keyShift")
@@ -21,11 +23,6 @@ enum KeyShiftScript {
             preconditionFailure("\(name).js がアプリに入っていません")
         }
         return text
-    }
-
-    /// JavaScript の文字列として書ける形にする
-    private static func quoted(_ text: String) -> String {
-        String(decoding: try! JSONEncoder().encode(text), as: UTF8.self)
     }
 
     private final class Receiver: NSObject, WKScriptMessageHandler {

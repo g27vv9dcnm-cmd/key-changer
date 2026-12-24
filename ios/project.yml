@@ -3,7 +3,7 @@ name: KeyChanger
 options:
   bundleIdPrefix: io.github.g27vv9dcnm-cmd
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "17.1"  # 細切れで届く動画をページの中で扱う仕組み(ManagedMediaSource)が入った版
   developmentLanguage: ja
 settings:
   base:
