@@ -109,25 +109,32 @@
     proto.addSourceBuffer = function (type) {
       const buffer = addSourceBuffer.call(this, type);
       if (isAudio(type)) {
+        wrapBuffer(buffer);
         const track = new Track();
         tracks.set(buffer, track);
         tracksOf.set(this, [...(tracksOf.get(this) ?? []), track]);
       }
       return buffer;
     };
-    const wrap = (name, after) => {
-      const original = SourceBuffer.prototype[name];
-      SourceBuffer.prototype[name] = function (...args) {
-        const track = tracks.get(this), offset = this.timestampOffset;
-        const result = original.apply(this, args); // 失敗したときは、写さずにそのままページへ返す
-        if (track) safely(() => after(track, offset, ...args));
-        return result;
+    // iPhone では SourceBuffer という名前がページから見えないので、最初の1つが作られたときに実物から探す
+    let isWrapped = false;
+    const wrapBuffer = buffer => {
+      if (isWrapped) return;
+      isWrapped = true;
+      const wrap = (name, after) => {
+        const place = owner(buffer, name), original = place[name];
+        place[name] = function (...args) {
+          const track = tracks.get(this), offset = this.timestampOffset;
+          const result = original.apply(this, args); // 失敗したときは、写さずにそのままページへ返す
+          if (track) safely(() => after(track, offset, ...args));
+          return result;
+        };
       };
+      wrap('appendBuffer', (track, offset, data) => track.append(
+        ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data), offset));
+      wrap('abort', track => track.reset());
+      wrap('remove', (track, _, from, to) => track.remove(from, to));
     };
-    wrap('appendBuffer', (track, offset, data) => track.append(
-      ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data), offset));
-    wrap('abort', track => track.reset());
-    wrap('remove', (track, _, from, to) => track.remove(from, to));
     const { createObjectURL, revokeObjectURL } = URL;
     URL.createObjectURL = function (object) {
       const url = createObjectURL.call(this, object);

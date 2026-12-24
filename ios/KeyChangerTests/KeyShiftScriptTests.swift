@@ -25,6 +25,10 @@ final class KeyShiftScriptTests: XCTestCase {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.userContentController.addUserScript(WKUserScript(source: """
+            globalThis.scriptErrors = [];
+            addEventListener("error", e => scriptErrors.push(`${e.message} (${e.lineno})`));
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         KeyShiftScript.install(in: config.userContentController) { [weak self] in self?.states.append($0) }
         view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
         let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
@@ -35,6 +39,15 @@ final class KeyShiftScriptTests: XCTestCase {
               content="script-src 'self'; worker-src 'self'; require-trusted-types-for 'script'"><body><video playsinline></video>
             """, baseURL: YouTubeLink.home)
         while view.isLoading { try await Task.sleep(for: .milliseconds(100)) }
+        try await checkInstalled()
+    }
+
+    /// 組み込めていなければ、原因の分かる形で失敗させる
+    private func checkInstalled() async throws {
+        let problem = try await view.callAsyncJavaScript("""
+            return globalThis.keyShift ? "" : globalThis.scriptErrors.join(" / ") || "組み込まれていない: " + location.href;
+            """, contentWorld: .page) as? String
+        XCTAssertEqual(problem, "")
     }
 
     override func tearDown() async throws {
