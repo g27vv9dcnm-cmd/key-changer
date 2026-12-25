@@ -132,10 +132,10 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(all.waitForExistence(timeout: 5), app.debugDescription)
         shoot("panel-large")
         app.buttons["操作を小さくする"].tap()
-        XCTAssertTrue(all.waitForNonExistence(withTimeout: 5), app.debugDescription)
+        XCTAssertTrue(isGone(all), app.debugDescription)
 
         page.buttons["検索結果"].tap()
-        XCTAssertTrue(keySlider.waitForNonExistence(withTimeout: 5), "動画のないページにも操作が出ている")
+        XCTAssertTrue(isGone(keySlider), "動画のないページにも操作が出ている")
         shoot("panel-hidden")
         page.buttons["次の動画"].tap()
         XCTAssertTrue(keySlider.waitForExistence(timeout: 5), app.debugDescription)
@@ -226,6 +226,12 @@ final class OpenPageTests: XCTestCase {
     private var currentKey: Int? {
         let text = label(startingWith: "今のキー").dropFirst("今のキー ".count)
         return text == "原曲" ? 0 : Int(text.replacingOccurrences(of: "−", with: "-"))
+    }
+
+    /// 5 秒以内に画面から消えたか(同じ働きの命令は、Xcode の版で書き方が違う)
+    private func isGone(_ element: XCUIElement) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter.wait(for: [gone], timeout: 5) == .completed
     }
 
     private func checkNoError() {
