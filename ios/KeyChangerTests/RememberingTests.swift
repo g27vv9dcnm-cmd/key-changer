@@ -45,8 +45,8 @@ final class RememberingTests: XCTestCase {
         page.key = KeyChange(1.3)
         XCTAssertEqual(book.songs, [])
         page.isSlidingKey = false
-        page.key = page.key.snapped
-        XCTAssertEqual(book.songs.map(\.key), [KeyChange(1)])
+        page.key = page.key.rounded
+        XCTAssertEqual(book.songs.map(\.key), [KeyChange(1.3)])
     }
 
     func testReadsSongTitleFromPage() {

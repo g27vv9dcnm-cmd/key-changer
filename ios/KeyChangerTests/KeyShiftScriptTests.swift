@@ -106,7 +106,7 @@ final class KeyShiftScriptTests: XCTestCase {
         let slide = result.slide
         XCTAssertTrue(slide.readyAfterTouch, "指が触れても、変えた音の用意が始まらない")
         XCTAssertGreaterThan(slide.quietest, slide.usual / 2, "スライダーを動かしている間に音が途切れる")
-        for (sound, semitones, name) in [(slide.held, -5.0, "動かしている間"), (slide.released, -4, "離したあと")] {
+        for (sound, semitones, name) in [(slide.held, -5.0, "動かしている間"), (slide.released, -4.6, "離したあと")] {
             let expected = (sound.time < 6 ? 440 : 660) * pow(2, semitones / 12)
             XCTAssertLessThan(abs(1200 * log2(try XCTUnwrap(sound.hz, name) / expected)), 10, "\(name)の高さ")
         }

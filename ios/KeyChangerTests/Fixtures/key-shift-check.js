@@ -95,7 +95,7 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   keyShift.slide?.(-5);
   await watching(700);
   slide.held = await measureAwayFromChange();
-  keyShift.set(-4); // 指を離した
+  keyShift.set(-4.6); // 指を離した(半音の間で止める)
   await watching(900);
   slide.released = await measureAwayFromChange();
   slide.drift = keyShift.drift;

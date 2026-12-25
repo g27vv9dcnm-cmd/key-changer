@@ -40,21 +40,30 @@ final class OpenPageTests: XCTestCase {
     }
 
     /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前の設定で開けること
-    func testSlideSpeedRepeatAndReopenFromBook() {
+    func testSlideSpeedRepeatAndReopenFromBook() throws {
         openVideo("AAAAAAAAAAA")
         app.webViews.buttons["再生する"].tap()
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
 
-        // キー(1 行だけのまま): 指を動かした分だけ動き、離すと、いちばん近い半音で止まる
-        slideKey(to: -5)
-        slideKey(to: 4)
-        slideKey(to: -2)
+        // キー(1 行だけのまま): 指を動かした分だけ動き、離すと、半音の間でもそこで止まる
+        slideKey(to: -5.5)
+        slideKey(to: 3.5)
+        slideKey(to: -2.5)
         shoot("slid")
+
+        // 微調整は 0.1 ずつ。半音のボタンは、次の半音ぴったりに合わせる
+        app.buttons["操作を大きくする"].tap()
+        XCTAssertTrue(app.buttons["キーを0.1上げる"].waitForExistence(timeout: 5), app.debugDescription)
+        let released = try XCTUnwrap(currentKey)
+        for _ in 0..<2 { app.buttons["キーを0.1上げる"].tap() }
+        XCTAssertEqual(try XCTUnwrap(currentKey), released + 0.2, accuracy: 0.01)
+        app.buttons["半音下げる"].tap()
+        XCTAssertEqual(label(startingWith: "今のキー"), "今のキー −3")
+        app.buttons["キーを0.1下げる"].tap()
         let key = label(startingWith: "今のキー")
+        XCTAssertEqual(key, "今のキー −3.1")
 
         // 速さ
-        app.buttons["操作を大きくする"].tap()
-        XCTAssertTrue(app.buttons["少し遅くする"].waitForExistence(timeout: 5), app.debugDescription)
         for _ in 0..<5 { app.buttons["少し遅くする"].tap() }
         XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 95%")
 
@@ -186,18 +195,18 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
     }
 
-    /// キーのスライダーのつまみを持って、その半音の所まで動かす
-    private func slideKey(to target: Int) {
+    /// キーのスライダーのつまみを持って、その高さの所まで動かす。指の位置の細かさの分(0.3)だけ、ずれてもよい
+    private func slideKey(to target: Double) {
         let slider = keySlider
         XCTAssertTrue(slider.exists, app.debugDescription)
         let half = (slider.frame.width - 28) / 2  // つまみの幅(28)の分だけ、動ける範囲は狭い
-        let place = { (semitones: Int) in
+        let place = { (semitones: Double) in
             slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
                 .withOffset(CGVector(dx: half * CGFloat(semitones) / 12, dy: 0))
         }
         place(currentKey ?? 0).press(forDuration: 0.3, thenDragTo: place(target), withVelocity: .slow, thenHoldForDuration: 0.5)
         sleep(1)
-        XCTAssertEqual(currentKey, target, "指を動かした分だけ動いていない: \(label(startingWith: "今のキー"))")
+        XCTAssertEqual(currentKey ?? .nan, target, accuracy: 0.3, "指を離した所で止まっていない: \(label(startingWith: "今のキー"))")
     }
 
     /// 操作の上の端。出ていなければ、画面の下の端。
@@ -223,10 +232,10 @@ final class OpenPageTests: XCTestCase {
 
     private var keySlider: XCUIElement { app.descendants(matching: .any)["キーのスライダー"].firstMatch }
 
-    /// 画面に出ているキー。半音ぴったりで止まっていなければ nil。
-    private var currentKey: Int? {
+    /// 画面に出ているキー
+    private var currentKey: Double? {
         let text = label(startingWith: "今のキー").dropFirst("今のキー ".count)
-        return text == "原曲" ? 0 : Int(text.replacingOccurrences(of: "−", with: "-"))
+        return text == "原曲" ? 0 : Double(text.replacingOccurrences(of: "−", with: "-"))
     }
 
     /// 5 秒以内に画面から消えたか(同じ働きの命令は、Xcode の版で書き方が違う)

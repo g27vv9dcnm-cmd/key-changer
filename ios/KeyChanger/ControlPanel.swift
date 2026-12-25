@@ -35,6 +35,7 @@ struct ControlPanel<Model: Playback>: View {
                 }
             } else {
                 keyRow
+                fineTuneRow
                 speedRow
                 playRow
                 repeatRow
@@ -50,8 +51,8 @@ struct ControlPanel<Model: Playback>: View {
         .padding(.horizontal, place == .overPage ? 8 : 0)
         // 文字がとても大きい設定でも、ページや曲名が隠れきらないようにする
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        // 半音をまたぐたびに、軽く振動する
-        .sensoryFeedback(trigger: playback.key.snapped) { _, _ in playback.isSlidingKey ? .selection : nil }
+        // スライダーが半音ぴったりの所を通るたびに、軽く振動する
+        .sensoryFeedback(trigger: playback.key.semitones.rounded(.down)) { _, _ in playback.isSlidingKey ? .selection : nil }
         .onChange(of: playback.songID) {
             picker.clear()
             notice = nil
@@ -102,13 +103,24 @@ struct ControlPanel<Model: Playback>: View {
             raise: ("半音上げる", playback.key.semitones < KeyChange.range.upperBound)
         ) { isTouching in
             playback.isSlidingKey = isTouching
-            // 触れたら、いまの高さのまま用意を始める。離したら、いちばん近い半音に止める。
-            playback.key = isTouching ? playback.key : playback.key.snapped
+            // 触れたら、いまの高さのまま用意を始める。離したら、その高さで止める。
+            playback.key = isTouching ? playback.key : playback.key.rounded
         } onMove: {
             playback.key = KeyChange($0 * 12)
         } onStep: {
-            playback.key = KeyChange(playback.key.snapped.semitones + $0)
+            playback.key = playback.key.nextSemitone($0)
         }
+    }
+
+    /// 指では合わせにくい細かい高さを、0.1 ずつ合わせる
+    private var fineTuneRow: some View {
+        buttonRow("微調整") {
+            softButton("−0.1") { playback.key = playback.key.fineTuned(-1) }
+                .accessibilityLabel("キーを0.1下げる")
+            softButton("+0.1") { playback.key = playback.key.fineTuned(1) }
+                .accessibilityLabel("キーを0.1上げる")
+        }
+        .buttonRepeatBehavior(.enabled)
     }
 
     private var speedRow: some View {
@@ -151,16 +163,7 @@ struct ControlPanel<Model: Playback>: View {
     // MARK: - リピート
 
     private var repeatRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                Text("リピート").font(.subheadline.bold()).foregroundStyle(Theme.text).fixedSize()
-                repeatButtons
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("リピート").font(.subheadline.bold()).foregroundStyle(Theme.text)
-                HStack(spacing: 8) { repeatButtons }
-            }
-        }
+        buttonRow("リピート") { repeatButtons }
     }
 
     /// いまくり返している区間
@@ -204,6 +207,21 @@ struct ControlPanel<Model: Playback>: View {
                 playback.repeatMode = next
             } else {
                 notice = "「ここまで」は、始まりの位置より0.5秒以上あとで押してください。"
+            }
+        }
+    }
+
+    /// 名前とボタンの 1 行。入りきらないときは、名前を上の段に出す
+    private func buttonRow(_ title: String, @ViewBuilder buttons: () -> some View) -> some View {
+        let name = Text(title).font(.subheadline.bold()).foregroundStyle(Theme.text), content = buttons()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                name.fixedSize()
+                content
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                name
+                HStack(spacing: 8) { content }
             }
         }
     }
