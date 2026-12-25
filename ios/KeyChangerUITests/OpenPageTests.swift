@@ -35,20 +35,16 @@ final class OpenPageTests: XCTestCase {
 
     /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前の設定で開けること
     func testSlideSpeedRepeatAndReopenFromBook() {
-        openVideo()
+        openVideo("AAAAAAAAAAA")
         app.webViews.buttons["再生する"].tap()
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
 
-        // キー: 動かして離すと、いちばん近い半音で止まる
-        let slider = app.descendants(matching: .any)["キー"].firstMatch
-        XCTAssertTrue(slider.exists, app.debugDescription)
-        let from = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        from.press(forDuration: 0.3, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.5)),
-                   withVelocity: .slow, thenHoldForDuration: 0.5)
-        sleep(1)
+        // キー: 指を動かした分だけ動き、離すと、いちばん近い半音で止まる
+        slideKey(to: -5)
+        slideKey(to: 4)
+        slideKey(to: -2)
         shoot("slid")
         let key = label(startingWith: "今のキー")
-        XCTAssertNotNil(key.wholeMatch(of: /今のキー −\d+/), "半音で止まっていない: \(key)")
 
         // 速さ
         for _ in 0..<5 { app.buttons["少し遅くする"].tap() }
@@ -96,13 +92,66 @@ final class OpenPageTests: XCTestCase {
         checkNoError()  // 再生する前からキーが決まっていても、失敗と出さない
     }
 
-    private func openVideo() {
+    /// ページの検索の欄に文字を打つとき、キーの操作がキーボードの上へせり上がって、ページを隠さないこと
+    func testPageStaysVisibleWhileTyping() {
+        openVideo("FFFFFFFFFFF")
+        let page = app.webViews.firstMatch
+        let search = page.descendants(matching: .any).matching(NSPredicate(format: "label == 'ページの検索'")).firstMatch
+        XCTAssertTrue(search.exists, app.debugDescription)
+        search.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "キーボードが出ない: \(app.debugDescription)")
+        app.typeText("abc")
+        sleep(1)
+        shoot("typing-in-page")
+        let visible = min(page.frame.maxY, keyboard.frame.minY) - page.frame.minY
+        XCTAssertGreaterThan(visible, 100, "ページがほとんど見えない(高さ \(visible))")
+        XCTAssertGreaterThan(search.frame.minY, page.frame.minY - 1, "打っている欄が見えない")
+        XCTAssertLessThan(search.frame.maxY, keyboard.frame.minY, "打っている欄がキーボードに隠れている")
+        XCTAssertEqual(search.value as? String, "abc")
+    }
+
+    /// 画面が狭くても、操作の下に出る案内の文が「…」で切れないこと
+    func testNoticeIsNotCutOff() {
+        openVideo("EEEEEEEEEEE")
+        app.buttons["ここまで"].tap()  // 曲の頭なので、「あとで押してください」と案内が出る
+        let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '「ここまで」は'")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), app.debugDescription)
+        let height = notice.frame.height
+        shoot("notice")
+        let needed = (notice.label as NSString).boundingRect(
+            with: CGSize(width: app.frame.width - 32, height: 1000), options: .usesLineFragmentOrigin,
+            attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)], context: nil).height
+        XCTAssertGreaterThan(height, needed * 0.8, "案内の文が途中で切れている")
+    }
+
+    private func openVideo(_ id: String) {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
-        field.typeText("https://youtu.be/AAAAAAAAAAA")
+        field.typeText("https://youtu.be/\(id)")
         app.buttons["開く"].tap()
         XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+    }
+
+    /// キーのスライダーのつまみを持って、その半音の所まで動かす
+    private func slideKey(to target: Int) {
+        let slider = app.descendants(matching: .any)["キー"].firstMatch
+        XCTAssertTrue(slider.exists, app.debugDescription)
+        let half = (slider.frame.width - 28) / 2  // つまみの幅(28)の分だけ、動ける範囲は狭い
+        let place = { (semitones: Int) in
+            slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .withOffset(CGVector(dx: half * CGFloat(semitones) / 12, dy: 0))
+        }
+        place(currentKey ?? 0).press(forDuration: 0.3, thenDragTo: place(target), withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(1)
+        XCTAssertEqual(currentKey, target, "指を動かした分だけ動いていない: \(label(startingWith: "今のキー"))")
+    }
+
+    /// 画面に出ているキー。半音ぴったりで止まっていなければ nil。
+    private var currentKey: Int? {
+        let text = label(startingWith: "今のキー").dropFirst("今のキー ".count)
+        return text == "原曲" ? 0 : Int(text.replacingOccurrences(of: "−", with: "-"))
     }
 
     private func checkNoError() {

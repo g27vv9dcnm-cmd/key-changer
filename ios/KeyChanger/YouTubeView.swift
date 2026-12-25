@@ -51,7 +51,6 @@ struct YouTubeView: View {
                 Spacer()
             }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
         .onChange(of: page.isSoundProblem) { isCopied = false }
     }
 

@@ -17,8 +17,11 @@ final class KeyShiftScriptTests: XCTestCase {
             let muted, reallyMuted: Bool
         }
         struct Slide: Decodable {
-            struct Sound: Decodable { let hz, wobble: Double? }
-            let usual, quietest, time: Double
+            struct Sound: Decodable {
+                let time: Double
+                let hz: Double?
+            }
+            let usual, quietest: Double
             let drift: Double?
             let readyAfterTouch: Bool
             let held, released: Sound
@@ -100,11 +103,13 @@ final class KeyShiftScriptTests: XCTestCase {
             XCTAssertTrue(step.reallyMuted, "\(name): 元の音が重なっている")
             XCTAssertFalse(step.muted, "\(name): ページに消音と見えている")
         }
-        let slide = result.slide, original = slide.time < 6 ? 440.0 : 660
+        let slide = result.slide
         XCTAssertTrue(slide.readyAfterTouch, "指が触れても、変えた音の用意が始まらない")
         XCTAssertGreaterThan(slide.quietest, slide.usual / 2, "スライダーを動かしている間に音が途切れる")
-        XCTAssertLessThan(abs(1200 * log2(try XCTUnwrap(slide.held.hz) / (original * pow(2, -5 / 12)))), 10, "動かしている間の高さ")
-        XCTAssertLessThan(abs(1200 * log2(try XCTUnwrap(slide.released.hz) / (original * pow(2, -4 / 12)))), 10, "離したあとの高さ")
+        for (sound, semitones, name) in [(slide.held, -5.0, "動かしている間"), (slide.released, -4, "離したあと")] {
+            let expected = (sound.time < 6 ? 440 : 660) * pow(2, semitones / 12)
+            XCTAssertLessThan(abs(1200 * log2(try XCTUnwrap(sound.hz, name) / expected)), 10, "\(name)の高さ")
+        }
         XCTAssertLessThan(abs(try XCTUnwrap(slide.drift)), 0.08, "離したあとも動画とずれている")
         XCTAssertFalse(result.ad.runningDuring, "広告の音まで変えている")
         XCTAssertFalse(result.ad.mutedDuring, "広告の音を消している")

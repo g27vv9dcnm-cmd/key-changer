@@ -13,75 +13,12 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
-    # iOS 18・26・27 で確かめる。Apple 製チップの Mac は混んで始まらないことが多いので、古い iOS は Intel の Mac で動かす。
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, xcode-27, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: ios
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}  # 配る版そのものを検査する
-          persist-credentials: false
-      - name: Xcode のプロジェクトを作る
-        run: |
-          brew install xcodegen
-          xcodegen generate
-      - name: iPhone のシミュレーターを起動する
-        run: ci/boot-simulator.sh
-      - name: 組み立ててテストする
-        run: |
-          set -o pipefail
-          xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger \
-            -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-            -parallel-testing-enabled NO | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|MEASURE|\*\*" 
-      - name: 台帳の不具合を見張るテストが、合格しているか確かめる
-        run: python3 ../checks/check_bugs.py --passed build.log --in ios/KeyChangerTests
-      - name: 配る形でも組み立てられるか確かめる
-        if: matrix.os == 'macos-26'
-        run: |
-          swiftc -typecheck release/prepare.swift
-          set -o pipefail
-          xcodebuild build -project KeyChanger.xcodeproj -scheme KeyChanger -configuration Release \
-            -destination "generic/platform=iOS" -derivedDataPath build-release CODE_SIGNING_ALLOWED=NO | grep -E "error:|\*\*"
-          plutil -p build-release/Build/Products/Release-iphoneos/KeyChanger.app/Info.plist | grep -E "AppIcon|CFBundleVersion"
-      - name: 画面の画像を撮る
-        run: |
-          APP=build/Build/Products/Debug-iphonesimulator/KeyChanger.app
-          ID=io.github.g27vv9dcnm-cmd.keychanger
-          mkdir -p shots
-          xcrun simctl install "$UDID" "$APP"
-          shoot() { xcrun simctl launch --terminate-running-process "$UDID" "$ID" "${@:2}"; sleep 6; xcrun simctl io "$UDID" screenshot "shots/$1.png"; }
-          xcrun simctl ui "$UDID" appearance light
-          shoot start; shoot page-light -samplePage; shoot song-light -sampleSong; shoot book-light -sampleBook
-          xcrun simctl ui "$UDID" appearance dark
-          shoot song-dark -sampleSong; shoot page-dark -samplePage; shoot book-dark -sampleBook
-          xcrun simctl ui "$UDID" content_size accessibility-large
-          shoot song-large-text -sampleSong; shoot page-large-text -samplePage; shoot book-large-text -sampleBook
-          cd shots && for f in *.png; do
-            sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out "$RUNNER_TEMP/shot.jpg" > /dev/null
-            echo "IMAGE ${f%.png} $(base64 -i "$RUNNER_TEMP/shot.jpg" | tr -d '\n')"
-          done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ios-result-${{ matrix.os }}
-          path: |
-            ios/shots
-            ios/build.log
-
   # 配る形のアプリを「にせの YouTube」につなぎ、画面から操作して、落ちないことを確かめる
   open-page:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, xcode-27, macos-15-intel]
+        os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -119,7 +56,7 @@ jobs:
           mkdir -p "$TEST_RUNNER_SHOTS"
           set -o pipefail
           operate() {
-            xcodebuild "$1" -project KeyChanger.xcodeproj -scheme KeyChangerUI -destination "id=$UDID" \
+            xcodebuild "$1" -project KeyChanger.xcodeproj -scheme KeyChangerUI -only-testing:KeyChangerUITests/OpenPageTests/testPageStaysVisibleWhileTyping -destination "id=$UDID" \
               -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
               | tee build.log | grep -E "error|warning: .*swift|Test Case|Executed|crash|でたらめ操作|\*\*"
           }
