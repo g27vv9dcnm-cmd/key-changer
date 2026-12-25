@@ -153,6 +153,7 @@ final class OpenPageTests: XCTestCase {
         app.typeText("abc")
         sleep(1)
         shoot("typing-in-page")
+        XCTAssertGreaterThan(panelTop, keyboard.frame.minY, "操作がキーボードの上へせり上がっている")
         let visible = min(page.frame.maxY, panelTop, keyboard.frame.minY) - page.frame.minY
         XCTAssertGreaterThan(visible, 100, "ページがほとんど見えない(高さ \(visible))")
         XCTAssertGreaterThan(search.frame.minY, page.frame.minY - 1, "打っている欄が見えない")
