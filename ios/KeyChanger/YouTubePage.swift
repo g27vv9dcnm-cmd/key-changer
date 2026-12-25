@@ -198,13 +198,16 @@ final class YouTubePage: NSObject, Playback {
     fileprivate func showSample() {
         isOpen = true
         isPlaying = true
+        isApplying = true  // 見本は、マイキー帳に残さない
+        defer { isApplying = false }
+        videoID = "AAAAAAAAAAA"
         speed = Speed(percent: 85)
         repeatMode = .part(from: 42, to: 65)
         key = KeyChange(-2)
         webView.loadHTMLString("""
             <meta name="viewport" content="width=device-width"><body style="margin:0;font:18px sans-serif">
             <div style="background:#888;aspect-ratio:16/9"></div><p style="padding:0 16px">見本のページ</p>
-            """, baseURL: nil)
+            """, baseURL: YouTubeLink.page(from: "https://youtu.be/AAAAAAAAAAA"))
     }
     #endif
 

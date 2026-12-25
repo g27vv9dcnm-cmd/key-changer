@@ -2,19 +2,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>テストの曲 - YouTube</title>
 <body style="margin:0;font:18px sans-serif">
+<input type="search" aria-label="ページの検索" style="display:block;box-sizing:border-box;width:100%;font:inherit;padding:8px 16px">
 <video playsinline style="width:100%;aspect-ratio:16/9;background:#888"></video>
 <p style="padding:0 16px">
 <button id="play" style="font:inherit;padding:12px 20px" disabled>再生する</button>
 <button id="full" style="font:inherit;padding:12px 20px">全画面</button>
 <button id="next" style="font:inherit;padding:12px 20px">次の動画</button>
+<button id="list" style="font:inherit;padding:12px 20px">検索結果</button>
 <p id="state" style="padding:0 16px">準備中</p>
+<div id="more" role="group" aria-label="おすすめの一覧"></div>
+<p style="position:fixed;bottom:0;left:0;right:0;margin:0;padding:12px 16px;background:#311;color:#fff">次の動画の案内</p>
 <script nonce="test">
 // 本物の YouTube と同じように、細切れの映像と音を受け取り、再生ボタンが押されたら再生する。別のページやアプリも開こうとする
-const [video, play, full, next, state] = ['video', '#play', '#full', '#next', '#state'].map(name => document.querySelector(name));
+const [video, play, full, next, list, state] = ['video', '#play', '#full', '#next', '#list', '#state'].map(name => document.querySelector(name));
 const say = text => { state.textContent = text; };
 const once = (target, name) => new Promise(r => target.addEventListener(name, r, { once: true }));
 const failed = error => say('失敗: ' + error);
 const quietly = async action => { try { await action(); } catch (error) { console.log(String(error)); } };
+
+// おすすめの動画が並ぶ、長いページ
+for (let i = 1; i <= 20; i++) {
+  const row = document.createElement('p');
+  row.textContent = 'おすすめ ' + i;
+  row.style.cssText = 'margin:0;padding:24px 16px;background:#d22;color:#fff';
+  row.onclick = () => { document.querySelector('#more').ariaLabel = row.textContent + 'を押した'; };
+  document.querySelector('#more').append(row);
+}
 
 (async () => {
   history.replaceState({}, '', location.href + '&t=0');
@@ -57,5 +70,6 @@ play.onclick = async () => {
 };
 // 本物の YouTube と同じように、ページを読み直さずに場所と題名だけを変える
 next.onclick = () => { history.pushState({}, '', '/watch?v=BBBBBBBBBBB&app=m'); document.title = '次の曲 - YouTube'; };
+list.onclick = () => { history.pushState({}, '', '/results?search_query=a'); document.title = 'a - YouTube'; };
 full.onclick = () => { try { video.webkitEnterFullscreen(); } catch (error) { failed(error); } };
 </script>

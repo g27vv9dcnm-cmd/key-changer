@@ -59,11 +59,11 @@ jobs:
           xcrun simctl install "$UDID" "$APP"
           shoot() { xcrun simctl launch --terminate-running-process "$UDID" "$ID" "${@:2}"; sleep 6; xcrun simctl io "$UDID" screenshot "shots/$1.png"; }
           xcrun simctl ui "$UDID" appearance light
-          shoot start; shoot page-light -samplePage; shoot song-light -sampleSong; shoot book-light -sampleBook
+          shoot start; shoot page-light -samplePage; shoot page-open-light -samplePage -overPagePanelIsSmall '<false/>'; shoot song-light -sampleSong; shoot book-light -sampleBook
           xcrun simctl ui "$UDID" appearance dark
-          shoot song-dark -sampleSong; shoot page-dark -samplePage; shoot book-dark -sampleBook
+          shoot song-dark -sampleSong; shoot page-dark -samplePage; shoot page-open-dark -samplePage -overPagePanelIsSmall '<false/>'; shoot book-dark -sampleBook
           xcrun simctl ui "$UDID" content_size accessibility-large
-          shoot song-large-text -sampleSong; shoot page-large-text -samplePage; shoot book-large-text -sampleBook
+          shoot song-large-text -sampleSong; shoot page-large-text -samplePage; shoot page-open-large-text -samplePage -overPagePanelIsSmall '<false/>'; shoot book-large-text -sampleBook
           cd shots && for f in *.png; do
             sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out "$RUNNER_TEMP/shot.jpg" > /dev/null
             echo "IMAGE ${f%.png} $(base64 -i "$RUNNER_TEMP/shot.jpg" | tr -d '\n')"

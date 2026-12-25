@@ -81,7 +81,7 @@ final class RandomTapsTests: XCTestCase {
         case .cell where Bool.random(using: &dice):
             note("左へなぞる「\(part.name)」")
             point(center).press(forDuration: 0.05, thenDragTo: point(CGPoint(x: frame.minX + 5, y: center.y)))
-        case .textField:
+        case .textField, .searchField:
             let text = Self.texts.randomElement(using: &dice)!
             note("文字を入れる \(text)")
             point(center).tap()
@@ -135,7 +135,7 @@ final class RandomTapsTests: XCTestCase {
 
     private static func isUsable(_ element: XCUIElementSnapshot) -> Bool {
         switch element.elementType {
-        case .button, .cell, .link, .slider, .switch, .textField: true
+        case .button, .cell, .link, .slider, .switch, .textField, .searchField: true
         case .other: !element.label.isEmpty  // 自分で作った部品(キーのスライダーなど)
         default: false
         }

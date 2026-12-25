@@ -5,6 +5,7 @@ struct YouTubeView: View {
     let page: YouTubePage
     @State private var text = ""
     @State private var isCopied = false
+    @State private var panelHeight: CGFloat = 0
     @FocusState private var isTyping: Bool
 
     var body: some View {
@@ -42,8 +43,7 @@ struct YouTubeView: View {
                 .padding([.horizontal, .bottom])
             }
             if page.isOpen {
-                WebPage(webView: page.webView)
-                ControlPanel(playback: page)
+                pageAndPanel
             } else {
                 Text("YouTubeの動画を開き、再生しながらキー(音の高さ)と速さを変えられます。音は保存しません。")
                     .foregroundStyle(Theme.muted)
@@ -53,6 +53,19 @@ struct YouTubeView: View {
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onChange(of: page.isSoundProblem) { isCopied = false }
+    }
+
+    /// 操作は、ページの上に半透明で重ねる。検索や一覧など、動画のないページでは出さない。
+    private var pageAndPanel: some View {
+        let height = page.songID == nil ? 0 : panelHeight, canOverlap = WebPage.canTellCovered
+        return ZStack(alignment: .bottom) {
+            WebPage(webView: page.webView, covered: canOverlap ? height : 0)
+                .padding(.bottom, canOverlap ? 0 : height)
+            if page.songID != nil {
+                ControlPanel(playback: page, place: .overPage)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+            }
+        }
     }
 
     /// 音を変えられなかったときに、原因を探すための情報をコピーする
@@ -72,7 +85,24 @@ struct YouTubeView: View {
 /// WKWebView(アプリの中にページを表示する Apple の部品)を SwiftUI の画面に置く
 private struct WebPage: UIViewRepresentable {
     let webView: WKWebView
+    /// 下の端のうち、操作が重なっている高さ。ページの終わりまで見え、下に固定された部品も隠れないようにする。
+    let covered: CGFloat
+
+    /// 重なっている高さをページに伝えられるか(iOS 26 から)。できないときは、重ねずに並べる。
+    static var canTellCovered: Bool {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { return true }
+        #endif
+        return false
+    }
 
     func makeUIView(context: Context) -> WKWebView { webView }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        view.scrollView.contentInset.bottom = covered
+        view.scrollView.verticalScrollIndicatorInsets.bottom = covered
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { view.obscuredContentInsets.bottom = covered }
+        #endif
+    }
 }

@@ -1,13 +1,29 @@
 import SwiftUI
 
+/// 操作部分を置く場所
+enum PanelPlace: String {
+    /// ページの上に浮かべる。後ろが透けて見え、ふだんは 1 行だけ
+    case overPage
+    /// 曲の下の、画面の端に付ける。ふだんは全部出す
+    case underSong
+}
+
 /// キー・速さ・再生・リピートの操作部分。YouTube とファイルの両方で使う。
 struct ControlPanel<Model: Playback>: View {
     let playback: Model
+    let place: PanelPlace
 
-    @AppStorage("isPanelSmall") private var isSmall = false
+    /// 再生とキーの 1 行だけにしているか。選んだ大きさは次に開いたときも保つ。
+    @AppStorage private var isSmall: Bool
     @State private var picker = RepeatPicker()
     @State private var notice: String?
     @Environment(\.dynamicTypeSize) private var textSize
+
+    init(playback: Model, place: PanelPlace) {
+        self.playback = playback
+        self.place = place
+        _isSmall = AppStorage(wrappedValue: place == .overPage, "\(place.rawValue)PanelIsSmall")
+    }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -23,19 +39,15 @@ struct ControlPanel<Model: Playback>: View {
                 playRow
                 repeatRow
                 if let notice {
-                    Text(notice).font(.footnote).foregroundStyle(Theme.errorText)
+                    WholeText(notice).font(.footnote).foregroundStyle(Theme.errorText)
                 }
             }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
-        .background {
-            UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20)
-                .fill(Theme.card)
-                .shadow(color: .black.opacity(0.12), radius: 8, y: -2)
-                .ignoresSafeArea(edges: .bottom)
-        }
+        .background { panelBackground.onTapGesture {} }  // すき間を押しても、後ろのページへ抜けないようにする
+        .padding(.horizontal, place == .overPage ? 8 : 0)
         // 文字がとても大きい設定でも、ページや曲名が隠れきらないようにする
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         // 半音をまたぐたびに、軽く振動する
@@ -48,6 +60,22 @@ struct ControlPanel<Model: Playback>: View {
             guard notice != nil else { return }
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { notice = nil }
+        }
+    }
+
+    @ViewBuilder private var panelBackground: some View {
+        switch place {
+        case .overPage:
+            // すりガラスに、文字が読める分だけ色を重ねる
+            RoundedRectangle(cornerRadius: 20)
+                .fill(.ultraThinMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 20).fill(Theme.card.opacity(0.35)))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.muted.opacity(0.3)))
+        case .underSong:
+            UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20)
+                .fill(Theme.card)
+                .shadow(color: .black.opacity(0.12), radius: 8, y: -2)
+                .ignoresSafeArea(edges: .bottom)
         }
     }
 
@@ -69,7 +97,7 @@ struct ControlPanel<Model: Playback>: View {
     private var keyRow: some View {
         SliderRow(
             title: "キー", value: playback.key.label, valueLabel: "今のキー \(playback.key.label)",
-            position: playback.key.semitones / 12, isSmall: isSmall || textSize.isAccessibilitySize == false,
+            position: playback.key.semitones / 12, layout: isSmall ? .narrow : textSize.isAccessibilitySize ? .twoLines : .oneLine,
             lower: ("半音下げる", playback.key.semitones > KeyChange.range.lowerBound),
             raise: ("半音上げる", playback.key.semitones < KeyChange.range.upperBound)
         ) { isTouching in
@@ -86,7 +114,7 @@ struct ControlPanel<Model: Playback>: View {
     private var speedRow: some View {
         SliderRow(
             title: "速さ", value: playback.speed.label, valueLabel: "今の速さ \(playback.speed.label)",
-            position: playback.speed.position, isSmall: textSize.isAccessibilitySize == false,
+            position: playback.speed.position, layout: textSize.isAccessibilitySize ? .twoLines : .oneLine,
             lower: ("少し遅くする", playback.speed.percent > Speed.range.lowerBound),
             raise: ("少し速くする", playback.speed.percent < Speed.range.upperBound)
         ) { _ in
@@ -197,23 +225,41 @@ struct ControlPanel<Model: Playback>: View {
 
 /// 「名前・−・スライダー・+・いまの値」の 1 行
 private struct SliderRow: View {
+    enum Layout {
+        case oneLine
+        case twoLines  // 文字が大きいとき。名前と値を上の段に分ける
+        case narrow    // 再生ボタンと並べるとき。スライダーが短くならないように、名前は値の上に小さく出す
+    }
+
     let title: String, value: String, valueLabel: String
     let position: Double
-    /// 1 行に並べるか。文字が大きいときは、名前と値を上の段に分ける。
-    let isSmall: Bool
+    let layout: Layout
     let lower: (name: String, isEnabled: Bool), raise: (name: String, isEnabled: Bool)
     let onTouch: (Bool) -> Void
     let onMove: (Double) -> Void
     let onStep: (Double) -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        if isSmall {
+        switch layout {
+        case .oneLine:
             HStack(spacing: 8) {
                 titleText.frame(width: 40, alignment: .leading)
                 slider
                 valueText.frame(width: 56, alignment: .trailing)
             }
-        } else {
+        case .narrow:
+            HStack(spacing: 8) {
+                slider
+                VStack(spacing: 0) {
+                    if !textSize.isAccessibilitySize {
+                        Text(title).font(.caption2).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                    }
+                    valueText
+                }
+                .frame(width: 48)
+            }
+        case .twoLines:
             VStack(spacing: 0) {
                 HStack {
                     titleText
