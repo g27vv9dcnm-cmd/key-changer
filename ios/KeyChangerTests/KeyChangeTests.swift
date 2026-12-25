@@ -73,10 +73,11 @@ final class KeyChangeTests: XCTestCase {
         for percent in [50, 100, 200] {
             _ = try await render([(440, 4)], seconds: 1.5) {
                 $0.speed = Speed(percent: percent)
-            } atEnd: { graph in
+            } atEnd: { graph, seconds in
                 let position = Double(try XCTUnwrap(graph.position, "位置が分からない")) / 44_100
-                print("MEASURE 位置 \(percent)%: \(position)")
-                XCTAssertEqual(position, 1.5 * Double(percent) / 100, accuracy: 0.25, "\(percent)%")
+                print("MEASURE 位置 \(percent)%: \(position)、鳴らした時間 \(seconds)")
+                // 速さを変える部品が少し先まで読み込むので、そのぶん(約 0.1 秒)だけ先の位置になる
+                XCTAssertEqual(position, seconds * Double(percent) / 100, accuracy: 0.15, "\(percent)%")
             }
         }
     }
@@ -140,7 +141,7 @@ final class KeyChangeTests: XCTestCase {
     /// スピーカーから音を出さずに、結果だけを計算する
     private func render(_ parts: [(Double, Double)], seconds: Double, sampleRate: Double = 44_100, start: AVAudioFramePosition = 0,
                         loop: Range<AVAudioFramePosition>? = nil, prepare: (KeyChangeGraph) -> Void,
-                        atEnd: (KeyChangeGraph) throws -> Void = { _ in }) async throws -> [Float] {
+                        atEnd: (KeyChangeGraph, _ seconds: Double) throws -> Void = { _, _ in }) async throws -> [Float] {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: url) }
         try SampleSong.writeTone(parts.map { (hz: $0.0, seconds: $0.1) }, to: url, sampleRate: sampleRate)
@@ -164,7 +165,7 @@ final class KeyChangeTests: XCTestCase {
             output.append(contentsOf: UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
             if loop != nil { try await Task.sleep(for: .milliseconds(10)) }  // 次の周を予約する時間をあげる
         }
-        try atEnd(graph)
+        try atEnd(graph, Double(output.count) / sampleRate)  // まとめて計算するので、頼んだ秒数より少し長い
         graph.stop()
         graph.engine.stop()
         return output

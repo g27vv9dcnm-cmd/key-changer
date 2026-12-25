@@ -133,8 +133,9 @@ final class YouTubePage: NSObject, Playback {
 
     /// ページの題名から「 - YouTube」を除く。まだ曲の名前になっていなければ nil。
     static func songTitle(_ pageTitle: String?) -> String? {
-        var title = (pageTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var title = pageTitle ?? ""
         if title.hasSuffix(" - YouTube") { title.removeLast(" - YouTube".count) }
+        title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty || title == "YouTube" ? nil : title
     }
 

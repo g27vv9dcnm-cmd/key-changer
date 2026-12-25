@@ -46,12 +46,9 @@ struct CenterSlider: View {
                 })
         }
         .frame(height: 44)
-        // 電話などで指の動きが途中で打ち切られたときも、離したものとして扱う
-        .onChange(of: isTouching) {
-            guard !isTouching, startPosition != nil else { return }
-            startPosition = nil
-            onTouch(false)
-        }
+        // 電話や画面の切り替えで指の動きが途中で打ち切られたときも、離したものとして扱う
+        .onChange(of: isTouching) { if !isTouching { release() } }
+        .onDisappear(perform: release)
         .accessibilityElement()
         .accessibilityLabel(name)
         .accessibilityValue(valueText)
@@ -62,5 +59,11 @@ struct CenterSlider: View {
             @unknown default: break
             }
         }
+    }
+
+    private func release() {
+        guard startPosition != nil else { return }
+        startPosition = nil
+        onTouch(false)
     }
 }
