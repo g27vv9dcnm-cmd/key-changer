@@ -24,6 +24,7 @@ final class SongBook {
     /// 新しく使った順
     private(set) var songs: [SavedSong] = []
     @ObservationIgnored private let file: URL
+    @ObservationIgnored private var saving: Task<Void, Never>?
 
     init(file: URL = URL.applicationSupportDirectory.appendingPathComponent("songbook.json")) {
         self.file = file
@@ -46,7 +47,7 @@ final class SongBook {
         songs.removeAll { $0.id == song.id }
         songs.append(song)
         songs.sort { $0.lastUsed > $1.lastUsed }
-        save()
+        saveSoon()
     }
 
     func remove(_ id: String) {
@@ -54,7 +55,18 @@ final class SongBook {
         save()
     }
 
-    private func save() {
+    /// スライダーを動かしている間に何度も書かないよう、落ち着いてから書く
+    private func saveSoon() {
+        saving?.cancel()
+        saving = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.5))
+            if !Task.isCancelled { self?.save() }
+        }
+    }
+
+    /// いますぐ書く。アプリが後ろに回るときにも呼ぶ。
+    func save() {
+        saving?.cancel()
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(songs).write(to: file, options: .atomic)
     }

@@ -28,6 +28,7 @@ final class SongBookTests: XCTestCase {
         let book = SongBook(file: file)
         book.remember(saved)
         book.remember(fromFile)
+        book.save()
         XCTAssertEqual(SongBook(file: file).songs, [fromFile, saved], "新しい順に、同じ中身で戻る")
         XCTAssertEqual(SongBook(file: file).song("youtube:A"), saved)
         XCTAssertNil(SongBook(file: file).song("youtube:C"))
@@ -50,6 +51,14 @@ final class SongBookTests: XCTestCase {
         XCTAssertEqual(book.songs, [song("A", key: 4, usedAt: 3), song("B", key: 1, usedAt: 2)])
     }
 
+    /// 保存のボタンを押さなくても、少し待てば残る
+    func testSavesByItself() async throws {
+        let book = SongBook(file: file)
+        book.remember(song("A", key: 1))
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(SongBook(file: file).songs, [song("A", key: 1)])
+    }
+
     func testRemovesSong() {
         let book = SongBook(file: file)
         book.remember(song("A", key: 1))
@@ -64,6 +73,7 @@ final class SongBookTests: XCTestCase {
         let book = SongBook(file: file)
         XCTAssertEqual(book.songs, [])
         book.remember(song("A", key: 1))
+        book.save()
         XCTAssertEqual(SongBook(file: file).songs.count, 1)
         let names = try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path)
         XCTAssertEqual(names.count, 2, "こわれた方も、別の名前で残す: \(names)")

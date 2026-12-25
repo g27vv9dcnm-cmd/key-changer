@@ -204,12 +204,21 @@
   // MP4 だと名乗る先頭の箱(ftyp)。これがないと、iPhone は音の波に戻せない
   const FTYP = Uint8Array.from('\0\0\0\x1cftypiso5\0\0\x02\0iso5iso6mp41', c => c.charCodeAt(0));
 
+  const toWave = async (audio, init, parts) => audio.decodeAudioData(await new Blob([FTYP, init.data, ...parts]).arrayBuffer());
+
+  // 波に戻す部品は、初めて使うときだけ起動に時間がかかる。再生が始まったら、キーを変える前に1度だけ動かしておく
+  let isWarm = null; // null: まだ、false: 途中、true: 済んだ
+  function warmUp({ pieces: [piece] }) {
+    if (isWarm !== null) return;
+    isWarm = false;
+    toWave(new OfflineAudioContext(2, 1, 44100), piece.init, piece.parts).catch(note).finally(() => { isWarm = true; });
+  }
+
   // 1切れを音の波に戻す。つなぎ目が切れないよう、1つ前の切れ端と続けて戻し、終わりの位置でそろえる。
   function decode(track, piece) {
     piece.sound ??= (async () => {
       const before = track.pieces.find(p => p !== piece && p.init === piece.init && Math.abs(p.to - piece.from) < 0.01);
-      const blob = new Blob([FTYP, piece.init.data, ...(before?.parts ?? []), ...piece.parts]);
-      const buffer = await context.decodeAudioData(await blob.arrayBuffer());
+      const buffer = await toWave(context, piece.init, [...(before?.parts ?? []), ...piece.parts]);
       piece.ready = {
         end: Math.round(piece.to * context.sampleRate), length: buffer.length,
         left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0),
@@ -328,8 +337,10 @@
     if (video) unsilence(video);
   }
 
-  // 位置を移したら、前の位置の音はすぐ止める(元の音は消したまま、新しい位置の用意ができるのを待つ)
-  document.addEventListener('seeking', event => { if (run?.video === event.target) { end(run); run = null; } }, true);
+  // 位置を移したときや止めたときは、鳴っている音をすぐ止める(元の音は消したまま、続きの用意ができるのを待つ)
+  for (const name of ['seeking', 'pause']) {
+    document.addEventListener(name, event => { if (run?.video === event.target) { end(run); run = null; } }, true);
+  }
 
   // いまの音を作り直す必要があるか
   const isStale = (run, video, track) => run.video !== video || run.track !== track || run.plan !== plan || run.rate !== video.playbackRate
@@ -340,7 +351,13 @@
     const video = [...document.querySelectorAll('video')].find(v => !v.paused && !v.ended);
     for (const other of [...silenced.keys()]) if (other !== video && !other.paused) unsilence(other);
     const isOriginal = (semitones === 0 && plan === STEADY) || document.querySelector('.ad-showing');
-    if (isOriginal) { if (run || silenced.size) { rest(); [...silenced.keys()].forEach(unsilence); } waitingSince = null; return; }
+    if (isOriginal) {
+      if (run || silenced.size) { rest(); [...silenced.keys()].forEach(unsilence); }
+      waitingSince = null;
+      const track = video && trackOf(video);
+      if (track) warmUp(track);
+      return;
+    }
     if (!video || video.seeking || video.readyState < 3) { end(run); run = null; waitingSince = null; return; }
     if (!context) prepareContext();
     if (context.state !== 'running') { context.resume(); }
@@ -405,7 +422,7 @@
         context: context && `${context.state} ${context.sampleRate}Hz ${context.currentTime}`,
         video: video && `readyState=${video.readyState} paused=${video.paused} seeking=${video.seeking} time=${video.currentTime} rate=${video.playbackRate}`,
         pieces: track?.pieces.length ?? null, decoded: track?.pieces.filter(p => p.ready).length ?? null,
-        sources: sourceOfURL.size, running: Boolean(run), lastError,
+        sources: sourceOfURL.size, running: Boolean(run), warm: isWarm === true, lastError,
       };
     },
   };

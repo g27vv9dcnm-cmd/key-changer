@@ -29,6 +29,11 @@ const measure = () => {
   // 音が途切れたり、つなぎ目で雑音が出たりすると、波の間隔が乱れる
   return { hz: rate / mean, wobble: Math.max(...gaps.map(g => Math.abs(g / mean - 1))), peak };
 };
+// 初めて音を波に戻すときは、部品の起動に時間がかかる(iOS 27 のシミュレーターで 0.1〜1.8 秒)。
+// 再生が始まったら、キーを変える前に済ませておくか。
+for (const from = performance.now(); !keyShift.status.warm && performance.now() - from < 8000;) await sleep(50);
+result.warm = keyShift.status.warm;
+result.quietBeforeChange = keyShift.output === null; // まだ音の出口は作らない
 // 最初にキーを変えたとき、すぐ要る所だけを波に戻して鳴らし始めるか。
 // 何秒も先の分まで待つと、波に戻すのが遅い端末では、キーを変えても音がなかなか変わらない。
 {
@@ -113,8 +118,9 @@ meter.fftSize = 2048;
 while (video.currentTime < 5.5) await sleep(20);
 result.changeAt = null;
 while (video.currentTime < 6.6) { if (measure().hz > 1100) { result.changeAt = video.currentTime; break; } await sleep(5); }
-video.pause(); await sleep(400);
-result.peakWhenPaused = measure().peak || 0;
+video.pause();
+result.runningWhenPaused = await new Promise(r => setTimeout(() => r(keyShift.status.running), 50));
+for (const from = performance.now(); performance.now() - from < 1500;) { await sleep(100); result.peakWhenPaused = measure().peak || 0; if (result.peakWhenPaused < 0.001) break; }
 await video.play(); keyShift.set(0); await sleep(600);
 result.after = { muted: video.muted, reallyMuted: reallyMuted(), peak: measure().peak || 0 };
 return JSON.stringify(result);

@@ -5,6 +5,19 @@ import AVFoundation
 enum SampleSong {
     static var isRequested: Bool { ProcessInfo.processInfo.arguments.contains("-sampleSong") }
 
+    static var isBookRequested: Bool { ProcessInfo.processInfo.arguments.contains("-sampleBook") }
+
+    /// 見本の曲が入ったマイキー帳
+    @MainActor
+    static func book() -> SongBook {
+        let book = SongBook(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json"))
+        book.remember(SavedSong(id: "file:1", title: "カラオケ練習用", source: .file(bookmark: Data()), key: KeyChange(2),
+                                repeatMode: .song, lastUsed: .now.addingTimeInterval(-60)))
+        book.remember(SavedSong(id: "youtube:1", title: "とても長い名前の曲(ピアノとバイオリンのための見本)フルサイズ", source: .youTube(id: "1"),
+                                key: KeyChange(-3), speed: Speed(percent: 85), repeatMode: .part(from: 42, to: 65), lastUsed: .now))
+        return book
+    }
+
     /// 起動時に「-sampleSong」が付いていたら、見本の曲を開いた状態にする
     @MainActor
     static func loadIfRequested(into player: SongPlayer) {
@@ -14,6 +27,7 @@ enum SampleSong {
             try writeTone([(440, 60)], to: url)
             try player.load(Song(title: "サンプル曲", url: url, duration: 60))
             player.key = KeyChange(3)
+            player.speed = Speed(percent: 85)
             player.seek(to: 21)
         } catch {
             player.show(error)

@@ -32,6 +32,80 @@ final class OpenPageTests: XCTestCase {
         checkPagePlaysAndKeyChanges("pasted")
     }
 
+    /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前の設定で開けること
+    func testSlideSpeedRepeatAndReopenFromBook() {
+        openVideo()
+        app.webViews.buttons["再生する"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
+
+        // キー: 動かして離すと、いちばん近い半音で止まる
+        let slider = app.descendants(matching: .any)["キー"].firstMatch
+        XCTAssertTrue(slider.exists, app.debugDescription)
+        let from = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.3, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(1)
+        shoot("slid")
+        let key = label(startingWith: "今のキー")
+        XCTAssertNotNil(key.wholeMatch(of: /今のキー −\d+/), "半音で止まっていない: \(key)")
+
+        // 速さ
+        for _ in 0..<5 { app.buttons["少し遅くする"].tap() }
+        XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 95%")
+
+        // 再生と一時停止、5 秒
+        app.buttons["5秒進む"].tap()
+        app.buttons["一時停止"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["停止中"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["再生"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 10), app.debugDescription)
+
+        // くり返し
+        for _ in 0..<3 { app.buttons["5秒戻る"].tap() }  // 曲の頭まで戻す(見本の曲は 12 秒で頭に戻るため)
+        app.buttons["ここから"].tap()
+        sleep(2)
+        app.buttons["ここまで"].tap()
+        let stop = app.buttons["区間のくり返しをやめる"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(4)
+        shoot("repeating")
+        XCTAssertTrue(app.webViews.staticTexts["再生中"].exists, app.debugDescription)
+
+        // 別の動画へ移ったら、元のまま。
+        app.webViews.buttons["次の動画"].tap()
+        XCTAssertTrue(app.staticTexts["今のキー 原曲"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 100%")
+        XCTAssertFalse(stop.exists)
+        sleep(2)
+
+        // 開き直して、マイキー帳から
+        app.terminate()
+        app.launch()
+        app.buttons["マイキー帳"].tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'テストの曲'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 10), app.debugDescription)
+        shoot("book")
+        saved.tap()
+        XCTAssertTrue(app.staticTexts[key].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 95%")
+        XCTAssertTrue(stop.exists)
+        XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+        shoot("reopened")
+    }
+
+    private func openVideo() {
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
+        field.tap()
+        field.typeText("https://youtu.be/AAAAAAAAAAA")
+        app.buttons["開く"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+    }
+
+    private func label(startingWith text: String) -> String {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.label
+    }
+
     private func checkPagePlaysAndKeyChanges(_ name: String) {
         XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
         shoot("\(name)-opened")

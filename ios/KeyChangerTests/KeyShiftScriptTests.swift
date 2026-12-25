@@ -31,7 +31,8 @@ final class KeyShiftScriptTests: XCTestCase {
         let changeAt: Double?
         let peakWhenPaused, loudestWhenSlow: Double
         let decodedAtStart: Int
-        let runningBeforeSeek, stopsWhenSeeking: Bool
+        let runningBeforeSeek, stopsWhenSeeking, runningWhenPaused: Bool
+        let warm, quietBeforeChange: Bool
     }
 
     override func setUp() async throws {
@@ -83,6 +84,8 @@ final class KeyShiftScriptTests: XCTestCase {
         print("MEASURE", json, states)
         let result = try JSONDecoder().decode(Result.self, from: Data(json.utf8))
 
+        XCTAssertTrue(result.warm, "再生が始まっても、音を波に戻す準備をしていない")
+        XCTAssertTrue(result.quietBeforeChange, "キーを変える前から、音の出口を作っている")
         XCTAssertLessThan(result.decodedAtStart, 5, "何秒も先の分まで波に戻してから鳴らし始めている(1つが1秒ぶん)")
         for step in result.steps {
             let name = "\(step.semitones) 半音、速さ \(step.rate)"
@@ -110,6 +113,7 @@ final class KeyShiftScriptTests: XCTestCase {
         XCTAssertLessThan(result.loudestWhenSlow, 0.45, "処理が遅いと音が二重に鳴る(元の大きさは 0.36)")
         XCTAssertTrue(result.runningBeforeSeek)
         XCTAssertTrue(result.stopsWhenSeeking, "位置を移しても、前の位置の音が鳴り続けている")
+        XCTAssertFalse(result.runningWhenPaused, "止めたのに、すぐには止まらない")
         XCTAssertLessThan(result.peakWhenPaused, 0.001, "止めても音が残っている")
         XCTAssertFalse(result.after.reallyMuted, "原曲キーに戻したら元の音に戻る")
         XCTAssertLessThan(try XCTUnwrap(result.after.peak), 0.001, "原曲キーに戻しても変えた音が残っている")

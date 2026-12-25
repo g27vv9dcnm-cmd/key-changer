@@ -2,8 +2,9 @@ import SwiftUI
 import WebKit
 
 struct YouTubeView: View {
-    @Bindable var page: YouTubePage
+    let page: YouTubePage
     @State private var text = ""
+    @State private var isCopied = false
     @FocusState private var isTyping: Bool
 
     var body: some View {
@@ -31,17 +32,34 @@ struct YouTubeView: View {
             }
             .padding(.horizontal)
             if let message = page.errorMessage {
-                ErrorCard(message: message).padding([.horizontal, .bottom])
+                VStack(spacing: 4) {
+                    ErrorCard(message: message)
+                    if page.isSoundProblem {
+                        Button(isCopied ? "コピーしました" : "情報をコピー", action: copyDetails)
+                            .frame(minHeight: 44)
+                    }
+                }
+                .padding([.horizontal, .bottom])
             }
             if page.isOpen {
                 WebPage(webView: page.webView)
-                KeyCard(key: $page.key).padding(8)
+                ControlPanel(playback: page)
             } else {
-                Text("YouTubeの動画を開き、再生しながらキー(音の高さ)を変えられます。音は保存しません。")
+                Text("YouTubeの動画を開き、再生しながらキー(音の高さ)と速さを変えられます。音は保存しません。")
                     .foregroundStyle(Theme.muted)
                     .padding()
                 Spacer()
             }
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onChange(of: page.isSoundProblem) { isCopied = false }
+    }
+
+    /// 音を変えられなかったときに、原因を探すための情報をコピーする
+    private func copyDetails() {
+        Task {
+            UIPasteboard.general.string = await page.details()
+            isCopied = true
         }
     }
 

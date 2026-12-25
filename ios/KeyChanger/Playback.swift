@@ -1,0 +1,37 @@
+import Foundation
+import Observation
+
+/// 操作部分(ControlPanel)から動かせるもの。YouTube のページと、音声ファイルの再生が当てはまる。
+@MainActor
+protocol Playback: AnyObject, Observable {
+    /// いまの曲を見分ける番号。曲を開いていなければ nil。
+    var songID: String? { get }
+    var isPlaying: Bool { get }
+    var key: KeyChange { get set }
+    /// キーのスライダーに指が触れているか
+    var isSlidingKey: Bool { get set }
+    var speed: Speed { get set }
+    var repeatMode: Repeat { get set }
+
+    func togglePlay()
+    func skip(_ seconds: TimeInterval)
+    /// いまの位置(秒)。広告の間など、分からないときは nil。
+    func now() async -> TimeInterval?
+}
+
+extension Playback {
+    /// 覚えておいた設定に変える。初めての曲なら、元のまま(原曲・100%・くり返しなし)にする。
+    func apply(_ saved: SavedSong?) {
+        key = saved?.key ?? KeyChange(0)
+        speed = saved?.speed ?? Speed(percent: 100)
+        repeatMode = saved?.repeatMode ?? .off
+    }
+}
+
+extension TimeInterval {
+    /// 「1:05」の形
+    var clock: String {
+        let seconds = isFinite ? max(Int(self), 0) : 0
+        return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
+    }
+}

@@ -1,26 +1,37 @@
 import AVFoundation
 import Observation
 
-/// 曲の再生・一時停止・頭出し・キー変更をまとめて受け持つ
+/// 音声ファイルの再生・一時停止・頭出し・キー・速さ・くり返しをまとめて受け持つ
 @MainActor
 @Observable
-final class SongPlayer {
+final class SongPlayer: Playback {
     private(set) var song: Song?
     private(set) var isPlaying = false
     private(set) var isLoading = false
     var errorMessage: String?
 
     var key = KeyChange(0) {
-        didSet { graph.key = key }
+        didSet {
+            graph.key = key
+            remember()
+        }
+    }
+
+    var isSlidingKey = false {
+        didSet { remember() }
     }
 
     var speed = Speed(percent: 100) {
-        didSet { graph.speed = speed }
+        didSet {
+            graph.speed = speed
+            remember()
+        }
     }
 
     /// 再生中に変えたら、いまの位置から新しいくり返し方で鳴らし直す
     var repeatMode = Repeat.off {
         didSet {
+            remember()
             guard repeatMode != oldValue, isPlaying else { return }
             pause()
             play()
@@ -32,21 +43,34 @@ final class SongPlayer {
     /// 今の再生を始めた位置(コマ数)。止まっているときは、次に再生する位置。
     private var startFrame: AVAudioFramePosition = 0
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private let book: SongBook?
+    /// 覚えておいた設定を当てている間は、覚え直さない
+    @ObservationIgnored private var isApplying = false
 
-    init() {
+    init(book: SongBook? = nil) {
+        self.book = book
         observeInterruptions()
     }
 
     // MARK: - 曲を開く
 
     func open(_ source: URL) async {
+        await open { try SongImporter.importSong(from: source) }
+    }
+
+    /// マイキー帳の曲を、元のファイルの場所の控えから開く
+    func open(bookmark: Data) async {
+        await open { try SongImporter.importSong(from: bookmark) }
+    }
+
+    private func open(_ importSong: @escaping @Sendable () throws -> Song) async {
         guard !isLoading else { return }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
             // コピーに時間がかかっても画面が固まらないよう、裏で行う
-            let newSong = try await Task.detached { try SongImporter.importSong(from: source) }.value
+            let newSong = try await Task.detached { try importSong() }.value
             try load(newSong)
         } catch {
             show(error)
@@ -62,12 +86,24 @@ final class SongPlayer {
         file = newFile
         song = newSong
         startFrame = 0
-        key = KeyChange(0)
-        speed = Speed(percent: 100)
-        repeatMode = .off
+        isApplying = true
+        apply(songID.flatMap { book?.song($0) })
+        isApplying = false
+        remember()
+    }
+
+    var songID: String? { song.map { "file:" + ($0.contentID ?? $0.url.path) } }
+
+    /// いまの曲の設定をマイキー帳に残す
+    private func remember() {
+        guard !isApplying, !isSlidingKey, let song, song.contentID != nil, let bookmark = song.bookmark, let songID else { return }
+        book?.remember(SavedSong(id: songID, title: song.title, source: .file(bookmark: bookmark),
+                                 key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now))
     }
 
     // MARK: - 再生
+
+    func togglePlay() { isPlaying ? pause() : play() }
 
     func play() {
         guard let file, !isPlaying else { return }
@@ -108,6 +144,8 @@ final class SongPlayer {
         guard let file else { return 0 }
         return Double(currentFrame) / file.processingFormat.sampleRate
     }
+
+    func now() async -> TimeInterval? { song == nil ? nil : currentTime }
 
     func show(_ error: Error) {
         errorMessage = (error as? SongError)?.errorDescription ?? SongError.unreadable.errorDescription

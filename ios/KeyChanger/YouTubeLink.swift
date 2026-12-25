@@ -10,6 +10,9 @@ enum YouTubeLink {
             .flatMap { URL(string: "https://m.youtube.com/watch?v=\($0)") }
     }
 
+    /// 動画のページなら、その動画の番号
+    static func videoID(of url: URL) -> String? { videoID(in: url.absoluteString) }
+
     /// アプリの中で開いてよいページか(YouTube と、同意・ログインに使う Google のページだけ)
     static func isAllowed(_ url: URL) -> Bool {
         if url.scheme == "about" { return true }

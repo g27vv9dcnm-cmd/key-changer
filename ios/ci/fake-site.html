@@ -1,15 +1,16 @@
 <!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>にせの YouTube</title>
+<title>テストの曲 - YouTube</title>
 <body style="margin:0;font:18px sans-serif">
 <video playsinline style="width:100%;aspect-ratio:16/9;background:#888"></video>
 <p style="padding:0 16px">
 <button id="play" style="font:inherit;padding:12px 20px" disabled>再生する</button>
 <button id="full" style="font:inherit;padding:12px 20px">全画面</button>
+<button id="next" style="font:inherit;padding:12px 20px">次の動画</button>
 <p id="state" style="padding:0 16px">準備中</p>
 <script nonce="test">
 // 本物の YouTube と同じように、細切れの映像と音を受け取り、再生ボタンが押されたら再生する。別のページやアプリも開こうとする
-const [video, play, full, state] = ['video', '#play', '#full', '#state'].map(name => document.querySelector(name));
+const [video, play, full, next, state] = ['video', '#play', '#full', '#next', '#state'].map(name => document.querySelector(name));
 const say = text => { state.textContent = text; };
 const once = (target, name) => new Promise(r => target.addEventListener(name, r, { once: true }));
 const failed = error => say('失敗: ' + error);
@@ -54,5 +55,7 @@ play.onclick = async () => {
     initDataTypes: ['sinf'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.4d401f"' }],
   }]));
 };
+// 本物の YouTube と同じように、ページを読み直さずに場所と題名だけを変える
+next.onclick = () => { history.pushState({}, '', '/watch?v=BBBBBBBBBBB&app=m'); document.title = '次の曲 - YouTube'; };
 full.onclick = () => { try { video.webkitEnterFullscreen(); } catch (error) { failed(error); } };
 </script>

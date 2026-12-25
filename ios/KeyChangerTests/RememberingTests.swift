@@ -1,0 +1,105 @@
+import XCTest
+@testable import KeyChanger
+
+/// 曲を替えたとき、前の曲の設定を引きずらず、覚えた曲では前の設定に戻ることを確かめる
+@MainActor
+final class RememberingTests: XCTestCase {
+    private var folder: URL!
+    private var book: SongBook!
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        book = SongBook(file: folder.appendingPathComponent("songbook.json"))
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    func testEachVideoKeepsItsOwnSettings() {
+        let page = YouTubePage(book: book)
+        page.show(videoID: "AAAAAAAAAAA")
+        page.key = KeyChange(-3)
+        page.speed = Speed(percent: 85)
+        page.repeatMode = .part(from: 1, to: 9)
+        page.show(videoID: "BBBBBBBBBBB")
+        XCTAssertEqual(page.key, KeyChange(0), "前の曲のキーが残っている")
+        XCTAssertEqual(page.speed, Speed(percent: 100))
+        XCTAssertEqual(page.repeatMode, .off)
+        XCTAssertEqual(book.songs.map(\.id), ["youtube:AAAAAAAAAAA"], "何も変えていない曲は足さない")
+        page.show(videoID: "AAAAAAAAAAA")
+        XCTAssertEqual(page.key, KeyChange(-3))
+        XCTAssertEqual(page.speed, Speed(percent: 85))
+        XCTAssertEqual(page.repeatMode, .part(from: 1, to: 9))
+        page.show(videoID: nil)  // 動画ではないページ
+        page.key = KeyChange(5)
+        XCTAssertEqual(book.songs.count, 1)
+    }
+
+    /// 指で動かしている途中の値は残さず、離したあとの値だけを残す
+    func testDoesNotRememberWhileSliding() {
+        let page = YouTubePage(book: book)
+        page.show(videoID: "AAAAAAAAAAA")
+        page.isSlidingKey = true
+        page.key = KeyChange(1.3)
+        XCTAssertEqual(book.songs, [])
+        page.isSlidingKey = false
+        page.key = page.key.snapped
+        XCTAssertEqual(book.songs.map(\.key), [KeyChange(1)])
+    }
+
+    func testReadsSongTitleFromPage() {
+        XCTAssertEqual(YouTubePage.songTitle("わたしの曲 - YouTube"), "わたしの曲")
+        XCTAssertEqual(YouTubePage.songTitle("A - B - YouTube"), "A - B")
+        XCTAssertNil(YouTubePage.songTitle("YouTube"))
+        XCTAssertNil(YouTubePage.songTitle(" - YouTube"))
+        XCTAssertNil(YouTubePage.songTitle(nil))
+    }
+
+    func testReopensFileWithItsSettings() async throws {
+        let first = folder.appendingPathComponent("一曲目.wav"), second = folder.appendingPathComponent("二曲目.wav")
+        try SampleSong.writeTone([(440, 2)], to: first)
+        try SampleSong.writeTone([(550, 2)], to: second)
+        let player = SongPlayer(book: book)
+        await player.open(first)
+        player.key = KeyChange(4)
+        player.repeatMode = .song
+        await player.open(second)
+        XCTAssertEqual(player.key, KeyChange(0), "前の曲のキーが残っている")
+        XCTAssertEqual(player.repeatMode, .off)
+        XCTAssertEqual(book.songs.map(\.title), ["一曲目"])
+
+        guard case .file(let bookmark) = try XCTUnwrap(book.songs.first).source else { return XCTFail("ファイルの控えがない") }
+        await player.open(bookmark: bookmark)
+        XCTAssertEqual(player.song?.title, "一曲目")
+        XCTAssertEqual(player.key, KeyChange(4))
+        XCTAssertEqual(player.repeatMode, .song)
+
+        try FileManager.default.removeItem(at: first)
+        await player.open(bookmark: bookmark)
+        XCTAssertEqual(player.errorMessage, SongError.missing.errorDescription)
+        XCTAssertEqual(player.song?.title, "一曲目", "開けなかったときは、いまの曲を残す")
+    }
+}
+
+@MainActor
+final class LatestOnlyTests: XCTestCase {
+    /// 前の用事が終わるのを待ち、間にたまったものは飛ばして、いちばん新しいものを行う
+    func testSkipsOldWork() async throws {
+        let sender = LatestOnly()
+        var done: [Int] = []
+        for i in 1...5 {
+            sender.run {
+                try? await Task.sleep(for: .milliseconds(50))
+                done.append(i)
+            }
+            if i == 1 { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(done, [1, 5])
+        sender.run { done.append(6) }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(done, [1, 5, 6])
+    }
+}
