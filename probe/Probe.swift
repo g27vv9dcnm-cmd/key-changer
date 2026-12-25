@@ -38,7 +38,9 @@ private struct Page: UIViewRepresentable {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             let text = message.body as? String ?? "?"
             say("PROBE \(text)")
-            if text.contains("\"next\"") { view?.load(URLRequest(url: URL(string: "https://page.test/strict.html")!)) }
+            if let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], let next = object["next"] as? String {
+                view?.load(URLRequest(url: URL(string: "https://page.test" + next)!))
+            }
             if text.contains("厳しいページ") {
                 strictResults += 1
                 if strictResults == 2 { say("PROBE END"); exit(0) }

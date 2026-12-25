@@ -78,6 +78,17 @@ function aacFrames(data) {
   }
 }
 
+// mp3 の切れ目(フレームの頭)の位置を順に返す
+function mp3Cuts(data) {
+  const rates = [44100, 48000, 32000], bits = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], cuts = [];
+  let at = String.fromCharCode(...data.subarray(0, 3)) === 'ID3' ? 10 + (data[6] << 21 | data[7] << 14 | data[8] << 7 | data[9]) : 0;
+  while (at + 4 <= data.length && data[at] === 0xff && (data[at + 1] & 0xfe) === 0xfa) {
+    cuts.push(at);
+    at += Math.floor(144000 * bits[data[at + 2] >> 4] / rates[data[at + 2] >> 2 & 3]) + (data[at + 2] >> 1 & 1);
+  }
+  return cuts;
+}
+
 async function decode(data) {
   const start = performance.now(), copy = data.slice().buffer, buffer = await ctx.decodeAudioData(copy);
   return { seconds: +buffer.duration.toFixed(3), channels: buffer.numberOfChannels, peak: loudest(buffer.getChannelData(0)), took: Math.round(performance.now() - start) };
@@ -90,11 +101,10 @@ const cases = {
   '通す mp3': () => listen(element('audio', v => v.src = '/media/plain.mp3')),
   '通す m4a': () => listen(element('audio', v => v.src = '/media/plain.m4a')),
   '鳴り始めてから通す mp4': async () => { const el = element('video', v => v.src = '/media/plain.mp4'); await play(el); await wait(500); const peak = await meter(ctx.createMediaElementSource(el))(2); el.pause(); return { peak }; },
-  '手元に写してから通す mp4': async () => listen(element('video', async v => v.src = URL.createObjectURL(new Blob([await bytes('/media/plain.mp4')], { type: 'video/mp4' })))),
   'mp4 の音を1つずつ取り出して波に戻す: 全部': async () => { const a = aacFrames(await bytes('/media/plain.mp4')); return { frames: a.frames.length, object: a.object, rate: a.rate, ch: a.channels, ...await decode(a.adts(a.frames)) }; },
   'mp4 の音を1つずつ取り出して波に戻す: 途中の2秒': async () => { const a = aacFrames(await bytes('/media/plain.mp4')), n = a.frames.length; return decode(a.adts(a.frames.slice(n >> 1, (n >> 1) + 94))); },
   'm4a の途中の2秒を波に戻す': async () => { const a = aacFrames(await bytes('/media/plain.m4a')), n = a.frames.length; return decode(a.adts(a.frames.slice(n >> 1, (n >> 1) + 94))); },
-  'mp3 の途中だけを波に戻す': async () => decode((await bytes('/media/plain.mp3')).subarray(50000, 82000)),
+  'mp3 の途中の2秒を、切れ目をそろえて波に戻す': async () => { const data = await bytes('/media/plain.mp3'), cuts = mp3Cuts(data), n = cuts.length >> 1; return { frames: cuts.length, ...await decode(data.subarray(cuts[n], cuts[n + 77])) }; },
   'アプリから文字で受け取る': async () => {
     const start = performance.now(), text = await webkit.messageHandlers.load.postMessage('https://cdn.test/media/plain.mp4');
     const data = Uint8Array.from(atob(text), c => c.charCodeAt(0)), took = Math.round(performance.now() - start);
@@ -108,5 +118,5 @@ const cases = {
   for (const [name, run] of Object.entries(cases)) {
     try { send({ name, ...await limit(run(), 70000, '全体') }); } catch (error) { send({ name, error: String(error) }); }
   }
-  send({ name: '終わり', next: '/strict.html' });
+  send({ name: '終わり', next: '/probe1.html' });
 })();
