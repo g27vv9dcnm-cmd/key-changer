@@ -41,7 +41,8 @@ const measure = () => {
   result.startTook = Math.round(performance.now() - from);
   BaseAudioContext.prototype.decodeAudioData = decode;
 }
-for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1.5]]) {
+for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1.5],
+  [-5, 1, 0.7], [4.4, 2, 0.85], [-2, 1, 1.37], [12, 1, 0.5], [-12, 7, 2]]) {
   video.playbackRate = rate;
   if (Math.abs(video.currentTime - at) > 1.5) video.currentTime = at;
   keyShift.set(semitones);
@@ -49,6 +50,42 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   measure();
   await sleep(900);
   result.steps.push({ semitones, rate, time: video.currentTime, ...measure(), drift: keyShift.drift, muted: video.muted, reallyMuted: reallyMuted(), status: keyShift.status });
+}
+// スライダーを動かしている間、音が途切れずに高さだけが変わるか
+{
+  const watch = new AnalyserNode(keyShift.output.context, { fftSize: 1024 }), x = new Float32Array(1024);
+  keyShift.output.connect(watch);
+  const loudness = () => { watch.getFloatTimeDomainData(x); return Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length); };
+  video.playbackRate = 1; video.currentTime = 0.5; keyShift.set(0); await sleep(300);
+  keyShift.slide?.(0); // 指が触れた(まだ原曲キーのまま)
+  const from = performance.now();
+  while (!keyShift.status.running && performance.now() - from < 5000) await sleep(5);
+  await sleep(300);
+  const usual = loudness(), slide = result.slide = { usual, quietest: usual, readyAfterTouch: keyShift.status.running };
+  const watching = async (ms, f = () => {}) => {
+    for (const start = performance.now(); performance.now() - start < ms;) {
+      f((performance.now() - start) / ms);
+      await sleep(16);
+      slide.quietest = Math.min(slide.quietest, loudness());
+    }
+  };
+  await watching(1000, t => keyShift.slide?.(7 * t));
+  await watching(1000, t => keyShift.slide?.(7 - 12 * t));
+  keyShift.slide?.(-5);
+  await watching(700);
+  slide.held = measure();
+  keyShift.set(-4); // 指を離した
+  await watching(900);
+  slide.released = measure();
+  slide.time = video.currentTime;
+  slide.drift = keyShift.drift;
+  // 広告の間は、元の音のままにする
+  const ad = document.createElement('div');
+  ad.className = 'ad-showing';
+  document.body.append(ad); await sleep(500);
+  result.ad = { runningDuring: keyShift.status.running, mutedDuring: reallyMuted() };
+  ad.remove(); await sleep(1000);
+  result.ad.runningAfter = keyShift.status.running;
 }
 // 処理の遅い端末のように、鳴らし始めの音を作るのに時間がかかっても、音が二重に鳴らないか(元の音の大きさは 0.36 ほど)
 {

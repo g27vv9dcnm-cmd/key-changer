@@ -1,18 +1,21 @@
-// ページの中で再生中の動画の音のキーを変える。アプリからは keyShift.set(半音の数) で操作する。
+// ページの中で再生中の動画の音のキーを変える。アプリからは次の2つで操作する。
+//   keyShift.set(半音の数)   … 決まったキーにする
+//   keyShift.slide(半音の数) … スライダーを指で動かしている間。音を途切れさせずに、高さだけを追いかける
 //
 // iPhone のブラウザ部品には、細切れで届く動画(YouTube など)の音を加工用に取り出すと無音になる不具合がある
 // (WebKit bug 180696)。そこで、ページが動画の再生用に受け取った音のデータを一時的に写しておき、
 // 少し先の分まで音の高さを変えて(pv-shifter.js)、動画の再生位置にそろえて鳴らす。その間、動画の元の音は消す。
 //   - 写すのはメモリの中だけ。保存はしない。ページが捨てた分は、こちらも捨てる。
-//   - 原曲キーのとき、または音を変えられないときは、動画の元の音をそのまま鳴らす。
+//   - 原曲キーのとき、広告の間、または音を変えられないときは、動画の元の音をそのまま鳴らす。
 //   - 暗号で保護された動画には対応しない。
 (() => {
   'use strict';
   if (globalThis.keyShift || !/(^|\.)youtube\.com$/.test(location.hostname)) return;
 
-  const AHEAD = 1.2;      // 何秒先まで用意しておくか
+  // 何秒先まで用意しておくか(ahead)と、1回に作る長さ(size。100 サンプル単位)。
+  // 動かしている間は、高さの変化がすぐ聞こえるように、短く区切って直前に作る。
+  const STEADY = { ahead: 1.2, size: 134, every: 100 }, SLIDING = { ahead: 0.25, size: 18, every: 40 };
   const NEAR = 0.6;       // 何秒先の分まで波に戻せたら、鳴らし始めるか
-  const CHUNK = 13440;    // 1回に作る長さ(サンプル数)。どの再生速度で割っても整数になる数
   const FADE = 0.02;      // 切り替えるときに音を重ねる長さ(秒)
   const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
 
@@ -187,7 +190,7 @@
 
   // ---- 3. キーを変えた音を先に作り、動画に合わせて鳴らす ----
 
-  let semitones = 0, context = null, master = null, run = null, waitingSince = null, reported = null, busy = false;
+  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, busy = false;
 
   const report = state => { if (reported !== state) { reported = state; tell(state); } };
 
@@ -266,20 +269,22 @@
     shifter.process(lead.left, lead.right, waste, new Float32Array(waste.length), waste.length);
     const gain = new GainNode(context, { gain: 0 });
     gain.connect(master);
-    return { video, track, semitones, rate, shifter, gain, startAt, first, heard, readFrom: first + latency, made: 0, sources: new Set() };
+    // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
+    const chunk = Math.round(rate * 100) * plan.size;
+    return { video, track, semitones, plan, chunk, rate, shifter, gain, startAt, first, heard, readFrom: first + latency, made: 0, sources: new Set() };
   }
 
   // いまから予約しても確実に間に合う、一番早い時刻(時計は baseLatency くらいずつ飛び飛びに進む)
   const soon = () => context.currentTime + (context.baseLatency || 0) + 0.01;
 
-  // 用意してある長さが AHEAD 秒になるまで作り足す。作れなければ false。
+  // 決めた長さ(ahead)になるまで作り足す。作れなければ false。
   function extend(run) {
-    const { sampleRate } = context, length = CHUNK / run.rate / sampleRate;
-    while (run.startAt + run.made * length < context.currentTime + AHEAD) {
-      const sound = read(run.track, run.readFrom, CHUNK);
+    const { sampleRate } = context, { chunk } = run, length = chunk / run.rate / sampleRate;
+    while (run.startAt + run.made * length < context.currentTime + run.plan.ahead) {
+      const sound = read(run.track, run.readFrom, chunk);
       if (!sound) return false;
-      const buffer = new AudioBuffer({ length: CHUNK, numberOfChannels: 2, sampleRate });
-      run.shifter.process(sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1), CHUNK);
+      const buffer = new AudioBuffer({ length: chunk, numberOfChannels: 2, sampleRate });
+      run.shifter.process(sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1), chunk);
       const source = new AudioBufferSourceNode(context, { buffer, playbackRate: run.rate });
       source.connect(run.gain);
       // 作るのに時間がかかって遅れたときは、その分だけ途中から鳴らす(次の音と重ならず、動画ともずれない)
@@ -290,7 +295,7 @@
         run.sources.add(source);
       }
       source.onended = () => { source.disconnect(); run.sources.delete(source); };
-      run.readFrom += CHUNK;
+      run.readFrom += chunk;
       run.made++;
     }
     return true;
@@ -315,7 +320,7 @@
 
   // 用意した音が動画の位置からどれだけずれているか(秒)
   const drift = run => (run.first / context.sampleRate + (context.currentTime - run.heard - run.startAt) * run.rate) - run.video.currentTime;
-  const playedOut = run => run.startAt + run.made * CHUNK / run.rate / context.sampleRate < context.currentTime + 0.05;
+  const playedOut = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate < context.currentTime + 0.05;
 
   function rest(video) { // 元の音に戻す
     end(run);
@@ -326,26 +331,32 @@
   // 位置を移したら、前の位置の音はすぐ止める(元の音は消したまま、新しい位置の用意ができるのを待つ)
   document.addEventListener('seeking', event => { if (run?.video === event.target) { end(run); run = null; } }, true);
 
+  // いまの音を作り直す必要があるか
+  const isStale = (run, video, track) => run.video !== video || run.track !== track || run.plan !== plan || run.rate !== video.playbackRate
+    || (plan === STEADY && run.semitones !== semitones)
+    || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run);
+
   async function tick() {
     const video = [...document.querySelectorAll('video')].find(v => !v.paused && !v.ended);
     for (const other of [...silenced.keys()]) if (other !== video && !other.paused) unsilence(other);
-    if (semitones === 0) { if (run || silenced.size) { rest(); [...silenced.keys()].forEach(unsilence); } waitingSince = null; return; }
+    const isOriginal = (semitones === 0 && plan === STEADY) || document.querySelector('.ad-showing');
+    if (isOriginal) { if (run || silenced.size) { rest(); [...silenced.keys()].forEach(unsilence); } waitingSince = null; return; }
     if (!video || video.seeking || video.readyState < 3) { end(run); run = null; waitingSince = null; return; }
     if (!context) prepareContext();
     if (context.state !== 'running') { context.resume(); }
 
     const track = trackOf(video);
     if (track) {
+      const mustWait = !run || isStale(run, video, track); // 鳴っている間は、待たずに作り足しを続ける
       for (const piece of track.pieces) {
         const now = video.currentTime; // 待っている間にも動画は進む
         if (piece.to <= now - 1 || piece.from >= now + 6) { piece.sound = null; piece.ready = null; } // 使わない所の波は捨てる
-        else if (piece.to > now - 0.2 && piece.from < now + NEAR * Math.max(video.playbackRate, 1)) await decode(track, piece);
+        else if (mustWait && piece.to > now - 0.2 && piece.from < now + NEAR * Math.max(video.playbackRate, 1)) await decode(track, piece);
       }
       decodeNext(track, video.currentTime);
     }
     if (video.paused || video.seeking) return; // 待っている間に止まった
-    if (run && (run.video !== video || run.track !== track || run.semitones !== semitones || run.rate !== video.playbackRate
-        || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run))) {
+    if (run && isStale(run, video, track)) {
       const next = track && context.state === 'running' && begin(video, track);
       if (next && (extend(next) || next.made > 0)) { end(run, fadeIn(next)); run = next; silence(video); }
       else rest(video);
@@ -369,10 +380,22 @@
     catch (error) { note(error); if (context) rest(run?.video); [...silenced.keys()].forEach(unsilence); report('failed'); }
     busy = false;
   }
-  setInterval(safeTick, 100);
+  function change(value, next) {
+    semitones = value;
+    if (plan !== next || !timer) {
+      plan = next;
+      clearInterval(timer);
+      timer = setInterval(safeTick, plan.every);
+    }
+    // 動かしている間は、鳴っている音の高さをそのまま変える
+    if (plan === SLIDING && run?.plan === SLIDING) run.shifter.setSemitones(semitones - 12 * Math.log2(run.rate));
+    safeTick();
+  }
+  change(0, STEADY);
 
   globalThis.keyShift = {
-    set(value) { semitones = value; reported = null; safeTick(); },
+    set(value) { reported = null; change(value, STEADY); },
+    slide(value) { change(value, SLIDING); },
     get drift() { return run ? drift(run) : null; },
     get output() { return master; },
     // うまく動かないときに原因を探すための情報
