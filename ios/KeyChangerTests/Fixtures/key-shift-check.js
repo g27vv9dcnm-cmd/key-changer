@@ -40,6 +40,11 @@ const measure = () => {
   // 音が途切れたり、つなぎ目で雑音が出たりすると、波の間隔が乱れる
   return { hz: rate / mean, wobble: Math.max(...gaps.map(g => Math.abs(g / mean - 1))), peak };
 };
+// 遅い端末では、測るまでに元の音が 6 秒の所で変わることがある。変わり目を避けて、測った位置と一緒に残す。
+const measureAwayFromChange = async () => {
+  while (video.currentTime > 5.8 && video.currentTime < 6.5) await sleep(20);
+  return { time: video.currentTime, ...measure() };
+};
 // 初めて音を波に戻すときは、部品の起動に時間がかかる(iOS 27 のシミュレーターで 0.1〜1.8 秒)。
 // 再生が始まったら、キーを変える前に済ませておくか。
 for (const from = performance.now(); !keyShift.status.warm && performance.now() - from < 8000;) await sleep(50);
@@ -89,11 +94,10 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   await watching(1000, t => keyShift.slide?.(7 - 12 * t));
   keyShift.slide?.(-5);
   await watching(700);
-  slide.held = measure();
+  slide.held = await measureAwayFromChange();
   keyShift.set(-4); // 指を離した
   await watching(900);
-  slide.released = measure();
-  slide.time = video.currentTime;
+  slide.released = await measureAwayFromChange();
   slide.drift = keyShift.drift;
   // 広告の間は、元の音のままにする
   const ad = document.createElement('div');
