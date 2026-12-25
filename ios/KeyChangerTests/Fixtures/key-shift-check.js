@@ -14,6 +14,13 @@ for (let at = 0; at < bytes.length; at += 7001) {
   buffer.appendBuffer(bytes.subarray(at, at + 7001));
   await new Promise(r => buffer.addEventListener('updateend', r, { once: true }));
 }
+// 起動したばかりのシミュレーターは、音を波に戻すのに実時間の半分以上かかるほど遅いことがある。落ち着くまで待ってから測る
+for (const from = performance.now(); performance.now() - from < 90000;) {
+  const start = performance.now();
+  await new OfflineAudioContext(2, 1, 44100).decodeAudioData(bytes.slice().buffer);
+  if (performance.now() - start < 300) break;
+  await sleep(1000);
+}
 await video.play();
 const reallyMuted = () => { const f = document.createElement('iframe'); document.body.append(f);
   const get = Object.getOwnPropertyDescriptor(f.contentWindow.HTMLMediaElement.prototype, 'muted').get; f.remove(); return get.call(video); };
