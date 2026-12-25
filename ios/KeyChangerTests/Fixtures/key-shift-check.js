@@ -29,6 +29,18 @@ const measure = () => {
   // 音が途切れたり、つなぎ目で雑音が出たりすると、波の間隔が乱れる
   return { hz: rate / mean, wobble: Math.max(...gaps.map(g => Math.abs(g / mean - 1))), peak };
 };
+// 最初にキーを変えたとき、すぐ要る所だけを波に戻して鳴らし始めるか。
+// 何秒も先の分まで待つと、波に戻すのが遅い端末では、キーを変えても音がなかなか変わらない。
+{
+  const decode = BaseAudioContext.prototype.decodeAudioData, from = performance.now();
+  let decoded = 0;
+  BaseAudioContext.prototype.decodeAudioData = function (...args) { return decode.apply(this, args).finally(() => decoded++); };
+  keyShift.set(12);
+  while (!keyShift.status.running && performance.now() - from < 15000) await sleep(5);
+  result.decodedAtStart = decoded;
+  result.startTook = Math.round(performance.now() - from);
+  BaseAudioContext.prototype.decodeAudioData = decode;
+}
 for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1.5]]) {
   video.playbackRate = rate;
   if (Math.abs(video.currentTime - at) > 1.5) video.currentTime = at;
@@ -54,7 +66,12 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   PitchShifter.prototype.process = process;
 }
 // 440Hz から 660Hz へ変わる瞬間が、動画の 6 秒の所に来るか
-video.playbackRate = 1; video.currentTime = 4.8; keyShift.set(12);
+// (位置を移した瞬間に、前の位置の音が止まるかも、ここで見る)
+const stopped = new Promise(r => video.addEventListener('seeking', () => r(!keyShift.status.running), { once: true }));
+result.runningBeforeSeek = keyShift.status.running;
+video.playbackRate = 1; video.currentTime = 4.8;
+result.stopsWhenSeeking = await stopped;
+keyShift.set(12);
 meter.fftSize = 2048;
 while (video.currentTime < 5.5) await sleep(20);
 result.changeAt = null;

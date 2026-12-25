@@ -11,6 +11,7 @@
   if (globalThis.keyShift || !/(^|\.)youtube\.com$/.test(location.hostname)) return;
 
   const AHEAD = 1.2;      // 何秒先まで用意しておくか
+  const NEAR = 0.6;       // 何秒先の分まで波に戻せたら、鳴らし始めるか
   const CHUNK = 13440;    // 1回に作る長さ(サンプル数)。どの再生速度で割っても整数になる数
   const FADE = 0.02;      // 切り替えるときに音を重ねる長さ(秒)
   const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
@@ -214,6 +215,15 @@
     return piece.sound;
   }
 
+  // 6 秒先までの分を、1つずつ波に戻しておく。鳴らし始めるのを遅らせないよう、終わるのは待たない。
+  let decodingNext = false;
+  function decodeNext(track, now) {
+    const piece = !decodingNext && track.pieces.find(p => !p.sound && p.to > now && p.from < now + 6);
+    if (!piece) return;
+    decodingNext = true;
+    decode(track, piece).catch(note).finally(() => { decodingNext = false; });
+  }
+
   // [from, from + count) の音をつないで返す。まだ届いていない所があれば null。
   function read(track, from, count) {
     const left = new Float32Array(count), right = new Float32Array(count), rate = context.sampleRate;
@@ -313,6 +323,9 @@
     if (video) unsilence(video);
   }
 
+  // 位置を移したら、前の位置の音はすぐ止める(元の音は消したまま、新しい位置の用意ができるのを待つ)
+  document.addEventListener('seeking', event => { if (run?.video === event.target) { end(run); run = null; } }, true);
+
   async function tick() {
     const video = [...document.querySelectorAll('video')].find(v => !v.paused && !v.ended);
     for (const other of [...silenced.keys()]) if (other !== video && !other.paused) unsilence(other);
@@ -321,18 +334,20 @@
     if (!context) prepareContext();
     if (context.state !== 'running') { context.resume(); }
 
-    const track = trackOf(video), now = video.currentTime;
+    const track = trackOf(video);
     if (track) {
       for (const piece of track.pieces) {
-        if (piece.to > now - 1 && piece.from < now + 6) await decode(track, piece);
-        else { piece.sound = null; piece.ready = null; } // 使わない所の波は捨てる
+        const now = video.currentTime; // 待っている間にも動画は進む
+        if (piece.to <= now - 1 || piece.from >= now + 6) { piece.sound = null; piece.ready = null; } // 使わない所の波は捨てる
+        else if (piece.to > now - 0.2 && piece.from < now + NEAR * Math.max(video.playbackRate, 1)) await decode(track, piece);
       }
+      decodeNext(track, video.currentTime);
     }
     if (video.paused || video.seeking) return; // 待っている間に止まった
     if (run && (run.video !== video || run.track !== track || run.semitones !== semitones || run.rate !== video.playbackRate
         || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run))) {
       const next = track && context.state === 'running' && begin(video, track);
-      if (next && extend(next)) { end(run, fadeIn(next)); run = next; silence(video); }
+      if (next && (extend(next) || next.made > 0)) { end(run, fadeIn(next)); run = next; silence(video); }
       else rest(video);
     } else if (!run && track && context.state === 'running') {
       const next = begin(video, track);
