@@ -9,7 +9,10 @@ import sys
 
 IOS = pathlib.Path(__file__).resolve().parent.parent
 PAGE = (IOS / "ci/fake-site.html").read_bytes()
-TONE = (IOS / "KeyChangerTests/Fixtures/tone-fragmented.mp4").read_bytes()
+FILES = {
+    "/picture.mp4": (IOS / "KeyChangerTests/Fixtures/picture-fragmented.mp4").read_bytes(),
+    "/tone.mp4": (IOS / "KeyChangerTests/Fixtures/tone-fragmented.mp4").read_bytes(),
+}
 # 本物と同じように、ページの外から来たプログラムを厳しく禁じる
 RULES = "script-src 'nonce-test'; worker-src 'self'; require-trusted-types-for 'script'"
 
@@ -23,8 +26,8 @@ class Site(http.server.BaseHTTPRequestHandler):
             self.reply(302, headers={"Location": self.path + "&app=m"})
         elif path == "/watch":
             self.reply(200, PAGE, "text/html; charset=utf-8", {"Content-Security-Policy": RULES})
-        elif path == "/tone.mp4":
-            self.reply(200, TONE, "video/mp4")
+        elif path in FILES:
+            self.reply(200, FILES[path], "video/mp4")
         elif path == "/frame":
             self.reply(200, b"<p>frame", "text/html")
         else:

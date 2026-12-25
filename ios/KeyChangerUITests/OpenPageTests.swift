@@ -1,6 +1,6 @@
 import XCTest
 
-/// 配る形のアプリを指で操作するのと同じように動かし、ページを開いてキーを変えても落ちないことを確かめる。
+/// 配る形のアプリを指で操作するのと同じように動かし、動画を再生し、キーを変えても落ちないことを確かめる。
 /// つなぐ先は Mac の中の「にせの YouTube」(ci/fake-site.py)。
 final class OpenPageTests: XCTestCase {
     private let app = XCUIApplication()
@@ -17,6 +17,10 @@ final class OpenPageTests: XCTestCase {
         field.typeText("https://youtu.be/AAAAAAAAAAA")
         app.buttons["開く"].tap()
         checkPagePlaysAndKeyChanges("typed")
+        app.webViews.buttons["全画面"].tap()
+        sleep(5)
+        shoot("full-screen")
+        XCTAssertEqual(app.state, .runningForeground)
     }
 
     func testPasteAddressAndChangeKey() {
@@ -29,9 +33,12 @@ final class OpenPageTests: XCTestCase {
     }
 
     private func checkPagePlaysAndKeyChanges(_ name: String) {
-        let playing = app.webViews.staticTexts["再生中"]
-        let isPlaying = playing.waitForExistence(timeout: 60)
+        XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
         shoot("\(name)-opened")
+        app.webViews.buttons["再生する"].tap()
+        let playing = app.webViews.staticTexts["再生中"]
+        let isPlaying = playing.waitForExistence(timeout: 30)
+        shoot("\(name)-playing")
         XCTAssertTrue(isPlaying, app.debugDescription)
         for _ in 0..<3 { app.buttons["半音上げる"].tap() }
         sleep(6)

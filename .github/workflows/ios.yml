@@ -91,7 +91,8 @@ jobs:
       - name: にせの YouTube を動かす
         run: |
           cd "$RUNNER_TEMP"
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=KeyChanger Test CA" -addext "basicConstraints=critical,CA:TRUE"
+          printf '[req]\ndistinguished_name=name\nx509_extensions=ca\nprompt=no\n[name]\nCN=KeyChanger Test CA\n[ca]\nbasicConstraints=critical,CA:TRUE\n' > ca.cnf
+          openssl req -x509 -newkey rsa:2048 -nodes -config ca.cnf -keyout ca.key -out ca.pem -days 30
           openssl req -newkey rsa:2048 -nodes -keyout site.key -out site.csr -subj "/CN=m.youtube.com"
           printf 'subjectAltName=DNS:m.youtube.com,DNS:www.youtube.com,DNS:accounts.google.com\nextendedKeyUsage=serverAuth\n' > site.ext
           openssl x509 -req -in site.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out site.pem -days 30 -extfile site.ext
