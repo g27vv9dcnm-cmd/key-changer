@@ -172,19 +172,19 @@ final class OpenPageTests: XCTestCase {
     }
 
     /// 画面が狭くても、操作の下に出る案内の文が「…」で切れないこと
-    func testNoticeIsNotCutOff() {
+    func testNoticeIsNotCutOff() throws {
         openVideo("EEEEEEEEEEE")
         app.buttons["操作を大きくする"].tap()
         XCTAssertTrue(app.buttons["ここまで"].waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["ここまで"].tap()  // 曲の頭なので、「あとで押してください」と案内が出る
         let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '「ここまで」は'")).firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 5), app.debugDescription)
-        let height = notice.frame.height
+        let seen = try notice.snapshot()  // 案内は 4 秒で消えるので、文と大きさを一度に読んでおく
         shoot("notice")
-        let needed = (notice.label as NSString).boundingRect(
+        let needed = (seen.label as NSString).boundingRect(
             with: CGSize(width: app.frame.width - 32, height: 1000), options: .usesLineFragmentOrigin,
             attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)], context: nil).height
-        XCTAssertGreaterThan(height, needed * 0.8, "案内の文が途中で切れている")
+        XCTAssertGreaterThan(seen.frame.height, needed * 0.8, "案内の文が途中で切れている")
     }
 
     private func openVideo(_ id: String) {
