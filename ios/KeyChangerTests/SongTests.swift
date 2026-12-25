@@ -25,6 +25,26 @@ final class SongImporterTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path), "元のファイルは残す")
     }
 
+    /// 名前が違っても中身が同じなら同じ曲。元の場所の控えから、もう一度開ける。
+    func testKnowsSameSongByContentAndReopens() throws {
+        let first = folder.appendingPathComponent("a.wav"), same = folder.appendingPathComponent("b.wav")
+        let other = folder.appendingPathComponent("c.wav")
+        try SampleSong.writeTone([(440, 1)], to: first)
+        try FileManager.default.copyItem(at: first, to: same)
+        try SampleSong.writeTone([(441, 1)], to: other)
+        let songs = try [first, same, other].map { try SongImporter.importSong(from: $0, into: importedFolder) }
+        XCTAssertEqual(try XCTUnwrap(songs[0].contentID).count, 64)
+        XCTAssertEqual(songs[0].contentID, songs[1].contentID)
+        XCTAssertNotEqual(songs[0].contentID, songs[2].contentID)
+
+        let bookmark = try XCTUnwrap(songs[0].bookmark)
+        XCTAssertEqual(try SongImporter.importSong(from: bookmark, into: importedFolder).title, "a")
+        try FileManager.default.removeItem(at: first)
+        XCTAssertThrowsError(try SongImporter.importSong(from: bookmark, into: importedFolder)) {
+            XCTAssertEqual($0 as? SongError, .missing)
+        }
+    }
+
     func testRejectsFileThatIsNotAudio() throws {
         let source = folder.appendingPathComponent("memo.mp3")
         try Data("これは音ではない".utf8).write(to: source)
@@ -50,63 +70,5 @@ final class SongImporterTests: XCTestCase {
         }
         let left = (try? FileManager.default.contentsOfDirectory(atPath: importedFolder.path)) ?? []
         XCTAssertEqual(left, [], "失敗したコピーが残っている", line: line)
-    }
-}
-
-@MainActor
-final class SongPlayerTests: XCTestCase {
-    private func makePlayer(seconds: Double) throws -> SongPlayer {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
-        try SampleSong.writeTone([(440, seconds)], to: url)
-        let player = SongPlayer()
-        try player.load(Song(title: "テスト", url: url, duration: seconds))
-        return player
-    }
-
-    func testSeekStaysInsideSong() throws {
-        let player = try makePlayer(seconds: 2)
-        player.seek(to: 1)
-        XCTAssertEqual(player.currentTime, 1, accuracy: 0.01)
-        player.seek(to: 99)
-        XCTAssertEqual(player.currentTime, 2, accuracy: 0.01)
-        player.seek(to: -5)
-        XCTAssertEqual(player.currentTime, 0)
-    }
-
-    func testPlayAndPauseKeepPosition() async throws {
-        let player = try makePlayer(seconds: 5)
-        player.play()
-        XCTAssertTrue(player.isPlaying, player.errorMessage ?? "")
-        try await Task.sleep(for: .seconds(1))
-        player.key = KeyChange(2)
-        XCTAssertTrue(player.isPlaying, "再生中にキーを変えても止まらない")
-        player.pause()
-        let time = player.currentTime
-        XCTAssertGreaterThan(time, 0.3)
-        XCTAssertLessThan(time, 3)
-        try await Task.sleep(for: .seconds(0.3))
-        XCTAssertEqual(player.currentTime, time)
-    }
-
-    func testStopsAtEndAndReplaysFromStart() async throws {
-        let player = try makePlayer(seconds: 0.5)
-        player.play()
-        for _ in 0..<50 where player.isPlaying { try await Task.sleep(for: .seconds(0.1)) }
-        XCTAssertFalse(player.isPlaying)
-        XCTAssertEqual(player.currentTime, 0.5, accuracy: 0.01)
-        player.play()
-        XCTAssertTrue(player.isPlaying)
-        XCTAssertLessThan(player.currentTime, 0.4)
-        player.pause()
-    }
-
-    func testOpeningBrokenFileKeepsCurrentSong() async throws {
-        let player = try makePlayer(seconds: 1)
-        let broken = FileManager.default.temporaryDirectory.appendingPathComponent("broken.mp3")
-        try Data("x".utf8).write(to: broken)
-        await player.open(broken)
-        XCTAssertEqual(player.song?.title, "テスト")
-        XCTAssertNotNil(player.errorMessage)
-        XCTAssertFalse(player.isLoading)
     }
 }

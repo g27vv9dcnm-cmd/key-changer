@@ -4,12 +4,17 @@ struct Song: Equatable {
     let title: String
     let url: URL
     let duration: TimeInterval
+    /// 中身から作る番号。名前や場所が変わっても、同じ曲だと分かる。
+    var contentID: String?
+    /// 元のファイルの場所の控え。マイキー帳から開き直すときに使う。
+    var bookmark: Data?
 }
 
 enum SongError: LocalizedError, Equatable {
     case unreadable
     case empty
     case tooLong(TimeInterval)
+    case missing
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +24,8 @@ enum SongError: LocalizedError, Equatable {
             "このファイルには音が入っていません。別のファイルを選んでください。"
         case .tooLong(let seconds):
             "長すぎます(\(Int(seconds) / 60)分\(String(format: "%02d", Int(seconds) % 60))秒)。20分以内の音声にしてください。"
+        case .missing:
+            "元のファイルが見つかりませんでした。移動したか、消したようです。「ファイル」から、もう一度選んでください。"
         }
     }
 }
@@ -46,6 +53,11 @@ enum SongImporter {
             try? FileManager.default.removeItem(at: copy)
             throw error
         }
+    }
+
+    /// 前に開いたファイルを、場所の控えから開き直す
+    static func importSong(from bookmark: Data, into folder: URL = defaultFolder) throws -> Song {
+        throw SongError.unreadable
     }
 
     private static func playableDuration(of url: URL) throws -> TimeInterval {

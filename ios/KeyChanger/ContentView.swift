@@ -168,7 +168,7 @@ struct KeyCard: View {
         .cardStyle()
     }
 
-    private func stepButton(_ symbol: String, name: String, by step: Int) -> some View {
+    private func stepButton(_ symbol: String, name: String, by step: Double) -> some View {
         let next = KeyChange(key.semitones + step)
         return Button {
             key = next
