@@ -197,11 +197,14 @@
     master.connect(context.destination);
   }
 
+  // MP4 だと名乗る先頭の箱(ftyp)。これがないと、iPhone は音の波に戻せない
+  const FTYP = Uint8Array.from('\0\0\0\x1cftypiso5\0\0\x02\0iso5iso6mp41', c => c.charCodeAt(0));
+
   // 1切れを音の波に戻す。つなぎ目が切れないよう、1つ前の切れ端と続けて戻し、終わりの位置でそろえる。
   function decode(track, piece) {
     piece.sound ??= (async () => {
       const before = track.pieces.find(p => p !== piece && p.init === piece.init && Math.abs(p.to - piece.from) < 0.01);
-      const blob = new Blob([piece.init.data, ...(before?.parts ?? []), ...piece.parts]);
+      const blob = new Blob([FTYP, piece.init.data, ...(before?.parts ?? []), ...piece.parts]);
       const buffer = await context.decodeAudioData(await blob.arrayBuffer());
       piece.ready = {
         end: Math.round(piece.to * context.sampleRate), length: buffer.length,
