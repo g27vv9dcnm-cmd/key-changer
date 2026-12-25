@@ -45,7 +45,12 @@ jobs:
         run: |
           KEY="$RUNNER_TEMP/key.p8"
           trap 'rm -f "$KEY"' EXIT
-          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$KEY")
+          # 貼るときに改行の形が変わっていても使えるように、鍵のファイルを正しい形に組み直す
+          (umask 077; {
+            echo "-----BEGIN PRIVATE KEY-----"
+            printf '%s' "$ASC_KEY_P8" | tr -d '[:space:]' | sed -E 's/-----[A-Z]+-----//g' | fold -w 64; echo
+            echo "-----END PRIVATE KEY-----"
+          } > "$KEY")
           plutil -create xml1 build/options.plist
           set_option() { plutil -insert "$1" "$2" "$3" build/options.plist; }
           set_option method -string app-store-connect

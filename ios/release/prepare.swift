@@ -21,8 +21,14 @@ let keyID = setting("ASC_KEY_ID"), issuerID = setting("ASC_ISSUER_ID"), pem = se
 
 // 通行証(JWT)を作る。有効なのは 10 分だけ。
 func makeToken() -> String {
-    guard let key = try? P256.Signing.PrivateKey(pemRepresentation: pem) else {
-        stop("ASC_KEY_P8 を鍵として読めません。.p8 ファイルの中身を、最初の行から最後の行まですべて貼ってください")
+    // 貼るときに改行の形が変わっても読めるように、最初と最後の行の間だけを取り出して、空白と改行を除く
+    let head = pem.range(of: "-----BEGIN PRIVATE KEY-----"), tail = pem.range(of: "-----END PRIVATE KEY-----")
+    guard let begin = head, let end = tail, begin.upperBound <= end.lowerBound else {
+        stop("ASC_KEY_P8 に \(head == nil ? "最初の行(BEGIN PRIVATE KEY)" : "最後の行(END PRIVATE KEY)")がありません。.p8 ファイルの中身を、すべて貼ってください")
+    }
+    let middle = pem[begin.upperBound..<end.lowerBound].filter { !$0.isWhitespace }
+    guard let data = Data(base64Encoded: String(middle)), let key = try? P256.Signing.PrivateKey(derRepresentation: data) else {
+        stop("ASC_KEY_P8 の途中が欠けているか、別の文字が混ざっています(\(middle.count) 文字。普通は 200 文字ほど)。もう一度貼ってください")
     }
     func encode(_ data: Data) -> String {
         data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
