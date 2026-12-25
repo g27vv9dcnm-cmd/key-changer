@@ -82,6 +82,44 @@ struct YouTubeView: View {
     }
 }
 
+/// 実験: 覆われている高さを、端末の「安全な範囲」として伝える
+final class CoveredWebView: WKWebView {
+    var covered: CGFloat = 0 {
+        didSet { if covered != oldValue { safeAreaInsetsDidChange(); setNeedsLayout() } }
+    }
+    override var safeAreaInsets: UIEdgeInsets {
+        var insets = super.safeAreaInsets
+        insets.bottom += covered
+        return insets
+    }
+}
+
+/// 実験: ページの部品の中身を書き出し、色の板を隠す
+@MainActor
+enum Probe {
+    private static var timer: Timer?
+    static func watch(_ view: WKWebView, way: String) {
+        guard timer == nil else { return }
+        timer = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                var lines: [String] = []
+                func look(_ part: UIView, _ depth: Int) {
+                    let name = String(describing: type(of: part))
+                    if way == "hide", name.contains("ColorExtension") { part.isHidden = true }
+                    if depth < 5 {
+                        lines.append(String(repeating: " ", count: depth) + "\(name) \(part.frame) hidden=\(part.isHidden) alpha=\(part.alpha) color=\(part.backgroundColor.map(String.init(describing:)) ?? "-")")
+                        part.subviews.forEach { look($0, depth + 1) }
+                    }
+                }
+                look(view, 0)
+                if let folder = ProcessInfo.processInfo.environment["SHOTS"] {
+                    try? lines.joined(separator: "\n").write(toFile: "\(folder)/tree-\(way).txt", atomically: true, encoding: .utf8)
+                }
+            }
+        }
+    }
+}
+
 /// WKWebView(アプリの中にページを表示する Apple の部品)を SwiftUI の画面に置く
 private struct WebPage: UIViewRepresentable {
     let webView: WKWebView
@@ -99,10 +137,19 @@ private struct WebPage: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { webView }
 
     func updateUIView(_ view: WKWebView, context: Context) {
-        view.scrollView.contentInset.bottom = covered
+        let way = UserDefaults.standard.string(forKey: "overlapWay") ?? "inset"
         view.scrollView.verticalScrollIndicatorInsets.bottom = covered
-        #if compiler(>=6.2)
-        if #available(iOS 26, *) { view.obscuredContentInsets.bottom = covered }
-        #endif
+        if way == "safe" {
+            (view as? CoveredWebView)?.covered = covered
+        } else {
+            view.scrollView.contentInset.bottom = covered
+            #if compiler(>=6.2)
+            if #available(iOS 26, *) {
+                view.obscuredContentInsets.bottom = covered
+                if way == "edge" { view.scrollView.bottomEdgeEffect.isHidden = true }
+            }
+            #endif
+        }
+        Probe.watch(view, way: way)
     }
 }

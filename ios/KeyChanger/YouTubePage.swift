@@ -59,7 +59,7 @@ final class YouTubePage: NSObject, Playback {
         config.allowsInlineMediaPlayback = true
         // キーのボタンはページの外にあるので、ページに触れていなくても音を鳴らせるようにする
         config.mediaTypesRequiringUserActionForPlayback = []
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = CoveredWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
