@@ -11,8 +11,7 @@ openssl x509 -req -in "$WORK/site.csr" -CA "$WORK/ca.pem" -CAkey "$WORK/ca.key" 
 echo "127.0.0.1 page.test cdn.test cors.test" | sudo tee -a /etc/hosts > /dev/null
 xcrun simctl keychain "$UDID" add-root-cert "$WORK/ca.pem"
 sudo nohup python3 server.py "$WORK/site.pem" "$WORK/site.key" > "$WORK/site.log" 2>&1 &
-sleep 3
-curl -s --cacert "$WORK/ca.pem" -o /dev/null -w "site %{http_code}\n" https://page.test/probe.html
+curl -s --retry 60 --retry-delay 1 --retry-connrefused --cacert "$WORK/ca.pem" -o /dev/null -w "site %{http_code}\n" https://page.test/probe.html
 
 APP="$WORK/Probe.app"
 mkdir "$APP"
