@@ -1,0 +1,32 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>にせの YouTube</title>
+<body style="margin:0;font:18px sans-serif">
+<video playsinline style="width:100%;aspect-ratio:16/9;background:#888"></video>
+<p id="state" style="padding:0 16px">準備中</p>
+<script nonce="test">
+// 本物の YouTube と同じように、細切れの音を受け取って再生し、別のページやアプリも開こうとする
+const video = document.querySelector('video');
+const say = text => { document.querySelector('#state').textContent = text; };
+const once = (target, name) => new Promise(r => target.addEventListener(name, r, { once: true }));
+(async () => {
+  navigator.mediaSession.metadata = new MediaMetadata({ title: 'テストの曲' });
+  history.replaceState({}, '', location.href + '&t=0');
+  for (const src of ['https://accounts.google.com/frame', 'about:blank', 'vnd.youtube://watch?v=1']) {
+    const frame = document.createElement('iframe');
+    frame.style.display = 'none';
+    frame.src = src;
+    document.body.append(frame);
+  }
+  const source = new (globalThis.ManagedMediaSource ?? MediaSource)();
+  video.disableRemotePlayback = true;
+  video.src = URL.createObjectURL(source);
+  await once(source, 'sourceopen');
+  const buffer = source.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
+  buffer.appendBuffer(await (await fetch('/tone.mp4')).arrayBuffer());
+  await once(buffer, 'updateend');
+  await video.play();
+  video.loop = true;
+  setInterval(() => say(video.paused ? '停止中' : '再生中'), 300);
+})().catch(error => say('失敗: ' + error));
+</script>

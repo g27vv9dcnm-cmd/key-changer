@@ -30,15 +30,7 @@ jobs:
           brew install xcodegen
           xcodegen generate
       - name: iPhone のシミュレーターを起動する
-        run: |
-          xcodebuild -version
-          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)  # 使う Xcode に合う版の iOS を選ぶ
-          RUNTIME=$(xcrun simctl list runtimes -j | jq -r --arg v "${SDK%%.*}." '[.runtimes[] | select(.platform=="iOS" and .isAvailable and (.version | startswith($v)))] | last | .identifier')
-          TYPE=$(xcrun simctl list runtimes -j | jq -r --arg r "$RUNTIME" '[.runtimes[] | select(.identifier==$r) | .supportedDeviceTypes[] | select(.productFamily=="iPhone")] | last | .identifier')
-          echo "$RUNTIME / $TYPE"
-          UDID=$(xcrun simctl create KeyChanger "$TYPE" "$RUNTIME")
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "$UDID" -b
+        run: ci/boot-simulator.sh
       - name: 組み立ててテストする
         run: |
           set -o pipefail
@@ -73,3 +65,56 @@ jobs:
           path: |
             ios/shots
             ios/build.log
+
+  # 配る形のアプリを「にせの YouTube」につなぎ、画面から操作して、落ちないことを確かめる
+  open-page:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Xcode のプロジェクトを作る
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: iPhone のシミュレーターを起動する
+        run: ci/boot-simulator.sh
+      # この Mac の中だけで、YouTube の名前を自分自身に向ける。証明書も、このシミュレーターだけに信じさせる。
+      - name: にせの YouTube を動かす
+        run: |
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=KeyChanger Test CA" -addext "basicConstraints=critical,CA:TRUE"
+          openssl req -newkey rsa:2048 -nodes -keyout site.key -out site.csr -subj "/CN=m.youtube.com"
+          printf 'subjectAltName=DNS:m.youtube.com,DNS:www.youtube.com,DNS:accounts.google.com\nextendedKeyUsage=serverAuth\n' > site.ext
+          openssl x509 -req -in site.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out site.pem -days 30 -extfile site.ext
+          echo "127.0.0.1 m.youtube.com www.youtube.com accounts.google.com" | sudo tee -a /etc/hosts
+          xcrun simctl keychain "$UDID" add-root-cert ca.pem
+          sudo nohup python3 "$GITHUB_WORKSPACE/ios/ci/fake-site.py" "$PWD/site.pem" "$PWD/site.key" > site.log 2>&1 &
+          sleep 3
+          curl -s --cacert ca.pem -o /dev/null -w "%{http_code} %{remote_ip}\n" "https://m.youtube.com/watch?v=AAAAAAAAAAA"
+      - name: 画面から操作する
+        env:
+          TEST_RUNNER_SHOTS: ${{ runner.temp }}/shots
+        run: |
+          mkdir -p "$TEST_RUNNER_SHOTS"
+          set -o pipefail
+          xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChangerUI -destination "id=$UDID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+            | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|crash|\*\*"
+      - name: 落ちた記録と画面を見る
+        if: always()
+        run: |
+          python3 ci/print-crashes.py
+          tail -30 "$RUNNER_TEMP/site.log" || true
+          cd "$RUNNER_TEMP/shots" && for f in *.png; do
+            sips -Z 640 -s format jpeg -s formatOptions 45 "$f" --out "${f%.png}.jpg" > /dev/null
+            echo "IMAGE ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"
+          done

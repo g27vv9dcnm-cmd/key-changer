@@ -38,7 +38,26 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: KeyChanger
+  KeyChangerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [KeyChangerUITests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: KeyChanger
+    dependencies:
+      - target: KeyChanger
 schemes:
+  # 配る形(Release)のアプリを、画面から操作して確かめる
+  KeyChangerUI:
+    build:
+      targets:
+        KeyChanger: all
+        KeyChangerUITests: [test]
+    test:
+      config: Release
+      targets: [KeyChangerUITests]
   KeyChanger:
     build:
       targets:
