@@ -35,7 +35,7 @@ final class OpenPageTests: XCTestCase {
 
     /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前の設定で開けること
     func testSlideSpeedRepeatAndReopenFromBook() {
-        openVideo()
+        openVideo("AAAAAAAAAAA")
         app.webViews.buttons["再生する"].tap()
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
 
@@ -92,11 +92,25 @@ final class OpenPageTests: XCTestCase {
         checkNoError()  // 再生する前からキーが決まっていても、失敗と出さない
     }
 
-    private func openVideo() {
+    /// 画面が狭くても、操作の下に出る案内の文が「…」で切れないこと
+    func testNoticeIsNotCutOff() {
+        openVideo("EEEEEEEEEEE")
+        app.buttons["ここまで"].tap()  // 曲の頭なので、「あとで押してください」と案内が出る
+        let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '「ここまで」は'")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), app.debugDescription)
+        let height = notice.frame.height
+        shoot("notice")
+        let needed = (notice.label as NSString).boundingRect(
+            with: CGSize(width: app.frame.width - 32, height: 1000), options: .usesLineFragmentOrigin,
+            attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)], context: nil).height
+        XCTAssertGreaterThan(height, needed * 0.8, "案内の文が途中で切れている")
+    }
+
+    private func openVideo(_ id: String) {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
-        field.typeText("https://youtu.be/AAAAAAAAAAA")
+        field.typeText("https://youtu.be/\(id)")
         app.buttons["開く"].tap()
         XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
     }

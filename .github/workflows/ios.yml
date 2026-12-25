@@ -56,7 +56,7 @@ jobs:
           mkdir -p "$TEST_RUNNER_SHOTS"
           set -o pipefail
           operate() {
-            xcodebuild "$1" -project KeyChanger.xcodeproj -scheme KeyChangerUI -only-testing:KeyChangerUITests/OpenPageTests/testSlideSpeedRepeatAndReopenFromBook -destination "id=$UDID" \
+            xcodebuild "$1" -project KeyChanger.xcodeproj -scheme KeyChangerUI -only-testing:KeyChangerUITests/OpenPageTests/testSlideSpeedRepeatAndReopenFromBook -only-testing:KeyChangerUITests/OpenPageTests/testNoticeIsNotCutOff -destination "id=$UDID" \
               -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
               | tee build.log | grep -E "error|warning: .*swift|Test Case|Executed|crash|でたらめ操作|\*\*"
           }
