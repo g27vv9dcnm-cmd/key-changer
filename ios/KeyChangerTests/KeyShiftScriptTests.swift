@@ -19,7 +19,7 @@ final class KeyShiftScriptTests: XCTestCase {
         let before, after: Mute
         let steps: [Step]
         let changeAt: Double?
-        let peakWhenPaused: Double
+        let peakWhenPaused, loudestWhenSlow: Double
     }
 
     override func setUp() async throws {
@@ -85,6 +85,7 @@ final class KeyShiftScriptTests: XCTestCase {
             XCTAssertFalse(step.muted, "\(name): ページに消音と見えている")
         }
         XCTAssertEqual(try XCTUnwrap(result.changeAt), 6, accuracy: 0.15, "音の変わり目が動画とずれている")
+        XCTAssertLessThan(result.loudestWhenSlow, 0.45, "処理が遅いと音が二重に鳴る(元の大きさは 0.36)")
         XCTAssertLessThan(result.peakWhenPaused, 0.001, "止めても音が残っている")
         XCTAssertFalse(result.after.reallyMuted, "原曲キーに戻したら元の音に戻る")
         XCTAssertLessThan(try XCTUnwrap(result.after.peak), 0.001, "原曲キーに戻しても変えた音が残っている")

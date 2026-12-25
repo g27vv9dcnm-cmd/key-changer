@@ -239,7 +239,7 @@
     return { left, right };
   }
 
-  // 動画の time の位置から鳴らし始める
+  // 動画のいまの位置に合わせて、音量 0 のまま鳴らし始める用意をする。聞こえるようにするのは fadeIn。
   function begin(video, track) {
     const sampleRate = context.sampleRate, rate = video.playbackRate, delay = 0.08;
     const shifter = new PitchShifter(sampleRate);
@@ -256,10 +256,11 @@
     shifter.process(lead.left, lead.right, waste, new Float32Array(waste.length), waste.length);
     const gain = new GainNode(context, { gain: 0 });
     gain.connect(master);
-    gain.gain.setValueAtTime(0, startAt);
-    gain.gain.linearRampToValueAtTime(1, startAt + FADE);
     return { video, track, semitones, rate, shifter, gain, startAt, first, heard, readFrom: first + latency, made: 0, sources: new Set() };
   }
+
+  // いまから予約しても確実に間に合う、一番早い時刻(時計は baseLatency くらいずつ飛び飛びに進む)
+  const soon = () => context.currentTime + (context.baseLatency || 0) + 0.01;
 
   // 用意してある長さが AHEAD 秒になるまで作り足す。作れなければ false。
   function extend(run) {
@@ -271,13 +272,26 @@
       run.shifter.process(sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1), CHUNK);
       const source = new AudioBufferSourceNode(context, { buffer, playbackRate: run.rate });
       source.connect(run.gain);
-      source.start(run.startAt + run.made * length);
-      run.sources.add(source);
+      // 作るのに時間がかかって遅れたときは、その分だけ途中から鳴らす(次の音と重ならず、動画ともずれない)
+      const when = run.startAt + run.made * length, late = Math.max(soon() - when, 0);
+      if (late < length) {
+        source.start(when + late, late * run.rate);
+        source.stop(when + length); // 鳴り始めが少し遅れても、次の音が始まる時刻で必ず止める
+        run.sources.add(source);
+      }
       source.onended = () => { source.disconnect(); run.sources.delete(source); };
       run.readFrom += CHUNK;
       run.made++;
     }
     return true;
+  }
+
+  // 用意ができた音を聞こえるようにする。聞こえ始める時刻を返す。
+  function fadeIn(run) {
+    const at = Math.max(run.startAt, soon());
+    run.gain.gain.setValueAtTime(0, at);
+    run.gain.gain.linearRampToValueAtTime(1, at + FADE);
+    return at;
   }
 
   function end(old, at = context.currentTime) {
@@ -318,13 +332,13 @@
     if (run && (run.video !== video || run.track !== track || run.semitones !== semitones || run.rate !== video.playbackRate
         || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run))) {
       const next = track && context.state === 'running' && begin(video, track);
-      if (next && extend(next)) { end(run, next.startAt); run = next; silence(video); }
+      if (next && extend(next)) { end(run, fadeIn(next)); run = next; silence(video); }
       else rest(video);
     } else if (!run && track && context.state === 'running') {
       const next = begin(video, track);
       if (next && (extend(next) || next.made > 0)) {
         run = next;
-        setTimeout(() => { if (run === next) silence(video); }, (next.startAt - context.currentTime) * 1000);
+        setTimeout(() => { if (run === next) silence(video); }, (fadeIn(next) - context.currentTime) * 1000);
       }
     } else if (run) extend(run);
 

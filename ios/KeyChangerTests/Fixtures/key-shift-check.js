@@ -38,6 +38,21 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   await sleep(900);
   result.steps.push({ semitones, rate, time: video.currentTime, ...measure(), drift: keyShift.drift, muted: video.muted, reallyMuted: reallyMuted(), status: keyShift.status });
 }
+// 処理の遅い端末のように、鳴らし始めの音を作るのに時間がかかっても、音が二重に鳴らないか(元の音の大きさは 0.36 ほど)
+{
+  const process = PitchShifter.prototype.process, watch = new AnalyserNode(keyShift.output.context, { fftSize: 32768 }), x = new Float32Array(32768);
+  keyShift.output.connect(watch);
+  let slow = 0;
+  PitchShifter.prototype.process = function (...args) { const until = performance.now() + (slow-- > 0 ? 150 : 0); while (performance.now() < until); return process.apply(this, args); };
+  video.playbackRate = 1; video.currentTime = 1;
+  result.loudestWhenSlow = 0;
+  for (const semitones of [12, 5, -3]) { // 動画の 6 秒(音が変わる所)に入らない長さで
+    slow = 3;
+    keyShift.set(semitones);
+    for (let i = 0; i < 10; i++) { await sleep(100); watch.getFloatTimeDomainData(x); result.loudestWhenSlow = x.reduce((m, v) => Math.max(m, Math.abs(v)), result.loudestWhenSlow); }
+  }
+  PitchShifter.prototype.process = process;
+}
 // 440Hz から 660Hz へ変わる瞬間が、動画の 6 秒の所に来るか
 video.playbackRate = 1; video.currentTime = 4.8; keyShift.set(12);
 meter.fftSize = 2048;
