@@ -22,3 +22,24 @@ jobs:
           persist-credentials: false
       - run: ios/ci/boot-simulator.sh
       - run: probe/run.sh
+
+  # いまのアプリで、音の高さが iOS 27 でも正しく変わるかを測る
+  sound:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          brew install xcodegen
+          xcodegen generate
+      - run: ci/boot-simulator.sh
+      - run: |
+          set -o pipefail
+          xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger -destination "id=$UDID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+            | tee build.log | grep -E "error:|Test Case|Executed|MEASURE|\*\*"
