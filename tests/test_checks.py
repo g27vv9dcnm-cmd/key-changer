@@ -198,3 +198,31 @@ def test_ui_tests_that_never_start_are_a_failure(tmp_path):
 def test_failed_ui_tests_are_not_tried_again(tmp_path, result):
     code, tries = operate(tmp_path, result, PASSED)
     assert code != 0 and tries == 1
+
+
+# ---------------------------------------------------------------- テストに使う iPhone
+def runtime(name, version, *phones, platform="iOS"):
+    return {"identifier": name, "platform": platform, "version": version, "isAvailable": True,
+            "supportedDeviceTypes": [{"identifier": phone, "name": phone.replace("-", " "), "productFamily": "iPhone"} for phone in phones]}
+
+
+@pytest.mark.parametrize("runtimes,chosen", [
+    ([runtime("iOS-26-5", "26.5", "iPhone-17"), runtime("iOS-27-2", "27.2", "iPhone-17", "iPhone-11")], "iPhone-11 iOS-27-2"),
+    # 折りたたみの iPhone には画面が 2 つあり、画像を撮る命令がどちらか選べずに止まる
+    ([runtime("iOS-27-2", "27.2", "iPhone-11"), runtime("iOS-27-2-Duo", "27.2", "iPhone-Duo")], "iPhone-11 iOS-27-2"),
+    ([runtime("iOS-27-2", "27.2", "iPhone-11", "iPhone-Duo")], "iPhone-11 iOS-27-2"),
+    # ほかになければ、あるものを使う
+    ([runtime("iOS-27-2-Duo", "27.2", "iPhone-Duo")], "iPhone-Duo iOS-27-2-Duo"),
+])
+def test_tests_use_an_ordinary_iphone(tmp_path, runtimes, chosen):
+    (tmp_path / "runtimes.json").write_text(json.dumps({"runtimes": runtimes}), "utf-8")
+    (tmp_path / "xcodebuild").write_text("#!/bin/bash\n", "utf-8")
+    (tmp_path / "xcrun").write_text(
+        '#!/bin/bash\ncase "$*" in\n  *show-sdk-version*) echo 27.2 ;;\n  "simctl list runtimes"*) cat runtimes.json ;;\n'
+        '  "simctl create"*) echo "$4 $5" > created; echo ID ;;\nesac\n', "utf-8")
+    for name in ("xcodebuild", "xcrun"):
+        (tmp_path / name).chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "GITHUB_ENV": str(tmp_path / "env")}
+    subprocess.run([ROOT / "ios/ci/boot-simulator.sh"], cwd=tmp_path, env=env, check=True, capture_output=True)
+    assert (tmp_path / "created").read_text().strip() == chosen
+    assert (tmp_path / "env").read_text() == "UDID=ID\n"

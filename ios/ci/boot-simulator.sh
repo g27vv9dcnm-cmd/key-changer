@@ -3,9 +3,11 @@
 set -euo pipefail
 xcodebuild -version
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
-RUNTIMES=$(xcrun simctl list runtimes -j)
-RUNTIME=$(jq -r --arg v "${SDK%%.*}." '[.runtimes[] | select(.platform=="iOS" and .isAvailable and (.version | startswith($v)))] | last | .identifier' <<< "$RUNTIMES")
-TYPE=$(jq -r --arg r "$RUNTIME" '[.runtimes[] | select(.identifier==$r) | .supportedDeviceTypes[] | select(.productFamily=="iPhone")] | last | .identifier' <<< "$RUNTIMES")
+# 画面が 2 つある折りたたみの iPhone(Duo)は、画像を撮る命令が止まるので、ほかにないときだけ使う
+read -r RUNTIME TYPE < <(xcrun simctl list runtimes -j | jq -r --arg v "${SDK%%.*}." '
+  [.runtimes[] | select(.platform=="iOS" and .isAvailable and (.version | startswith($v))) | .identifier as $runtime
+    | .supportedDeviceTypes[] | select(.productFamily=="iPhone") | [$runtime, .identifier]]
+  | (map(select(.[1] | endswith("Duo") | not)) | last) // last | join(" ")')
 echo "$RUNTIME / $TYPE"
 UDID=$(xcrun simctl create KeyChanger "$TYPE" "$RUNTIME")
 echo "UDID=$UDID" >> "$GITHUB_ENV"

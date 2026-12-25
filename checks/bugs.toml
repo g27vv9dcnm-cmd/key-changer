@@ -100,3 +100,9 @@ date = 2026-12-26
 what = "自動検査: 仮想の iPhone の準備が間に合わず、画面のテストが 1 つも始まらなかったのに、もう一度始めずに不合格になる"
 cause = "始まらなかったという文は標準エラー出力に出るのに、標準出力の記録だけを探していた(ios.yml の「画面から操作する」)"
 tests = ["tests/test_checks.py::test_ui_tests_start_again_when_none_could_start"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 のテストはすべて合格したのに、画面の画像を撮る所で不合格になることがある"
+cause = "GitHub の Mac によっては、画面が 2 つある折りたたみの iPhone が選ばれ、画像を撮る命令がどちらの画面か選べずに止まっていた"
+tests = ["tests/test_checks.py::test_tests_use_an_ordinary_iphone"]
