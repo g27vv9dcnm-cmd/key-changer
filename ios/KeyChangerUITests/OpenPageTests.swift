@@ -119,6 +119,7 @@ final class OpenPageTests: XCTestCase {
 
         // ページの下の端に固定された部品と、ページのいちばん下の行が、操作の下に隠れないこと
         XCTAssertLessThan(page.staticTexts["次の動画の案内"].frame.maxY, panelTop + 1, "固定された部品が隠れている")
+        checkPageShowsThrough()
         page.swipeUp()
         sleep(1)
         shoot("panel-small")
@@ -129,7 +130,7 @@ final class OpenPageTests: XCTestCase {
         let pressed = page.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH 'を押した'")).firstMatch
         sleep(1)
         XCTAssertFalse(pressed.exists, "操作のすき間から、後ろのページが押された")
-        page.staticTexts["おすすめ 3"].tap()
+        page.staticTexts["おすすめ 6"].tap()
         XCTAssertTrue(pressed.waitForExistence(timeout: 5), "操作の上に見えているページが押せない")
         for _ in 0..<4 { page.swipeUp() }
         sleep(1)
@@ -215,7 +216,8 @@ final class OpenPageTests: XCTestCase {
         return handle.exists ? handle.frame.minY : app.frame.maxY
     }
 
-    /// 操作の後ろに、ページの色(赤)が透けて見えること。iOS 26 より前は、重ねずに並べる。
+    /// 操作の後ろに、ページの色(赤)が透けて見えること。ページの下に固定された部品があっても、その色で塗りつぶされない。
+    /// iOS 26 より前は、重ねずに並べる。
     private func checkPageShowsThrough() {
         guard #available(iOS 26, *) else { return }
         let handle = app.buttons["操作を大きくする"].frame

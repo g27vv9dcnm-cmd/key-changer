@@ -11,7 +11,9 @@
 <button id="list" style="font:inherit;padding:12px 20px">検索結果</button>
 <p id="state" style="padding:0 16px">準備中</p>
 <div id="more" role="group" aria-label="おすすめの一覧"></div>
-<p style="position:fixed;bottom:0;left:0;right:0;margin:0;padding:12px 16px;background:#311;color:#fff">次の動画の案内</p>
+<!-- 本物と同じように、まわりに余白のある札が、下の端に浮かぶ -->
+<div style="position:fixed;bottom:0;left:0;right:0;padding:0 10px 20px;background:linear-gradient(transparent,#3338)">
+<p style="margin:0;padding:12px 16px;background:#311c;color:#fff;border-radius:8px">次の動画の案内</p></div>
 <script nonce="test">
 // 本物の YouTube と同じように、細切れの映像と音を受け取り、再生ボタンが押されたら再生する。別のページやアプリも開こうとする
 const [video, play, full, next, list, state] = ['video', '#play', '#full', '#next', '#list', '#state'].map(name => document.querySelector(name));

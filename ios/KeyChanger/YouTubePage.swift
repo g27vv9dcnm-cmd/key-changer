@@ -81,9 +81,22 @@ final class YouTubePage: NSObject, Playback {
                 }
             },
             webView.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.checkTitleSoon() } },
+            Self.keepPageVisibleBehindPanel(webView.scrollView.layer),
         ]
         return webView
     }()
+
+    /// 半透明の操作の後ろに、ページが透けて見えるようにする。
+    /// ページの下に「次の動画」などの札が固定されていると、iOS は、操作に覆われた所へ札の色の板を敷いて塗りつぶす(iOS 26 から)。
+    /// やめさせる正式な方法がないので、その板が足されたら、何も写さない覆いをかけて見えなくする。
+    private static func keepPageVisibleBehindPanel(_ page: CALayer) -> NSKeyValueObservation {
+        page.observe(\.sublayers, options: .initial) { page, _ in
+            for part in page.sublayers ?? [] where part.mask == nil {
+                guard let owner = part.delegate, String(describing: type(of: owner)) == "WKColorExtensionView" else { continue }
+                part.mask = CALayer()
+            }
+        }
+    }
 
     /// 貼られた文字から動画を見つけて開く
     func open(_ text: String) {

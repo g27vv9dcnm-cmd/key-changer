@@ -88,3 +88,9 @@ date = 2026-12-25
 what = "iPhone版: ページを見ている間も、キーの操作が画面の約 3 分の 1 をふさいでじゃまになる"
 cause = "操作をいつも全部出し、動画のないページでも出していた"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: ページの下に「次の動画」などの札があると、半透明の操作の後ろが 1 色に塗りつぶされ、ページが透けて見えない(配る前に見つけた)"
+cause = "iOS 26 から、WebKit が、固定された部品の色の板を、操作に覆われた所に敷く"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay"]
