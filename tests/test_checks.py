@@ -1,0 +1,166 @@
+"""検査のプログラム(checks/)が、本当に見落としを見つけるかを確かめる。"""
+import json
+import re
+import subprocess
+import sys
+
+import pytest
+
+from conftest import ROOT
+
+sys.path.insert(0, str(ROOT / "checks"))
+import check_bugs  # noqa: E402
+import gate  # noqa: E402
+
+
+# ---------------------------------------------------------------- 不具合の台帳
+BUG = '[[bug]]\ndate = 2026-12-25\nwhat = "落ちる"\ncause = "早く作りすぎた"\ntests = ["{}"]\n'
+SWIFT = "ios/AppTests/OpenTests.swift::OpenTests.testOpens"
+PYTHON = "tests/test_start.py::test_starts"
+
+
+@pytest.fixture
+def project(tmp_path):
+    (tmp_path / "ios/AppTests").mkdir(parents=True)
+    (tmp_path / "ios/AppTests/OpenTests.swift").write_text(
+        "final class OpenTests: XCTestCase {\n    func testOpens() {}\n}\n"
+        "final class OtherTests: XCTestCase {\n    func testOther() async throws {}\n}\n", "utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_start.py").write_text("def test_starts():\n    pass\n", "utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("test", [SWIFT, PYTHON, "ios/AppTests/OpenTests.swift::OtherTests.testOther"])
+def test_a_bug_with_an_existing_test_is_fine(project, test):
+    assert check_bugs.problems(BUG.format(test), project) == []
+
+
+@pytest.mark.parametrize("ledger,reason", [
+    ("", "1 件もありません"),
+    ('[[bug]]\ndate = 2026-12-25\nwhat = "落ちる"\ncause = "早い"\n', "tests"),
+    ('[[bug]]\ndate = 2026-12-25\nwhat = "落ちる"\ncause = "早い"\ntests = []\n', "tests"),
+    ('[[bug]]\ndate = 2026-12-25\nwhat = "落ちる"\ncause = " "\ntests = ["tests/test_start.py::test_starts"]\n', "cause"),
+    (BUG.format("ios/AppTests/NoFile.swift::OpenTests.testOpens"), "ファイルがありません"),
+    (BUG.format("ios/AppTests/OpenTests.swift::OpenTests.testOpen"), "テストがありません"),
+    (BUG.format("ios/AppTests/OpenTests.swift::OtherTests.testOpens"), "テストがありません"),
+    (BUG.format("tests/test_start.py::test_start"), "テストがありません"),
+    (BUG.format("tests/test_start.py"), "書き方"),
+    ("[[bug]\n", "読めません"),
+])
+def test_a_bug_nobody_watches_is_reported(project, ledger, reason):
+    found = check_bugs.problems(ledger, project)
+    assert found and reason in found[0]
+
+
+XCODE = "2026-12-25T12:24:24Z Test Case '-[AppTests.OpenTests testOpens]' {} (0.003 seconds).\n"
+
+
+@pytest.mark.parametrize("test,log", [
+    (SWIFT, "noise\n" + XCODE.format("passed")),
+    (PYTHON, "tests/test_start.py::test_starts PASSED                     [ 10%]\n"),
+    (PYTHON, "tests/test_start.py::test_starts[a b] PASSED [ 10%]\ntests/test_start.py::test_starts[c] PASSED [ 20%]\n"),
+])
+def test_watching_tests_that_passed_are_fine(project, test, log):
+    assert check_bugs.not_passed(BUG.format(test), test.rsplit("/", 1)[0], log) == []
+
+
+@pytest.mark.parametrize("test,log", [
+    (SWIFT, "動いていない"),
+    (SWIFT, XCODE.format("skipped")),
+    (SWIFT, XCODE.format("failed")),
+    (SWIFT, XCODE.format("passed") + XCODE.format("failed")),
+    (SWIFT, XCODE.format("passed").replace("testOpens", "testOpensAll")),
+    (SWIFT, XCODE.format("passed").replace("OpenTests", "OtherTests")),
+    (PYTHON, "tests/test_start.py::test_starts SKIPPED (ffmpeg not installed) [ 10%]\n"),
+    (PYTHON, "tests/test_start.py::test_starts[a] PASSED [ 10%]\ntests/test_start.py::test_starts[b] SKIPPED (x) [ 20%]\n"),
+    (PYTHON, "tests/test_start.py::test_starts_again PASSED [ 10%]\n"),
+])
+def test_watching_tests_that_did_not_pass_are_reported(project, test, log):
+    assert test in check_bugs.not_passed(BUG.format(test), test.rsplit("/", 1)[0], log)[0]
+
+
+def test_only_tests_of_the_given_folder_are_expected():
+    assert check_bugs.not_passed(BUG.format(SWIFT), "tests", "") == []
+
+
+def run(*args, stdin=None):
+    return subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True, encoding="utf-8", input=stdin)
+
+
+def test_the_real_ledger_has_a_test_for_every_bug():
+    result = run("checks/check_bugs.py")
+    assert result.returncode == 0, result.stdout
+
+
+def test_the_command_fails_when_a_watching_test_did_not_run(tmp_path):
+    log = tmp_path / "empty.log"
+    log.write_text("", "utf-8")
+    result = run("checks/check_bugs.py", "--passed", str(log), "--in", "tests")
+    assert result.returncode == 1 and "::error::" in result.stdout
+
+
+# ---------------------------------------------------------------- 配る前の検問
+def checked(name, conclusion="success", id=1, status="completed", app="github-actions"):
+    return {"id": id, "name": name, "status": status, "conclusion": conclusion, "app": {"slug": app}}
+
+
+ALL_GREEN = [checked(name) for name in gate.REQUIRED]
+
+
+def test_gate_opens_only_when_everything_passed():
+    assert gate.blockers(ALL_GREEN) == []
+
+
+@pytest.mark.parametrize("name", gate.REQUIRED)
+@pytest.mark.parametrize("change,reason", [
+    (lambda name: [], "まだ検査していません"),
+    (lambda name: [checked(name, None, status="in_progress")], "終わっていません"),
+    (lambda name: [checked(name, "failure")], "合格していません"),
+    (lambda name: [checked(name, "cancelled")], "合格していません"),
+    (lambda name: [checked(name, "skipped")], "合格していません"),
+    (lambda name: [checked(name, "neutral")], "合格していません"),
+    (lambda name: [checked(name, app="someone-else")], "まだ検査していません"),
+    (lambda name: [checked(name, "failure", id=9), checked(name, id=8)], "合格していません"),
+])
+def test_gate_stays_closed_otherwise(name, change, reason):
+    found = gate.blockers([c for c in ALL_GREEN if c["name"] != name] + change(name))
+    assert len(found) == 1 and name in found[0] and reason in found[0]
+
+
+def test_gate_looks_at_the_newest_result():
+    name = gate.REQUIRED[0]
+    assert gate.blockers(ALL_GREEN[1:] + [checked(name, id=9), checked(name, "failure", id=8)]) == []
+
+
+def test_gate_command_reads_one_result_per_line():
+    lines = "\n".join(json.dumps(c) for c in ALL_GREEN)
+    assert run("checks/gate.py", stdin=lines).returncode == 0
+    closed = run("checks/gate.py", stdin="")
+    assert closed.returncode == 1 and "::error::" in closed.stdout
+
+
+def jobs(workflow):
+    """自動テストの手順書から、結果に付く名前(仕事の名前と、機械の種類)を取り出す"""
+    text = (ROOT / ".github/workflows" / workflow).read_text("utf-8")
+    names = []
+    for job, body in re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", text.split("\njobs:\n")[1]):
+        machines = re.search(r"os: \[(.+)\]", body)
+        names += [f"{job} ({os})" for os in machines[1].split(", ")] if machines else [job]
+    return names
+
+
+def test_gate_requires_every_automatic_check():
+    assert sorted(gate.REQUIRED) == sorted(jobs("ios.yml") + jobs("checks.yml"))
+
+
+def test_upload_waits_for_the_gate():
+    text = (ROOT / ".github/workflows/testflight.yml").read_text("utf-8")
+    assert jobs("testflight.yml") == ["gate", "upload"]
+    assert "python3 checks/gate.py" in text and re.search(r"(?m)^  upload:\n    needs: gate$", text)
+
+
+@pytest.mark.parametrize("workflow", ["ios.yml", "checks.yml"])
+def test_checks_run_on_the_very_commit_that_is_delivered(workflow):
+    # 何も書かないと、GitHub は「取り込んだあとの形」を検査する。配るのは枝の先頭そのものなので、そちらを検査する。
+    text = (ROOT / ".github/workflows" / workflow).read_text("utf-8")
+    assert text.count("actions/checkout@") == text.count("ref: ${{ github.event.pull_request.head.sha || github.sha }}") > 0

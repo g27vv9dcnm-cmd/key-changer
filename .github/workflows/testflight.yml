@@ -10,7 +10,27 @@ permissions:
 concurrency:
   group: testflight
 jobs:
+  # 配る前の検問。この版の自動検査がすべて合格していなければ、ここで止まる。
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: すべての検査に合格しているか確かめる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100&filter=all" --jq '.check_runs[]' \
+            | python3 checks/gate.py
+
   upload:
+    needs: gate
     runs-on: macos-26
     timeout-minutes: 40
     defaults:

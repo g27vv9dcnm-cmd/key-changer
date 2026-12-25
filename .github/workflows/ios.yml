@@ -2,7 +2,10 @@
 name: iPhoneアプリ
 on:
   pull_request:
-    paths: ["ios/**", ".github/workflows/ios.yml", ".github/workflows/testflight.yml"]
+    paths: ["ios/**", "checks/**", ".github/workflows/ios.yml", ".github/workflows/testflight.yml"]
+  push:
+    branches: [main]
+    paths: ["ios/**", "checks/**", ".github/workflows/ios.yml", ".github/workflows/testflight.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}  # 配る版そのものを検査する
           persist-credentials: false
       - name: Xcode のプロジェクトを作る
         run: |
@@ -37,6 +41,8 @@ jobs:
           xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger \
             -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
             -parallel-testing-enabled NO | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|MEASURE|\*\*" 
+      - name: 台帳の不具合を見張るテストが、合格しているか確かめる
+        run: python3 ../checks/check_bugs.py --passed build.log --in ios/KeyChangerTests
       - name: 配る形でも組み立てられるか確かめる
         if: matrix.os == 'macos-26'
         run: |
@@ -84,6 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}  # 配る版そのものを検査する
           persist-credentials: false
       - name: Xcode のプロジェクトを作る
         run: |
@@ -107,12 +114,15 @@ jobs:
       - name: 画面から操作する
         env:
           TEST_RUNNER_SHOTS: ${{ runner.temp }}/shots
+          TEST_RUNNER_SEED: ${{ github.run_number }}  # でたらめ操作の順番を決める数。毎回変わる。
         run: |
           mkdir -p "$TEST_RUNNER_SHOTS"
           set -o pipefail
           xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChangerUI -destination "id=$UDID" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
-            | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|crash|\*\*"
+            | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|crash|でたらめ操作|\*\*"
+      - name: 台帳の不具合を見張るテストが、合格しているか確かめる
+        run: python3 ../checks/check_bugs.py --passed build.log --in ios/KeyChangerUITests
       - name: 落ちた記録と画面を見る
         if: always()
         run: |

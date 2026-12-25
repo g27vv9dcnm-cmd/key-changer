@@ -1,0 +1,63 @@
+# 不具合の台帳
+#
+# 起きた不具合を 1 件ずつ書き、同じことが起きたら必ず落ちるテストを結び付ける。
+# 新しい不具合を見つけたら、①落ちるテストを書く ②ここに足す ③直す、の順に進める。行は消さない。
+#
+#   date   見つけた日
+#   what   起きたこと(使う人から見た言葉で)
+#   cause  原因
+#   tests  見張るテスト。「ファイル::名前」。iPhone 版の名前は「クラス.テスト」
+
+[[bug]]
+date = 2026-11-20
+what = "PC版: start.bat を開くと 'hon' is not recognized と出て、起動しない"
+cause = "バッチファイルに日本語と chcp 65001 が一緒にあると、cmd.exe が読む位置を見失う"
+tests = [
+  "tests/test_startup.py::test_batch_file_is_plain_ascii",
+  "tests/test_startup.py::test_batch_file_does_not_switch_the_code_page",
+]
+
+[[bug]]
+date = 2026-11-20
+what = "PC版: 別のアプリが 8000 番を使っていると、起動しない"
+cause = "使う番号を 8000 番に決め打ちしていた"
+tests = ["tests/test_startup.py::test_main_moves_to_a_free_port_when_the_default_is_busy"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: YouTube の動画のページで再生ボタンを押すと、アプリが落ちる(0.1.0)"
+cause = "ページを表示する部品(WKWebView)を、アプリの窓ができる前に作っていた"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testTypeAddressAndChangeKey",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPasteAddressAndChangeKey",
+]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 音のデータを波に戻せず、キーが変わらない"
+cause = "iPhone の decodeAudioData は、先頭に ftyp の箱がないデータを受け付けない"
+tests = ["ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 最初にキーを変えたときだけ、音が変わるまで何秒もかかる(iOS 27)"
+cause = "decodeAudioData の最初の 1 回だけ起動に時間がかかるうえ、何秒も先の分まで波に戻してから鳴らし始めていた"
+tests = ["ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 動画の位置を動かしたあと、前の位置の音が少しの間鳴り続ける"
+cause = "先回りで予約した音を、位置が動いたときに取り消していなかった"
+tests = ["ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 区間リピート中に、区間より前へ戻して聴こうとすると、区間の頭へ引き戻される"
+cause = "曲の終わりから頭へ戻ったときと、自分で前へ動かしたときを区別していなかった"
+tests = ["ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 題名がまだ空のページで、マイキー帳の曲名が「- YouTube」になる"
+cause = "「 - YouTube」を除く前に、前後の空白を取っていた"
+tests = ["ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testReadsSongTitleFromPage"]
