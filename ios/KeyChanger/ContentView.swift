@@ -142,6 +142,7 @@ struct ErrorCard: View {
 
     var body: some View {
         Text(message)
+            .fixedSize(horizontal: false, vertical: true)  // 画面が狭くても、文を途中で切らない
             .foregroundStyle(Theme.errorText)
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -6,8 +6,11 @@ import json
 import sys
 
 # ios.yml と checks.yml の仕事の名前。食い違うと tests/test_checks.py が落ちる。
-REQUIRED = [f"{job} ({machine})" for job in ("test", "open-page")
-            for machine in ("macos-26", "xcode-27", "macos-15-intel")] + ["bug-ledger"]
+REQUIRED = [
+    "bug-ledger",
+    "test (macos-26)", "test (xcode-27)", "test (macos-15-intel)",
+    "open-page (macos-26-intel)", "open-page (xcode-27)", "open-page (macos-15-intel)",
+]
 
 
 def blockers(runs: list[dict]) -> list[str]:

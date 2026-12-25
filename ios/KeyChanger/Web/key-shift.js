@@ -318,8 +318,9 @@
     return at;
   }
 
-  function end(old, at = context.currentTime) {
-    if (!old) return;
+  function end(old, at) {
+    if (!old) return; // 初めて再生するまでは、音の出口(context)もまだない
+    at ??= context.currentTime;
     old.gain.gain.cancelScheduledValues(at);
     old.gain.gain.setValueAtTime(1, at);
     old.gain.gain.linearRampToValueAtTime(0, at + FADE);

@@ -61,3 +61,18 @@ date = 2026-12-25
 what = "iPhone版: 題名がまだ空のページで、マイキー帳の曲名が「- YouTube」になる"
 cause = "「 - YouTube」を除く前に、前後の空白を取っていた"
 tests = ["ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testReadsSongTitleFromPage"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 再生する前にキーが決まっていると(マイキー帳から開いたときなど)、「この動画の音は変えられませんでした」と出る"
+cause = "音の出口をまだ作っていないのに、その時計を読もうとしていた(key-shift.js の end)"
+tests = [
+  "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSlideSpeedRepeatAndReopenFromBook",
+]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 画面が狭いと、失敗の案内の文が「…」で途中から切れる"
+cause = "文の高さを、残りの広さに合わせて縮めていた"
+tests = ["ios/KeyChangerTests/ErrorCardTests.swift::ErrorCardTests.testShowsWholeMessageEvenWhenSpaceIsTight"]

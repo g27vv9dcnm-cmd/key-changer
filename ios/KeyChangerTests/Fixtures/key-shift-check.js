@@ -21,6 +21,10 @@ for (const from = performance.now(); performance.now() - from < 90000;) {
   if (performance.now() - start < 300) break;
   await sleep(1000);
 }
+// 再生する前からキーが決まっていることもある(マイキー帳から開いたとき)。そのときに、失敗と知らせないか
+keyShift.set(5);
+await sleep(300);
+keyShift.set(0);
 await video.play();
 const reallyMuted = () => { const f = document.createElement('iframe'); document.body.append(f);
   const get = Object.getOwnPropertyDescriptor(f.contentWindow.HTMLMediaElement.prototype, 'muted').get; f.remove(); return get.call(video); };

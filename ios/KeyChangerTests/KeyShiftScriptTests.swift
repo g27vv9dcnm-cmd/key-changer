@@ -119,7 +119,7 @@ final class KeyShiftScriptTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(result.after.peak), 0.001, "原曲キーに戻しても変えた音が残っている")
         XCTAssertEqual(states.first, .ready)
         XCTAssertTrue(states.contains(.active))
-        XCTAssertFalse(states.contains(.failed))
+        XCTAssertFalse(states.contains(.failed), "音を変えられる動画なのに、変えられないと知らせた")
     }
 
     /// 音を写し取れない動画では、変えられないと知らせて、元の音を鳴らしたままにする
