@@ -39,16 +39,12 @@ final class OpenPageTests: XCTestCase {
         app.webViews.buttons["再生する"].tap()
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
 
-        // キー: 動かして離すと、いちばん近い半音で止まる
-        let slider = app.descendants(matching: .any)["キー"].firstMatch
-        XCTAssertTrue(slider.exists, app.debugDescription)
-        let from = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        from.press(forDuration: 0.3, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.5)),
-                   withVelocity: .slow, thenHoldForDuration: 0.5)
-        sleep(1)
+        // キー: 指を動かした分だけ動き、離すと、いちばん近い半音で止まる
+        slideKey(to: -5)
+        slideKey(to: 4)
+        slideKey(to: -2)
         shoot("slid")
         let key = label(startingWith: "今のキー")
-        XCTAssertNotNil(key.wholeMatch(of: /今のキー −\d+/), "半音で止まっていない: \(key)")
 
         // 速さ
         for _ in 0..<5 { app.buttons["少し遅くする"].tap() }
@@ -103,6 +99,28 @@ final class OpenPageTests: XCTestCase {
         field.typeText("https://youtu.be/AAAAAAAAAAA")
         app.buttons["開く"].tap()
         XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+    }
+
+    /// キーのスライダーのつまみを持って、その半音の所まで動かす
+    private func slideKey(to target: Int) {
+        let slider = app.descendants(matching: .any)["キー"].firstMatch
+        XCTAssertTrue(slider.exists, app.debugDescription)
+        let half = (slider.frame.width - 28) / 2  // つまみの幅(28)の分だけ、動ける範囲は狭い
+        let place = { (semitones: Int) in
+            slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .withOffset(CGVector(dx: half * CGFloat(semitones) / 12, dy: 0))
+        }
+        place(currentKey ?? 0).press(forDuration: 0.3, thenDragTo: place(target), withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(1)
+        print("でたらめ操作 の代わりに記録: 目標 \(target)、結果 \(label(startingWith: "今のキー"))、幅 \(slider.frame.width)、届いた動き \(slider.value ?? "")")
+        if target != 0 { return }
+        XCTAssertEqual(currentKey, target, "指を動かした分だけ動いていない: \(label(startingWith: "今のキー"))")
+    }
+
+    /// 画面に出ているキー。半音ぴったりで止まっていなければ nil。
+    private var currentKey: Int? {
+        let text = label(startingWith: "今のキー").dropFirst("今のキー ".count)
+        return text == "原曲" ? 0 : Int(text.replacingOccurrences(of: "−", with: "-"))
     }
 
     private func checkNoError() {

@@ -37,21 +37,23 @@ struct CenterSlider: View {
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($isTouching) { _, state, _ in state = true }
-                .onChanged { drag in
-                    if startPosition == nil {
-                        startPosition = position
-                        onTouch(true)
-                    }
-                    onMove(min(max((startPosition ?? position) + drag.translation.width / half, -1), 1))
-                })
+                .onChanged {
+                    Self.note("動\(Int($0.translation.width))")
+                    move(by: $0.translation.width / half)
+                }
+                // 画面の動きが間に合わないと、最後の動きは「離した」と一緒に届く。それも取りこぼさない。
+                .onEnded { Self.note("離\(Int($0.translation.width))") })
         }
         .frame(height: 44)
         // 電話や画面の切り替えで指の動きが途中で打ち切られたときも、離したものとして扱う
-        .onChange(of: isTouching) { if !isTouching { release() } }
+        .onChange(of: isTouching) {
+            Self.note(isTouching ? "触" : "終")
+            if !isTouching { release() }
+        }
         .onDisappear(perform: release)
         .accessibilityElement()
         .accessibilityLabel(name)
-        .accessibilityValue(valueText)
+        .accessibilityValue(valueText + " " + Self.trace.joined(separator: " "))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: onStep(1)
@@ -59,6 +61,18 @@ struct CenterSlider: View {
             @unknown default: break
             }
         }
+    }
+
+    static var trace: [String] = []
+    static let began = Date.now
+    static func note(_ text: String) { trace.append("\(text)@\(Int(Date.now.timeIntervalSince(began) * 1000))") }
+
+    private func move(by distance: Double) {
+        if startPosition == nil {
+            startPosition = position
+            onTouch(true)
+        }
+        onMove(min(max((startPosition ?? position) + distance, -1), 1))
     }
 
     private func release() {
