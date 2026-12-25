@@ -118,9 +118,17 @@ jobs:
         run: |
           mkdir -p "$TEST_RUNNER_SHOTS"
           set -o pipefail
-          xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChangerUI -destination "id=$UDID" \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
-            | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|crash|でたらめ操作|\*\*"
+          operate() {
+            xcodebuild "$1" -project KeyChanger.xcodeproj -scheme KeyChangerUI -destination "id=$UDID" \
+              -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+              | tee build.log | grep -E "error|warning: .*swift|Test Case|Executed|crash|でたらめ操作|\*\*"
+          }
+          operate test || {
+            # 仮想の iPhone の準備が間に合わず、テストが 1 つも始まらなかったときだけ、もう一度始める。テストに落ちたときは、やり直さない。
+            if ! grep -q "failed to initialize for UI testing" build.log || grep -q "Test Case" build.log; then exit 1; fi
+            echo "テストが始まらなかったので、もう一度始める"
+            operate test-without-building
+          }
       - name: 台帳の不具合を見張るテストが、合格しているか確かめる
         run: python3 ../checks/check_bugs.py --passed build.log --in ios/KeyChangerUITests
       - name: 落ちた記録と画面を見る
