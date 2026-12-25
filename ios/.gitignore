@@ -2,3 +2,4 @@
 *.xcodeproj/
 KeyChanger/Info.plist
 build/
+build-release/

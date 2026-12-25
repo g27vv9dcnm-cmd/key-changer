@@ -48,17 +48,4 @@ video.pause(); await sleep(400);
 result.peakWhenPaused = measure().peak || 0;
 await video.play(); keyShift.set(0); await sleep(600);
 result.after = { muted: video.muted, reallyMuted: reallyMuted(), peak: measure().peak || 0 };
-// 音を波に戻せないとき、渡し方のどこがいけないのかを見分ける
-{
-  const all = Uint8Array.from(atob(tone), c => c.charCodeAt(0)), at = [], c = new AudioContext();
-  for (let i = 4; i < all.length; i++) if (String.fromCharCode(...all.subarray(i, i + 4)) === 'moof') at.push(i - 4);
-  const ftyp = all.subarray(0, 28), moov = all.subarray(28, at[0]);
-  result.decoding = {};
-  for (const [name, parts] of [
-    ['moov+1', [moov, all.subarray(at[1], at[2])]],
-    ['ftyp+moov+1', [ftyp, moov, all.subarray(at[1], at[2])]],
-    ['ftyp+moov+2', [ftyp, moov, all.subarray(at[1], at[3])]],
-  ]) result.decoding[name] = await new Blob(parts).arrayBuffer().then(b => c.decodeAudioData(b)).then(b => b.duration, String);
-  c.close();
-}
 return JSON.stringify(result);

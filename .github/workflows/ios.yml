@@ -2,7 +2,7 @@
 name: iPhoneアプリ
 on:
   pull_request:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", ".github/workflows/ios.yml", ".github/workflows/testflight.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,11 +11,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    # 新旧 2 つの iOS で確かめる。Apple 製チップの Mac は混んで始まらないことが多いので、Intel の Mac でも動かす。
+    # 新旧 2 つの iOS で確かめる。Apple 製チップの Mac は混んで始まらないことが多いので、古い iOS は Intel の Mac で動かす。
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-26-intel, macos-15-intel]
+        os: [macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -45,6 +45,14 @@ jobs:
           xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger \
             -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
             -parallel-testing-enabled NO | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|MEASURE|\*\*" 
+      - name: 配る形でも組み立てられるか確かめる
+        if: matrix.os == 'macos-26'
+        run: |
+          swiftc -typecheck release/prepare.swift
+          set -o pipefail
+          xcodebuild build -project KeyChanger.xcodeproj -scheme KeyChanger -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath build-release CODE_SIGNING_ALLOWED=NO | grep -E "error:|\*\*"
+          plutil -p build-release/Build/Products/Release-iphoneos/KeyChanger.app/Info.plist | grep -E "AppIcon|CFBundleVersion"
       - name: 画面の画像を撮る
         run: |
           APP=build/Build/Products/Debug-iphonesimulator/KeyChanger.app
