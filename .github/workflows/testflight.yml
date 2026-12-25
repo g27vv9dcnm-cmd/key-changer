@@ -1,0 +1,64 @@
+# iPhone アプリを配る形に組み立てて、TestFlight(自分の iPhone に入れるための Apple のしくみ)へ送る
+# 「ios-」で始まるタグを付けたとき、または手で動かしたときだけ動く。
+name: TestFlightへ送る
+on:
+  push:
+    tags: ["ios-*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: testflight
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Apple 側の準備を確かめる
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          swiftc release/prepare.swift -o "$RUNNER_TEMP/prepare"
+          "$RUNNER_TEMP/prepare"
+      - name: 配る形に組み立てる
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          set -o pipefail
+          xcodebuild archive -project KeyChanger.xcodeproj -scheme KeyChanger -destination "generic/platform=iOS" \
+            -archivePath build/KeyChanger.xcarchive CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }}.${{ github.run_attempt }} | grep -E "error:|\*\*"
+      # 署名(本人が作った証明)は、送るときに Apple 側の証明書で付ける
+      - name: 署名して送る
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          KEY="$RUNNER_TEMP/key.p8"
+          trap 'rm -f "$KEY"' EXIT
+          # 貼るときに改行の形が変わっていても使えるように、鍵のファイルを正しい形に組み直す
+          (umask 077; {
+            echo "-----BEGIN PRIVATE KEY-----"
+            printf '%s' "$ASC_KEY_P8" | tr -d '[:space:]' | sed -E 's/-----[A-Z]+-----//g' | fold -w 64; echo
+            echo "-----END PRIVATE KEY-----"
+          } > "$KEY")
+          plutil -create xml1 build/options.plist
+          set_option() { plutil -insert "$1" "$2" "$3" build/options.plist; }
+          set_option method -string app-store-connect
+          set_option destination -string upload
+          set_option signingStyle -string automatic
+          set_option teamID -string "$TEAM_ID"
+          set_option manageAppVersionAndBuildNumber -bool NO
+          set_option testFlightInternalTestingOnly -bool YES  # 自分のチームの中だけで使う版。App Store には出せない
+          xcodebuild -exportArchive -archivePath build/KeyChanger.xcarchive -exportPath build/export \
+            -exportOptionsPlist build/options.plist -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"

@@ -1,0 +1,67 @@
+# XcodeGen(エックスコードジェン)の設定。Xcode のプロジェクトをこのファイルから作る。
+name: KeyChanger
+options:
+  bundleIdPrefix: io.github.g27vv9dcnm-cmd
+  deploymentTarget:
+    iOS: "17.1"  # 細切れで届く動画をページの中で扱う仕組み(ManagedMediaSource)が入った版
+  developmentLanguage: ja
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  KeyChanger:
+    type: application
+    platform: iOS
+    sources: [KeyChanger]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.g27vv9dcnm-cmd.keychanger
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: KeyChanger/Info.plist
+      properties:
+        CFBundleDisplayName: キー変更
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+  KeyChangerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [KeyChangerTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: KeyChanger
+  KeyChangerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [KeyChangerUITests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: KeyChanger
+    dependencies:
+      - target: KeyChanger
+schemes:
+  # 配る形(Release)のアプリを、画面から操作して確かめる
+  KeyChangerUI:
+    build:
+      targets:
+        KeyChanger: all
+        KeyChangerUITests: [test]
+    test:
+      config: Release
+      targets: [KeyChangerUITests]
+  KeyChanger:
+    build:
+      targets:
+        KeyChanger: all
+        KeyChangerTests: [test]
+    test:
+      targets: [KeyChangerTests]

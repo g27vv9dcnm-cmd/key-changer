@@ -1,0 +1,58 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>にせの YouTube</title>
+<body style="margin:0;font:18px sans-serif">
+<video playsinline style="width:100%;aspect-ratio:16/9;background:#888"></video>
+<p style="padding:0 16px">
+<button id="play" style="font:inherit;padding:12px 20px" disabled>再生する</button>
+<button id="full" style="font:inherit;padding:12px 20px">全画面</button>
+<p id="state" style="padding:0 16px">準備中</p>
+<script nonce="test">
+// 本物の YouTube と同じように、細切れの映像と音を受け取り、再生ボタンが押されたら再生する。別のページやアプリも開こうとする
+const [video, play, full, state] = ['video', '#play', '#full', '#state'].map(name => document.querySelector(name));
+const say = text => { state.textContent = text; };
+const once = (target, name) => new Promise(r => target.addEventListener(name, r, { once: true }));
+const failed = error => say('失敗: ' + error);
+const quietly = async action => { try { await action(); } catch (error) { console.log(String(error)); } };
+
+(async () => {
+  history.replaceState({}, '', location.href + '&t=0');
+  for (const src of ['https://accounts.google.com/frame', 'about:blank', 'vnd.youtube://watch?v=1']) {
+    const frame = document.createElement('iframe');
+    frame.style.display = 'none';
+    frame.src = src;
+    document.body.append(frame);
+  }
+  const source = new (globalThis.ManagedMediaSource ?? MediaSource)();
+  video.disableRemotePlayback = true;
+  video.src = URL.createObjectURL(source);
+  await once(source, 'sourceopen');
+  const buffers = ['video/mp4; codecs="avc1.4d401f"', 'audio/mp4; codecs="mp4a.40.2"'].map(type => source.addSourceBuffer(type));
+  for (const [i, path] of ['/picture.mp4', '/tone.mp4'].entries()) {
+    buffers[i].appendBuffer(await (await fetch(path)).arrayBuffer());
+    await once(buffers[i], 'updateend');
+  }
+  source.endOfStream();
+  video.loop = true;
+  play.disabled = false;
+  say('再生できます');
+})().catch(failed);
+
+play.onclick = async () => {
+  try { await video.play(); } catch (error) { failed(error); return; }
+  setInterval(() => say(video.paused ? '停止中' : '再生中'), 300);
+  // 動画のページが再生と同時に使う機能も、ひととおり使う
+  const session = navigator.mediaSession;
+  session.metadata = new MediaMetadata({ title: 'テストの曲', artist: 'テスト' });
+  for (const name of ['play', 'pause', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack']) {
+    quietly(() => session.setActionHandler(name, () => {}));
+  }
+  quietly(() => session.setPositionState({ duration: video.duration, position: 0 }));
+  quietly(() => navigator.wakeLock.request('screen'));
+  quietly(() => document.requestStorageAccess());
+  quietly(() => navigator.requestMediaKeySystemAccess('com.apple.fps', [{
+    initDataTypes: ['sinf'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.4d401f"' }],
+  }]));
+};
+full.onclick = () => { try { video.webkitEnterFullscreen(); } catch (error) { failed(error); } };
+</script>
