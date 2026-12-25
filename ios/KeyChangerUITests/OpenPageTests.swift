@@ -220,7 +220,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertGreaterThan(Int(pixel[0]) - Int(pixel[2]), 25, "後ろのページが透けて見えない: \(pixel)")
     }
 
-    private var keySlider: XCUIElement { app.descendants(matching: .any)["キー"].firstMatch }
+    private var keySlider: XCUIElement { app.descendants(matching: .any)["キーのスライダー"].firstMatch }
 
     /// 画面に出ているキー。半音ぴったりで止まっていなければ nil。
     private var currentKey: Int? {

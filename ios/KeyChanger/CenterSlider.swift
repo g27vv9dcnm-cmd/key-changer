@@ -51,6 +51,7 @@ struct CenterSlider: View {
         .onDisappear(perform: release)
         .accessibilityElement()
         .accessibilityLabel(name)
+        .accessibilityIdentifier("\(name)のスライダー")  // テストが、同じ名前の文字と取り違えないように
         .accessibilityValue(valueText)
         .accessibilityAdjustableAction { direction in
             switch direction {

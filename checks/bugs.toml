@@ -76,3 +76,15 @@ date = 2026-12-25
 what = "iPhone版: 画面が狭いと、失敗の案内の文が「…」で途中から切れる"
 cause = "文の高さを、残りの広さに合わせて縮めていた"
 tests = ["ios/KeyChangerTests/ErrorCardTests.swift::ErrorCardTests.testShowsWholeMessageEvenWhenSpaceIsTight"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: YouTube のページの中で検索しようとすると、キーの操作とキーボードで画面が埋まり、ページが見えない"
+cause = "キーボードが出ると、キーの操作がその上へ押し上げられ、ページの高さがなくなっていた"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: ページを見ている間も、キーの操作が画面の約 3 分の 1 をふさいでじゃまになる"
+cause = "操作をいつも全部出し、動画のないページでも出していた"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay"]
