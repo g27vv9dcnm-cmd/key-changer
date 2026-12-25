@@ -14,8 +14,18 @@ final class SongPlayer {
         didSet { graph.key = key }
     }
 
-    var speed = Speed(percent: 100)
-    var repeatMode = Repeat.off
+    var speed = Speed(percent: 100) {
+        didSet { graph.speed = speed }
+    }
+
+    /// 再生中に変えたら、いまの位置から新しいくり返し方で鳴らし直す
+    var repeatMode = Repeat.off {
+        didSet {
+            guard repeatMode != oldValue, isPlaying else { return }
+            pause()
+            play()
+        }
+    }
 
     @ObservationIgnored private let graph = KeyChangeGraph()
     @ObservationIgnored private var file: AVAudioFile?
@@ -53,13 +63,15 @@ final class SongPlayer {
         song = newSong
         startFrame = 0
         key = KeyChange(0)
+        speed = Speed(percent: 100)
+        repeatMode = .off
     }
 
     // MARK: - 再生
 
     func play() {
         guard let file, !isPlaying else { return }
-        if startFrame >= file.length { startFrame = 0 }  // 最後まで聴いたあとは頭から
+        if startFrame >= file.length { startFrame = loop?.lowerBound ?? 0 }  // 最後まで聴いたあとは頭から
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback)  // 消音スイッチが入っていても鳴らす
@@ -69,7 +81,7 @@ final class SongPlayer {
             errorMessage = "音を再生できませんでした。ほかのアプリの音や通話を止めてから、もう一度押してください。"
             return
         }
-        graph.play(file, from: startFrame, loop: nil) { [weak self] in self?.finished() }
+        graph.play(file, from: startFrame, loop: loop) { [weak self] in self?.finished() }
         isPlaying = true
     }
 
@@ -86,10 +98,11 @@ final class SongPlayer {
         if wasPlaying { stopNode() }
         let frame = AVAudioFramePosition(seconds * file.processingFormat.sampleRate)
         startFrame = min(max(frame, 0), file.length)
-        if wasPlaying && startFrame < file.length { play() }
+        if wasPlaying && (startFrame < file.length || repeatMode != .off) { play() }
     }
 
-    func skip(_ seconds: TimeInterval) {}
+    /// 5 秒戻る・進むなど、いまの位置から動かす
+    func skip(_ seconds: TimeInterval) { seek(to: currentTime + seconds) }
 
     var currentTime: TimeInterval {
         guard let file else { return 0 }
@@ -100,7 +113,24 @@ final class SongPlayer {
         errorMessage = (error as? SongError)?.errorDescription ?? SongError.unreadable.errorDescription
     }
 
-    private var currentFrame: AVAudioFramePosition { isPlaying ? graph.position ?? startFrame : startFrame }
+    private var currentFrame: AVAudioFramePosition {
+        guard let file, isPlaying, let position = graph.position else { return startFrame }
+        return min(position, file.length)
+    }
+
+    /// くり返す範囲(コマ数)
+    private var loop: Range<AVAudioFramePosition>? {
+        guard let file else { return nil }
+        switch repeatMode {
+        case .off: return nil
+        case .song: return 0..<file.length
+        case .part(let from, let to):
+            let frame = { (seconds: TimeInterval) in
+                min(max(AVAudioFramePosition(seconds * file.processingFormat.sampleRate), 0), file.length)
+            }
+            return frame(from) < frame(to) ? frame(from)..<frame(to) : nil
+        }
+    }
 
     private func stopNode() {
         graph.stop()

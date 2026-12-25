@@ -8,5 +8,7 @@ enum Repeat: Equatable, Codable {
     static let shortest: TimeInterval = 0.5
 
     /// 「ここから」と「ここまで」から区間を作る。短すぎるときや、前後が逆のときは nil。
-    static func between(_ from: TimeInterval, _ to: TimeInterval) -> Repeat? { nil }
+    static func between(_ from: TimeInterval, _ to: TimeInterval) -> Repeat? {
+        to - from >= shortest ? .part(from: from, to: to) : nil
+    }
 }
