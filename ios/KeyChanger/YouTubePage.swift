@@ -50,6 +50,8 @@ final class YouTubePage: NSObject, Playback {
 
     init(book: SongBook? = nil) {
         self.book = book
+        super.init()
+        _ = webView  // わざと戻した不具合(0.1.0 で落ちた原因)。検査が見つけられるかを試すためだけのもの
     }
 
     /// ページを表示する部品。動画を開くときに初めて作る。
