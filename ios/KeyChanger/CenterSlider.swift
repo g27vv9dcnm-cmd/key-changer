@@ -37,11 +37,12 @@ struct CenterSlider: View {
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($isTouching) { _, state, _ in state = true }
-                .onChanged { move(by: $0.translation.width / half) }
-                // 画面の動きが間に合わないと、最後の動きは「離した」と一緒に届く。それも取りこぼさない。
-                .onEnded {
-                    move(by: $0.translation.width / half)
-                    release()
+                .onChanged { drag in
+                    if startPosition == nil {
+                        startPosition = position
+                        onTouch(true)
+                    }
+                    onMove(min(max((startPosition ?? position) + drag.translation.width / half, -1), 1))
                 })
         }
         .frame(height: 44)
@@ -58,14 +59,6 @@ struct CenterSlider: View {
             @unknown default: break
             }
         }
-    }
-
-    private func move(by distance: Double) {
-        if startPosition == nil {
-            startPosition = position
-            onTouch(true)
-        }
-        onMove(min(max((startPosition ?? position) + distance, -1), 1))
     }
 
     private func release() {
