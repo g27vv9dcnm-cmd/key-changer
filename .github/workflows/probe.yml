@@ -1,0 +1,24 @@
+# 実験用(取り込まない)。いろいろな届き方の音を、iPhone のブラウザ部品の中で加工できるかを測る
+name: 音の届き方の実験
+on:
+  push:
+    branches: [claude/any-page-probe]
+permissions:
+  contents: read
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: ios/ci/boot-simulator.sh
+      - run: probe/run.sh
