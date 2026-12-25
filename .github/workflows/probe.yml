@@ -1,4 +1,4 @@
-# 実験用(取り込まない)。いろいろな届き方の音を、iPhone のブラウザ部品の中で加工できるかを測る
+# 実験用(取り込まない)。iOS 27 で、キーを変えた直後の音が 1.5 秒以内に鳴らないことがあった。どこに時間がかかっているかを測る
 name: 音の届き方の実験
 on:
   push:
@@ -9,23 +9,15 @@ concurrency:
   group: probe-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  probe:
+  sound:
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27]
+        include:
+          - { os: xcode-27, ahead: 6 }  # いまのアプリのまま
+          - { os: xcode-27, ahead: 2 }  # 鳴らし始めるまでは、すぐ要る 2 秒ぶんだけを波に戻す案
+          - { os: macos-26, ahead: 6 }  # 通っている iOS 26 と比べる
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - run: ios/ci/boot-simulator.sh
-      - run: probe/run.sh
-
-  # いまのアプリで、音の高さが iOS 27 でも正しく変わるかを測る
-  sound:
-    runs-on: xcode-27
     timeout-minutes: 30
     defaults:
       run:
@@ -35,6 +27,8 @@ jobs:
         with:
           persist-credentials: false
       - run: |
+          sed -i '' 's/piece.from < now + 6)/piece.from < now + (run ? 6 : ${{ matrix.ahead }}))/' KeyChanger/Web/key-shift.js
+          grep -n "piece.from < now" KeyChanger/Web/key-shift.js
           brew install xcodegen
           xcodegen generate
       - run: ci/boot-simulator.sh
@@ -42,4 +36,5 @@ jobs:
           set -o pipefail
           xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger -destination "id=$UDID" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+            -only-testing:KeyChangerTests/KeyShiftScriptTests/testChangesPitchInSyncWithVideo -test-iterations 3 \
             | tee build.log | grep -E "error:|Test Case|Executed|MEASURE|\*\*"

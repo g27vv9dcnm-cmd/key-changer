@@ -1,6 +1,31 @@
 // YouTube と同じ「細切れで届く動画」を機械で作った音で再現し、キーを変えた結果を測る(引数: tone)。
 // 音は 0〜6 秒が 440Hz、6〜12 秒が 660Hz。
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 実験用: どこに時間がかかっているかの記録
+const timeline = [], T0 = performance.now(), mark = (...x) => timeline.push([Math.round(performance.now() - T0), ...x]);
+{
+  const original = BaseAudioContext.prototype.decodeAudioData;
+  BaseAudioContext.prototype.decodeAudioData = function (data, ...rest) {
+    const from = performance.now(), size = data.byteLength, promise = original.call(this, data, ...rest);
+    promise.then(b => mark('decode', Math.round(performance.now() - from), size, +b.duration.toFixed(2)));
+    return promise;
+  };
+  const process = PitchShifter.prototype.process;
+  PitchShifter.prototype.process = function (...args) {
+    const from = performance.now(), out = process.apply(this, args);
+    if (timeline.filter(x => x[1] === 'shift').length < 12) mark('shift', Math.round(performance.now() - from), args[4]);
+    return out;
+  };
+}
+const watchStart = async label => {
+  const from = performance.now();
+  while (performance.now() - from < 8000) {
+    const s = keyShift.status;
+    if (s.running) { mark('running', label, Math.round(performance.now() - from)); return; }
+    await sleep(15);
+  }
+  mark('not running', label);
+};
 const bytes = Uint8Array.from(atob(tone), c => c.charCodeAt(0));
 const video = document.querySelector('video');
 const Source = globalThis.ManagedMediaSource ?? MediaSource, source = new Source();
@@ -32,7 +57,9 @@ const measure = () => {
 for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1.5]]) {
   video.playbackRate = rate;
   if (Math.abs(video.currentTime - at) > 1.5) video.currentTime = at;
+  mark('set', semitones, rate, +video.currentTime.toFixed(2));
   keyShift.set(semitones);
+  if (!result.steps.length) watchStart(semitones);
   await sleep(600);
   measure();
   await sleep(900);
@@ -63,4 +90,5 @@ video.pause(); await sleep(400);
 result.peakWhenPaused = measure().peak || 0;
 await video.play(); keyShift.set(0); await sleep(600);
 result.after = { muted: video.muted, reallyMuted: reallyMuted(), peak: measure().peak || 0 };
+result.timeline = timeline.slice(0, 40);
 return JSON.stringify(result);
