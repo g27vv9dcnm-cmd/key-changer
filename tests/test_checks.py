@@ -164,3 +164,37 @@ def test_checks_run_on_the_very_commit_that_is_delivered(workflow):
     # 何も書かないと、GitHub は「取り込んだあとの形」を検査する。配るのは枝の先頭そのものなので、そちらを検査する。
     text = (ROOT / ".github/workflows" / workflow).read_text("utf-8")
     assert text.count("actions/checkout@") == text.count("ref: ${{ github.event.pull_request.head.sha || github.sha }}") > 0
+
+
+# ---------------------------------------------------------------- 画面のテストが始まらなかったとき
+NOT_STARTED = 'echo "Runner encountered an error (The test runner failed to initialize for UI testing.)" >&2; exit 65'
+PASSED = """echo "Test Case '-[OpenPageTests testOpens]' passed (1.0 seconds)."; exit 0"""
+FAILED = """echo "Test Case '-[OpenPageTests testOpens]' failed (1.0 seconds)."; exit 65"""
+
+
+def operate(tmp_path, *results):
+    """手順書の「画面から操作する」を、にせの xcodebuild で動かす。results は、1 回目、2 回目…の結果。終了の番号と、始めた回数を返す。"""
+    text = (ROOT / ".github/workflows/ios.yml").read_text("utf-8")
+    step = re.search(r"(?ms)^      - name: 画面から操作する\n.*?^        run: \|\n(.*?)(?=^      - )", text)[1]
+    tries = "".join(f"  {n}) {result} ;;\n" for n, result in enumerate(results, 1))
+    fake = tmp_path / "xcodebuild"
+    fake.write_text(f'#!/bin/bash\necho "$1" >> tries\ncase $(grep -c . tries) in\n{tries}esac\nexit 99\n', "utf-8")
+    fake.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "TEST_RUNNER_SHOTS": str(tmp_path / "shots"), "UDID": "x", "LANG": "C.UTF-8"}
+    done = subprocess.run(["bash", "-e", "-c", step], cwd=tmp_path, env=env, capture_output=True, text=True)
+    return done.returncode, len((tmp_path / "tries").read_text().split())
+
+
+def test_ui_tests_start_again_when_none_could_start(tmp_path):
+    assert operate(tmp_path, NOT_STARTED, PASSED) == (0, 2)
+
+
+def test_ui_tests_that_never_start_are_a_failure(tmp_path):
+    code, tries = operate(tmp_path, NOT_STARTED, NOT_STARTED)
+    assert code != 0 and tries == 2
+
+
+@pytest.mark.parametrize("result", [FAILED, FAILED.replace("; exit", "; " + NOT_STARTED.split(";")[0] + "; exit"), "exit 70"])
+def test_failed_ui_tests_are_not_tried_again(tmp_path, result):
+    code, tries = operate(tmp_path, result, PASSED)
+    assert code != 0 and tries == 1
