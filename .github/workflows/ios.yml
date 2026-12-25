@@ -11,11 +11,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    # 新旧 2 つの iOS で確かめる。片方の Mac が混んでいても、もう片方の結果は出る。
+    # 新旧 2 つの iOS で確かめる。Apple 製チップの Mac は混んで始まらないことが多いので、Intel の Mac でも動かす。
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15]
+        os: [macos-26, macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
