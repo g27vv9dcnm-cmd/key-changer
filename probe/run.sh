@@ -36,7 +36,7 @@ swiftc -parse-as-library -target "$(uname -m)-apple-ios17.1-simulator" -sdk "$(x
 codesign -s - --force "$APP"
 xcrun simctl install "$UDID" "$APP"
 xcrun simctl launch --console-pty --terminate-running-process "$UDID" test.keychanger.probe > "$WORK/out.log" 2>&1 &
-for _ in $(seq 90); do sleep 2; grep -q "PROBE END" "$WORK/out.log" && break; done
+for _ in $(seq 130); do sleep 2; grep -q "PROBE END" "$WORK/out.log" && break; done
 grep "PROBE" "$WORK/out.log" || cat "$WORK/out.log"
 xcrun simctl io "$UDID" screenshot "$WORK/shot.png" > /dev/null 2>&1 || true
 grep -v " 206 \| 200 " "$WORK/site.log" | tail -20 || true

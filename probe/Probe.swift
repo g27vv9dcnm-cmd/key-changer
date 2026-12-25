@@ -21,6 +21,7 @@ private struct Page: UIViewRepresentable {
             config.userContentController.add(context.coordinator, contentWorld: world, name: "probe")
         }
         config.setURLSchemeHandler(Fetcher(), forURLScheme: "kc")
+        config.userContentController.addScriptMessageHandler(Loader(), contentWorld: .page, name: "load")
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         context.coordinator.view = view
@@ -51,6 +52,14 @@ private struct Page: UIViewRepresentable {
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { say("PROBE ページが落ちた") }
 
         private func say(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
+    }
+}
+
+/// 許可のない場所のファイルを、アプリが取りに行き、文字(base64)にしてページへ返す
+private final class Loader: NSObject, WKScriptMessageHandlerWithReply {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard let url = (message.body as? String).flatMap(URL.init(string:)) else { return (nil, "bad url") }
+        do { return (try await URLSession.shared.data(from: url).0.base64EncodedString(), nil) } catch { return (nil, "\(error)") }
     }
 }
 
