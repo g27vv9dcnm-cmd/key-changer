@@ -14,22 +14,22 @@ final class YouTubePage: NSObject {
         didSet { sendKey() }
     }
 
-    @ObservationIgnored let webView: WKWebView
-
-    override init() {
+    /// ページを表示する部品。動画を開くときに初めて作る。
+    /// アプリの窓ができる前に作ると、ページに最初に触れたときに iOS の中で落ちる。
+    @ObservationIgnored private(set) lazy var webView: WKWebView = {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         // キーのボタンはページの外にあるので、ページに触れていなくても音を鳴らせるようにする
         config.mediaTypesRequiringUserActionForPlayback = []
-        webView = WKWebView(frame: .zero, configuration: config)
-        super.init()
+        let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         KeyShiftScript.install(in: config.userContentController) { [weak self] state in
             self?.received(state)
         }
-    }
+        return webView
+    }()
 
     /// 貼られた文字から動画を見つけて開く
     func open(_ text: String) {
@@ -55,6 +55,7 @@ final class YouTubePage: NSObject {
     #endif
 
     func pause() {
+        guard isOpen else { return }
         webView.pauseAllMediaPlayback()
     }
 
