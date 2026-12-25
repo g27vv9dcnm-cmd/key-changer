@@ -40,7 +40,13 @@ struct ControlPanel<Model: Playback>: View {
                 playRow
                 repeatRow
                 if let notice {
-                    WholeText(notice).font(.footnote).foregroundStyle(Theme.errorText)
+                    // 後ろが透ける所に直接書くと読みにくいので、文の下だけ色を敷く
+                    WholeText(notice)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.errorText)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.errorBackground, in: .rect(cornerRadius: 10))
                 }
             }
         }
@@ -271,7 +277,7 @@ private struct SliderRow: View {
                 slider
                 VStack(spacing: 0) {
                     if !textSize.isAccessibilitySize {
-                        Text(title).font(.caption2).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                        Text(title).font(.caption2).foregroundStyle(Theme.text).accessibilityHidden(true)
                     }
                     valueText
                 }
