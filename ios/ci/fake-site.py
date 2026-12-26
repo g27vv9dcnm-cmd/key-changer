@@ -46,6 +46,9 @@ def load_files():
     files |= {"/" + path.relative_to(CI).as_posix(): path for path in (CI / "media").rglob("*") if path.is_file()}
     found = {name: (path.read_bytes(), KINDS[path.suffix]) for name, path in files.items()}
     found["/media/tone.wav"] = (make_wave(), KINDS[".wav"])
+    # 終わりに曲名などの情報(APE と ID3)が付いた mp3
+    song, kind = found["/media/cbr.mp3"]
+    found["/media/tagged.mp3"] = (song + b"APETAGEX" + bytes(40000) + b"TAG" + bytes(125), kind)
     # 終わりの印がない一覧は、生放送になる
     body, kind = found["/media/ts/index.m3u8"]
     found["/media/ts/live.m3u8"] = (body.replace(b"#EXT-X-ENDLIST", b""), kind)

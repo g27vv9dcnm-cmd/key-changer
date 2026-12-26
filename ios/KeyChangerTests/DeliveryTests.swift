@@ -46,6 +46,8 @@ final class DeliveryTests: XCTestCase {
     func testHLSOfMP4() async throws { try await check("src=/media/fmp4/index.m3u8") }
     func testHLSWithSeparateSound() async throws { try await check("src=/media/split/master.m3u8") }
     func testScrambledHLS() async throws { try await check("src=/media/key/index.m3u8") }
+    /// 中身が mp3 の HLS
+    func testHLSOfMP3() async throws { try await check("src=/media/mp3ts/index.m3u8") }
     /// 映像と音が一緒に入ったデータが、細切れで届く
     func testSoundMixedWithPicture() async throws { try await check("how=mse&src=/media/mixed.mp4", in: PageScript.page) }
 
@@ -81,8 +83,8 @@ final class DeliveryTests: XCTestCase {
     func testPiecesJoinSmoothly() async throws {
         struct Seams: Decodable { let pieces, seams: Int; let worst, length: Double }
         try await page.open("https://media.test/empty")
-        let places = ["cbr.mp3", "vbr.mp3", "song.m4a", "head.mp4", "tail.mp4", "muxed.mp4", "ts/index.m3u8", "fmp4/index.m3u8",
-                      "split/master.m3u8", "key/index.m3u8"].map { "/media/" + $0 }
+        let places = ["cbr.mp3", "vbr.mp3", "tagged.mp3", "song.m4a", "head.mp4", "tail.mp4", "muxed.mp4", "ts/index.m3u8", "fmp4/index.m3u8",
+                      "split/master.m3u8", "key/index.m3u8", "mp3ts/index.m3u8"].map { "/media/" + $0 }
         let library = ["mp4", "remote-file", "file-track"].map { PageScript.load($0) }.joined(separator: "\n")
         let result: [String: Seams] = try await page.measure("seam-check", after: library, arguments: ["places": places], in: PageScript.apart)
         for place in places {
@@ -90,7 +92,7 @@ final class DeliveryTests: XCTestCase {
             XCTAssertGreaterThan(seams.pieces, 4, place)
             XCTAssertEqual(seams.seams, seams.pieces - 1, "\(place): となりの切れと重なっていない所がある")
             XCTAssertLessThan(seams.worst, 0.02, "\(place): つなぎ目の波がずれている(元の大きさは 0.36)")
-            XCTAssertEqual(seams.length, 12, accuracy: 0.1, place)
+            XCTAssertEqual(seams.length, place.hasSuffix("muxed.mp4") ? 12.17 : 12, accuracy: 0.1, place) // muxed.mp4 は、音が 0.17 秒遅れて始まる
         }
     }
 

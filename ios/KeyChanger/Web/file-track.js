@@ -113,6 +113,14 @@ function mp3Frame(data, at) {
   const exact = samples / 8 * kbps * 1000 / rate; // 端数のある長さ。端数は、ときどき1バイト足して合わせてある
   return { size: Math.floor(exact) + (data[at + 2] >> 1 & 1), exact, kbps, rate, samples, side: version === 3 ? (data[at + 3] >> 6 === 3 ? 17 : 32) : (data[at + 3] >> 6 === 3 ? 9 : 17) };
 }
+// iPhone は、mp3 を波に戻すとき、頭の 529 サンプルを切り落とし、その分だけ終わりを無音にする。
+// 終わりが無音にならないように、mp3 の切れには、すぐ後ろの1つも余分に付けておく。
+// count は、曲の頭から数えて、実際に何個目までを入れたか。ファイルの終わりに曲名などが付いていると、計算した数より少ないことがある。
+function settle(piece, count, frame) {
+  const end = count * frame.samples / frame.rate;
+  piece.to = Math.max(Math.min(piece.to, end), piece.from);
+  piece.extra = end - piece.to;
+}
 // 続けて3つ並んでいる所を探す
 function mp3Start(data, from = 0, until = data.length) {
   for (let at = from; at < until; at++) {
@@ -141,18 +149,24 @@ async function openMp3(file) {
 // 1秒あたりの大きさが一定の mp3。何番目がどこにあるかを計算できるので、必要な所だけを取る
 class SteadyMp3 extends FarPieces {
   constructor(file, start, frame) {
-    super(cut(Math.floor((file.size - start) / frame.exact), i => i * frame.samples / frame.rate));
-    Object.assign(this, { file, start, frame });
+    const count = Math.floor((file.size - start) / frame.exact);
+    super(cut(count, i => i * frame.samples / frame.rate));
+    Object.assign(this, { file, start, frame, count });
     file.ahead = 8;
   }
-  async encoded({ first, last }) {
-    first = Math.max(first - LEAD, 0);
+  async encoded(piece) {
+    const first = Math.max(piece.first - LEAD, 0), last = Math.min(piece.last + 1, this.count);
     const from = Math.max(this.start + Math.floor(first * this.frame.exact) - 1, this.start);
     const data = await this.file.read(from, this.start + Math.ceil(last * this.frame.exact) + 1);
     const at = mp3Start(data, 0, this.frame.exact);
-    if (at < 0) throw new Error('mp3 の切れ目が見つかりません');
-    let end = at;
-    for (let i = first, f; i < last && (f = mp3Frame(data, end)) && end + f.size <= data.length; i++) end += f.size;
+    if (at < 0) {
+      if (first === 0) throw new Error('mp3 の切れ目が見つかりません');
+      settle(piece, first, this.frame);
+      return null; // 曲はもう終わっていて、曲名などの情報しかない
+    }
+    let end = at, count = first;
+    for (let f; count < last && (f = mp3Frame(data, end)) && end + f.size <= data.length; count++) end += f.size;
+    settle(piece, count, this.frame);
     return data.slice(at, end);
   }
 }
@@ -164,9 +178,13 @@ class VaryingMp3 extends Pieces {
     let at = start;
     for (let f; (f = mp3Frame(data, at)) && at + f.size <= data.length; at += f.size) places.push(at);
     super(cut(places.length, i => i * frame.samples / frame.rate));
-    Object.assign(this, { data, places: [...places, at], isAtHand: true });
+    Object.assign(this, { data, frame, places: [...places, at], isAtHand: true });
   }
-  async encoded({ first, last }) { return this.data.slice(this.places[Math.max(first - LEAD, 0)], this.places[last]); }
+  async encoded(piece) {
+    const last = Math.min(piece.last + 1, this.places.length - 1);
+    settle(piece, last, this.frame);
+    return this.data.slice(this.places[Math.max(piece.first - LEAD, 0)], this.places[last]);
+  }
 }
 
 // ---- そのほか(wav・flac など)は、丸ごと波に戻す ----
@@ -271,8 +289,13 @@ class HlsTrack extends FarPieces {
     piece.to = piece.from + length;
     piece.tail = sound.tail;
     piece.kind = sound.kind;
-    const before = this.pieces[this.pieces.indexOf(piece) - 1];
-    return sound.encode(before?.kind === sound.kind ? before.tail : null);
+    const place = this.pieces.indexOf(piece), before = this.pieces[place - 1], tail = before?.kind === sound.kind ? before.tail : null;
+    if (sound.margin) { // mp3 の終わりの無音になる所は、次の切れが頭に付けた余分のほうを使う
+      if (tail) piece.from -= sound.margin;
+      piece.extra = this.pieces[place + 1]?.group === piece.group ? sound.margin : 0;
+      piece.to -= piece.extra;
+    }
+    return sound.encode(tail);
   }
 }
 
@@ -293,7 +316,8 @@ function readSegment(data) {
   while (at < stream.length && !soundFrame(stream, at)) at++;
   for (let f; (f = soundFrame(stream, at)) && at + f.size <= stream.length; at += f.size) { places.push(at); length += f.samples / f.rate; }
   if (!places.length) throw new Refusal('failed', 'HLS の中に、変えられる音がありません');
-  return { first, from: pts, to: pts + length, kind: 'frames', tail: stream.slice(places.at(-LEAD) ?? places[0], at),
+  const one = mp3Frame(stream, places[0]), margin = one ? one.samples / one.rate : 0;
+  return { first, margin, from: pts, to: pts + length, kind: 'frames', tail: stream.slice(places.at(-LEAD) ?? places[0], at),
     encode: tail => join([tail ?? new Uint8Array(0), stream.subarray(places[0], at)]) };
 }
 // ADTS(頭の付いた AAC)か mp3 の、1つ分

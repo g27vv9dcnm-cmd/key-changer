@@ -61,9 +61,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 波に戻すのは、音の出口とは別の部品で行う(出口が止まっていても、作り直しても、続けられる)
   let decoder = null;
   const toWave = async (track, piece) => {
-    const { buffer } = await track.encoded(piece);
+    const data = await track.encoded(piece);
     decoder ??= new OfflineAudioContext(2, 1, RATE);
-    return decoder.decodeAudioData(buffer);
+    return data && decoder.decodeAudioData(data.buffer);
   };
 
   // 波に戻す部品は、初めて使うときだけ起動に時間がかかる。再生が始まったら、キーを変える前に1度だけ動かしておく
@@ -78,9 +78,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
   function decode(track, piece) {
     piece.sound ??= (async () => {
       const buffer = await toWave(track, piece);
+      if (!buffer) return;
       if (piece.isWhole) piece.to = buffer.duration;
       piece.ready = {
-        end: Math.round(piece.to * RATE), length: buffer.length,
+        end: Math.round(track.endOf(piece) * RATE), length: buffer.length,
         left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0),
       };
     })();
@@ -113,7 +114,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
         continue;
       }
       if (!piece.ready) return null;
-      const { end, length, left: l, right: r } = piece.ready, n = Math.min(Math.max(end - at, 1), count - done), skip = length - (end - at);
+      const { end, length, left: l, right: r } = piece.ready, skip = length - (end - at);
+      const n = Math.min(Math.max(Math.round(piece.to * rate) - at, 1), count - done); // 後ろに余分に付けた分(endOf)は使わない
       const lead = Math.max(-skip, 0); // 頭の、戻しきれなかった分
       if (lead < n) {
         left.set(l.subarray(skip + lead, skip + n), done + lead);

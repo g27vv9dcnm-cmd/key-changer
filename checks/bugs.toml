@@ -148,3 +148,20 @@ date = 2026-12-26
 what = "iPhone版: iOS 18 で、ページのメニューのボタンが右へ 12 ずれ、押しても開かない(配る前に見つけた)"
 cause = "上の欄に打ち終わると、行の左右のすき間が 16 から 4 に変わる。iOS 18 では、メニューのボタンだけが、変わる前の位置に残る"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSearchesAndClearsSiteData"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: mp3 の曲でキーを変えると、約 2 秒ごとのつなぎ目に雑音が出る(配る前に見つけた。iPhone だけで起きる)"
+cause = "iPhone は、mp3 を波に戻すたびに、頭の 529 サンプル(0.012 秒)を切り落とし、その分だけ終わりを無音にする。終わりでそろえると、つなぎ目に無音が入り、位置もずれていた"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothly",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testMP3",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testVaryingMP3",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 終わりに曲名や絵の情報が付いた mp3 で、曲の終わりの音がずれるか、変えられないと言われる(配る前に見つけた)"
+cause = "ファイルの大きさから音の数を計算していて、終わりの情報の分まで音として数えていた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothly"]
