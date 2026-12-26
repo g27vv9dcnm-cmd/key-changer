@@ -234,6 +234,30 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 曲の途中で、決めた時刻にキーが変わること。変わり目で音が途切れず、前に戻せば、前のキーに戻ること
+    func testChangesKeyInTheMiddleOfSong() async throws {
+        struct Pass: Decodable { let rate, quietest: Double; let restarts: Int; let seen: [[Double]] }
+        struct Result: Decodable { let passes: [Pass]; let back: [Double]; let linked, fromOriginal: [[Double]] }
+        /// その高さが初めて聞こえた時刻
+        func first(_ by: Double, in seen: [[Double]]) -> Double { seen.first { abs($0[1] - by) < 0.15 }?[0] ?? -1 }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("turn-check", in: world)
+            for pass in result.passes {
+                let name = "\(options) 速さ \(pass.rate): \(pass.seen)"
+                XCTAssertLessThan(first(2, in: pass.seen), 2.3, name)
+                XCTAssertEqual(first(7, in: pass.seen), 2.5, accuracy: 0.25, name)
+                XCTAssertEqual(first(-2, in: pass.seen), 3.5, accuracy: 0.25, name)
+                XCTAssertEqual(pass.seen.last?[1] ?? 0, -2, accuracy: 0.15, name)
+                XCTAssertGreaterThan(pass.quietest, 0.1, "\(name) 変わり目で音が途切れる")
+                XCTAssertEqual(pass.restarts, 0, "\(name) 変わり目で鳴らし直している")
+            }
+            XCTAssertTrue(!result.back.isEmpty && result.back.allSatisfy { abs($0 - 2) < 0.15 }, "\(options): 前に戻しても、キーが戻らない \(result.back)")
+            XCTAssertEqual(first(12, in: result.linked), 2.5, accuracy: 0.25, "\(options): \(result.linked)")
+            XCTAssertEqual(first(1, in: result.fromOriginal), 2.5, accuracy: 0.25, "\(options): \(result.fromOriginal)")
+        }
+    }
+
     /// 曲の終わりまで、変えたキーのまま聞こえること。音が遅れて届くイヤホン(Bluetooth)でも同じ
     func testKeepsKeyUntilEnd() async throws {
         struct Result: Decodable {

@@ -405,9 +405,39 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(linked.hasPrefix("キー +") && linked != moved, "速さに合わせた高さにならない: \(linked)")
         XCTAssertTrue(heard.waitForExistence(timeout: 20), "いっしょに変えると、変えた音が出ない")
         shoot("sound-effects")
+
+        // 残りは下にある
+        let bass = app.buttons["低音を強くする 強"]
+        scroll(to: bass)
+        bass.tap()
+        XCTAssertTrue(bass.isSelected, "低音の強さを選べない")
+        let echo = app.buttons["ライブのような響き 中"]
+        scroll(to: echo)
+        echo.tap()
+        XCTAssertTrue(echo.isSelected, "響きの強さを選べない")
+        let add = app.buttons["いまの位置からキーを変える"]
+        scroll(to: add)
+        add.tap()
+        let higher = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'のキーを半音上げる'")).firstMatch
+        XCTAssertTrue(higher.waitForExistence(timeout: 5), "曲の途中で変える所を作れない: \(app.debugDescription)")
+        scroll(to: higher)
+        higher.tap()
+        let raised = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'から +2'")).firstMatch
+        XCTAssertTrue(raised.waitForExistence(timeout: 5), app.debugDescription)
+        shoot("sound-more")
         app.buttons["完了"].tap()
         XCTAssertTrue(isGone(pad), "音の効果の画面が閉じない")
+        XCTAssertTrue(heard.waitForExistence(timeout: 20), "効果を重ねると、変えた音が出ない")
         XCTAssertTrue(app.buttons["速さとキーを少し上げる"].exists, app.debugDescription)
+    }
+
+    /// 音の効果の画面を、その部品が押せる所に来るまで上へ送る。部品のない左の端をなぞる
+    private func scroll(to part: XCUIElement) {
+        for _ in 0..<6 where !part.isHittable {
+            let place = { (y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: y)) }
+            place(0.85).press(forDuration: 0.05, thenDragTo: place(0.5))
+        }
+        XCTAssertTrue(part.isHittable, "押せる所に出てこない: \(app.debugDescription)")
     }
 
     /// 切り替えのつまみを押す(名前のところを押しても、切り替わらないため)

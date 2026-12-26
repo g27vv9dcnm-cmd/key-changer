@@ -6,27 +6,32 @@ struct SoundSheet<Model: Playback>: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Text("音の効果").font(.headline).foregroundStyle(Theme.text)
-                    Spacer()
-                    Button("完了") { dismiss() }.bold().frame(minWidth: 44, minHeight: 44)
-                }
-                SoundPad(playback: playback)
-                choice("速さとキーをいっしょに変える", isOn: playback.effects.isLinked, set: playback.link,
-                       note: "テープを速く回したときのように、速くすると高く、遅くすると低くなります。声や楽器の感じは変わりますが、音は荒れません。")
-                levels("低音を強くする", level: playback.effects.bass, set: { playback.effects.bass = $0 },
-                       note: "音が割れないように、そのほかの音は少し小さくなります。")
-                levels("ライブのような響き", level: playback.effects.echo, set: { playback.effects.echo = $0 },
-                       note: "広い会場で聴いているような、音の残りを足します。")
+        VStack(spacing: 0) {
+            HStack {
+                Text("音の効果").font(.headline).foregroundStyle(Theme.text)
+                Spacer()
+                Button("完了") { dismiss() }.bold().frame(minWidth: 44, minHeight: 44)
             }
-            .padding()
+            .padding([.horizontal, .top])
+            ScrollView { choices.padding() }
         }
         .background(Theme.background)
         .tint(Theme.accent)
         .presentationDetents([.medium, .large])
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+    }
+
+    private var choices: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            SoundPad(playback: playback)
+            choice("速さとキーをいっしょに変える", isOn: playback.effects.isLinked, set: { playback.link($0) },
+                   note: "テープを速く回したときのように、速くすると高く、遅くすると低くなります。声や楽器の感じは変わりますが、音は荒れません。")
+            levels("低音を強くする", level: playback.effects.bass, set: { playback.effects.bass = $0 },
+                   note: "音が割れないように、そのほかの音は少し小さくなります。")
+            levels("ライブのような響き", level: playback.effects.echo, set: { playback.effects.echo = $0 },
+                   note: "広い会場で聴いているような、音の残りを足します。")
+            TurnList(playback: playback)
+        }
     }
 
     /// 強さを選ぶ 1 項目と、その説明

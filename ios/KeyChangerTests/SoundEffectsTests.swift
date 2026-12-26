@@ -125,10 +125,60 @@ final class SoundEffectsTests: XCTestCase {
         XCTAssertEqual(next.key.semitones, 12 * log2(1.2), accuracy: 1e-9)
     }
 
+    /// 曲の途中で変える所: いつも時刻の順に並び、同じ所には 2 つ作らず、数にも限りがある
+    func testTurnsStayInOrder() {
+        var effects = SoundEffects()
+        XCTAssertEqual(effects.turn(at: 100), 0)
+        effects.addTurn(at: 60)
+        effects.addTurn(at: 20)
+        effects.addTurn(at: 60.3)
+        XCTAssertEqual(effects.turns, [KeyTurn(time: 20, semitones: 1), KeyTurn(time: 60, semitones: 1)])
+        effects.turns[1].semitones = -2
+        XCTAssertEqual([0, 19.9, 20, 59, 60, 600].map { effects.turn(at: $0) }, [0, 0, 1, 1, -2, -2])
+
+        effects.moveTurn(1, by: -0.2)
+        XCTAssertEqual(effects.turns[1].time, 59.8, accuracy: 1e-9)
+        effects.moveTurn(1, by: -50)
+        XCTAssertEqual(effects.turns.map(\.semitones), [1, -2], "前の変わり目を追い越さない")
+        XCTAssertGreaterThan(effects.turns[1].time, effects.turns[0].time)
+        effects.moveTurn(0, by: -50)
+        XCTAssertEqual(effects.turns[0].time, 0, "曲の頭より前には行かない")
+
+        effects.raiseTurn(1, by: 20)
+        XCTAssertEqual(effects.turns[1].semitones, 12)
+        effects.removeTurn(1)
+        XCTAssertEqual(effects.turns.count, 1)
+        for index in [-1, 1, 9] {  // 消えたばかりの行のボタンが押されても、落ちない
+            effects.removeTurn(index)
+            effects.moveTurn(index, by: 1)
+            effects.raiseTurn(index, by: 1)
+        }
+        XCTAssertEqual(effects.turns, [KeyTurn(time: 0, semitones: 1)])
+
+        for minute in 2..<40 { effects.addTurn(at: Double(minute) * 60) }
+        XCTAssertEqual(effects.turns.count, SoundEffects.mostTurns)
+        XCTAssertFalse(effects.isOff)
+    }
+
+    /// 途中で大きく変わる曲は、いちばん荒れやすい所で知らせる
+    func testRoughnessCountsTurns() {
+        let player = SongPlayer()
+        player.effects.turns = [KeyTurn(time: 5, semitones: 4), KeyTurn(time: 9, semitones: -7)]
+        XCTAssertEqual(player.roughness, .middle)
+        player.key = KeyChange(7)
+        XCTAssertEqual(player.roughness, .middle)
+        player.key = KeyChange(0)
+        player.effects.turns = [KeyTurn(time: 5, semitones: 4)]
+        XCTAssertEqual(player.roughness, .low)
+    }
+
     /// 知らない項目や足りない項目があっても読める(前の版や、あとの版が書いた一覧)
     func testReadsOtherVersions() throws {
         XCTAssertEqual(try JSONDecoder().decode(SoundEffects.self, from: Data("{}".utf8)), SoundEffects())
         XCTAssertTrue(try JSONDecoder().decode(SoundEffects.self, from: Data(#"{"isLinked":true,"later":[1]}"#.utf8)).isLinked)
+        let broken = try JSONDecoder().decode(SoundEffects.self, from: Data(#"{"bass":2,"turns":[{"time":"x"}]}"#.utf8))
+        XCTAssertEqual(broken.turns, [])
+        XCTAssertEqual(broken.bass, .middle)
         let unknown = try JSONDecoder().decode(SoundEffects.self, from: Data(#"{"isLinked":true,"bass":"strange","echo":9}"#.utf8))
         XCTAssertEqual(unknown.bass, .off, "知らない強さは、切ったことにする")
         XCTAssertTrue(unknown.isLinked, "ほかの項目まで捨てている")
@@ -136,15 +186,17 @@ final class SoundEffectsTests: XCTestCase {
         all.isLinked = true
         all.bass = .high
         all.echo = .low
+        all.addTurn(at: 12.5)
         XCTAssertEqual(try JSONDecoder().decode(SoundEffects.self, from: JSONEncoder().encode(all)), all)
     }
 
     func testWritesEffectsForPage() {
         var effects = SoundEffects()
-        XCTAssertEqual(effects.script, "{ isLinked: false, bass: 0.0, echo: 0.0 }")
+        XCTAssertEqual(effects.script, "{ isLinked: false, bass: 0.0, echo: 0.0, turns: [] }")
         effects.isLinked = true
         effects.bass = .middle
         effects.echo = .high
-        XCTAssertEqual(effects.script, "{ isLinked: true, bass: 5.5, echo: 0.5 }")
+        effects.turns = [KeyTurn(time: 65.25, semitones: 1), KeyTurn(time: 90, semitones: -2)]
+        XCTAssertEqual(effects.script, "{ isLinked: true, bass: 5.5, echo: 0.5, turns: [{ from: 65.25, by: 1 }, { from: 90.0, by: -2 }] }")
     }
 }

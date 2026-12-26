@@ -8,11 +8,50 @@ struct SoundEffects: Codable, Equatable {
     var bass = EffectLevel.off
     /// ライブ会場のような響きを付ける
     var echo = EffectLevel.off
+    /// 曲の途中でキーを変える所。時刻の順に並ぶ
+    var turns: [KeyTurn] = []
 
     var isOff: Bool { self == SoundEffects() }
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case isLinked, bass, echo
+        case isLinked, bass, echo, turns
+    }
+}
+
+/// 曲の途中で、キーを変える所。その時刻から先は、選んだキーに semitones(半音の数)を足す
+struct KeyTurn: Codable, Equatable {
+    var time: TimeInterval
+    var semitones: Int
+}
+
+extension SoundEffects {
+    static let mostTurns = 12
+
+    /// その時刻に、選んだキーに足す分
+    func turn(at time: TimeInterval) -> Int { turns.last { $0.time <= time }?.semitones ?? 0 }
+
+    /// いまの位置に、変わり目を作る。すぐ近くにもうあるときや、いっぱいのときは作らない
+    mutating func addTurn(at time: TimeInterval) {
+        guard turns.count < Self.mostTurns, !turns.contains(where: { abs($0.time - time) < 0.5 }) else { return }
+        turns.append(KeyTurn(time: time, semitones: 1))
+        turns.sort { $0.time < $1.time }
+    }
+
+    /// 変わり目の時刻をずらす。前後の変わり目は追い越さない
+    mutating func moveTurn(_ index: Int, by seconds: TimeInterval) {
+        guard turns.indices.contains(index) else { return }
+        let first = index > 0 ? turns[index - 1].time + 0.1 : 0
+        let last = index + 1 < turns.count ? turns[index + 1].time - 0.1 : .infinity
+        turns[index].time = min(max(turns[index].time + seconds, first), last)
+    }
+
+    mutating func raiseTurn(_ index: Int, by semitones: Int) {
+        guard turns.indices.contains(index) else { return }
+        turns[index].semitones = min(max(turns[index].semitones + semitones, -12), 12)
+    }
+
+    mutating func removeTurn(_ index: Int) {
+        if turns.indices.contains(index) { turns.remove(at: index) }
     }
 }
 
@@ -36,6 +75,7 @@ extension SoundEffects {
         isLinked = try saved.decodeIfPresent(Bool.self, forKey: .isLinked) ?? false
         bass = (try? saved.decode(EffectLevel.self, forKey: .bass)) ?? .off
         echo = (try? saved.decode(EffectLevel.self, forKey: .echo)) ?? .off
+        turns = (try? saved.decode([KeyTurn].self, forKey: .turns)) ?? []
     }
 }
 

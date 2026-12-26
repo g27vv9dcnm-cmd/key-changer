@@ -40,7 +40,12 @@ final class KeyChangeGraph {
     // どれも、再生中でも変えられる
     var key = KeyChange(0) { didSet { update() } }
     var speed = Speed(percent: 100) { didSet { update() } }
-    var effects = SoundEffects() { didSet { update() } }
+    var effects = SoundEffects() {
+        didSet {
+            update()
+            if effects.turns != oldValue.turns { watchTurns() }
+        }
+    }
 
     private func update() {
         // いっしょに変えるときは、テープのように回すだけにする。高さを作り直さないので、音が悪くならない。
@@ -48,7 +53,7 @@ final class KeyChangeGraph {
         tape.bypass = !effects.isLinked
         // ふだんは、高さと速さを別々に変える
         pitch.rate = effects.isLinked ? 1 : Float(speed.rate)
-        pitch.pitch = effects.isLinked ? 0 : key.cents
+        follow()
         // 低音を強くした分の半分だけ全体を下げ、それでも天井を超える一瞬だけを押さえる(sound-shaper.js と同じ考え方)
         tone.bands[0].gain = Float(effects.bass.decibels)
         tone.globalGain = Float(-effects.bass.decibels / 2)
@@ -57,6 +62,28 @@ final class KeyChangeGraph {
         room.bypass = effects.echo == .off
         limiter.bypass = tone.bypass && room.bypass
     }
+
+    /// 曲の途中でキーが変わる所を通ったら、高さを変える
+    func follow() {
+        let turn = effects.turns.isEmpty ? 0 : effects.turn(at: position.map { Double($0) / (playing?.sampleRate ?? 1) } ?? 0)
+        let cents = effects.isLinked ? Float(turn * 100) : KeyChange(key.semitones + Double(turn)).cents
+        if pitch.pitch != cents { pitch.pitch = cents }
+    }
+
+    /// 曲の途中でキーが変わる曲を鳴らしている間だけ、位置を見続ける
+    private func watchTurns() {
+        watcher?.cancel()
+        watcher = nil
+        guard playing != nil, !effects.turns.isEmpty else { return }
+        watcher = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let graph = self else { return }
+                graph.follow()
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+    }
+    private var watcher: Task<Void, Never>?
 
     /// いまの再生。始めた位置と、くり返す範囲。
     private struct Playing {
@@ -87,6 +114,8 @@ final class KeyChangeGraph {
             }
         }
         player.play()
+        follow()
+        watchTurns()
     }
 
     private func schedule(_ file: AVAudioFile, _ part: Range<AVAudioFramePosition>, loop: Range<AVAudioFramePosition>, id: Int) {
@@ -102,6 +131,7 @@ final class KeyChangeGraph {
     func stop() {
         playID += 1
         playing = nil
+        watchTurns()
         player.stop()
     }
 

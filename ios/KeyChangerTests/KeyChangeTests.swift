@@ -121,6 +121,19 @@ final class KeyChangeTests: XCTestCase {
         XCTAssertLessThan(loud.map(abs).max() ?? 9, 1.05, "音が割れる")
     }
 
+    /// 曲の途中で、決めた時刻にキーが変わること。くり返しで戻れば、前のキーに戻ること
+    func testChangesKeyInTheMiddleOfSong() async throws {
+        let wanted = try await render([(440, 1.5), (880, 1.5)], seconds: 2.8) { _ in }
+        let turned = try await render([(440, 3)], seconds: 2.8) { $0.effects.turns = [KeyTurn(time: 1.5, semitones: 12)] }
+        let right = pitchChanges(in: wanted, between: 440, and: 880), changes = pitchChanges(in: turned, between: 440, and: 880)
+        print("MEASURE 途中で変える: \(changes)、曲そのものが変わるとき \(right)")
+        XCTAssertEqual(changes.count, 1)
+        XCTAssertEqual(try XCTUnwrap(changes.first), try XCTUnwrap(right.first), accuracy: 0.25)
+
+        let looped = try await render([(440, 3)], seconds: 5, loop: 44_100..<88_200) { $0.effects.turns = [KeyTurn(time: 1.5, semitones: 12)] }
+        XCTAssertGreaterThanOrEqual(pitchChanges(in: looped, between: 440, and: 880).count, 6, "くり返すたびに、キーが戻って、また変わる")
+    }
+
     /// モノラルの曲でも、全部の効果を使えること(つなぎ方が合わないと、アプリが落ちる)
     func testEffectsWorkForMonoSong() async throws {
         let output = try await render([(440, 2)], seconds: 1.5, channels: 1) {
@@ -248,6 +261,7 @@ final class KeyChangeTests: XCTestCase {
                 return output
             }
             output.append(contentsOf: UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
+            graph.follow()  // 本当の再生では、時計が呼ぶ
             if loop != nil { try await Task.sleep(for: .milliseconds(10)) }  // 次の周を予約する時間をあげる
         }
         try atEnd(graph, Double(output.count) / sampleRate)  // まとめて計算するので、頼んだ秒数より少し長い

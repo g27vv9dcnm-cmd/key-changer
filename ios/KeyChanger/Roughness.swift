@@ -28,6 +28,10 @@ enum Roughness: Equatable {
 }
 
 extension Playback {
-    /// 速さを変えると高さも変わってしまう分を打ち消すので、その分も数える。いっしょに変えるときは、作り直さない
-    var roughness: Roughness { Roughness(semitones: effects.isLinked ? 0 : key.semitones - 12 * speed.position) }
+    /// 速さを変えると高さも変わってしまう分を打ち消すので、その分も数える。いっしょに変えるときは、作り直さない。
+    /// 曲の途中でキーが変わるなら、いちばん荒れやすい所で決める。
+    var roughness: Roughness {
+        let usual = effects.isLinked ? 0 : key.semitones - 12 * speed.position
+        return Roughness(semitones: effects.turns.map { usual + Double($0.semitones) }.reduce(usual) { abs($1) > abs($0) ? $1 : $0 })
+    }
 }

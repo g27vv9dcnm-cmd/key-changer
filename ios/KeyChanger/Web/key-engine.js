@@ -19,7 +19,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   let semitones = 0, plan = STEADY, timer = null, context = null, master = null, shaper = null, run = null, waitingSince = null, reported = null, starts = 0;
   let isLoud = true;           // ページから見て、音が出ているはずか
   let offset = 0;              // 音を、映像より何秒早く出すか(本人が合わせた分。負の値なら遅く出す)
-  let effects = {};            // キーのほかの変え方(下の effects() を参照)
+  let effects = {}, turns = []; // キーのほかの変え方(下の effects() を参照)と、曲の途中で変える所
   const quiet = new Set();     // ここで元の音を消した相手
   const watched = new WeakSet();
   let lastError = null;
@@ -141,8 +141,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   // いくつの半音ずらして作るか。再生速度を変えて鳴らすぶんの高さは、先に打ち消しておく。
   // 速さとキーをいっしょに変えるときは、打ち消さない。作り直さずに速く(遅く)鳴らすだけなので、音が悪くならない。
-  function shiftFor(rate) {
-    const shift = effects.isLinked ? 0 : semitones - 12 * Math.log2(rate);
+  // at は曲の中の位置(サンプル数)。曲の途中で変えるように決めてあれば、その分を足す
+  function shiftFor(rate, at) {
+    const by = turns.findLast(turn => turn.at <= at)?.by ?? 0;
+    const shift = effects.isLinked ? by : Math.max(-12, Math.min(12, semitones + by)) - 12 * Math.log2(rate);
     return Math.abs(shift) < 1e-6 ? 0 : shift;
   }
 
@@ -152,13 +154,13 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 動画のいまの位置に合わせて、音量 0 のまま鳴らし始める用意をする。聞こえるようにするのは fadeIn。
   function begin(video, track) {
     const sampleRate = context.sampleRate, rate = video.playbackRate, delay = 0.08;
-    const shifter = new PitchShifter(sampleRate), shift = shiftFor(rate);
-    shifter.setSemitones(shift);
-    shifter.reset();
-    const latency = Math.round(shifter.latency), warm = shifter.N;
     const startAt = Math.ceil((context.currentTime + delay) * sampleRate) / sampleRate;
     const heard = early();
     const first = Math.round((video.currentTime + (startAt - context.currentTime + heard) * rate) * sampleRate);
+    const shifter = new PitchShifter(sampleRate);
+    shifter.setSemitones(shiftFor(rate, first));
+    shifter.reset();
+    const latency = Math.round(shifter.latency), warm = shifter.N;
     // 音の高さを変える部品は少し遅れて音を出すので、その分だけ手前から通して、最初を捨てる
     const lead = read({ track, video }, first - warm, warm + latency);
     if (!lead) return null;
@@ -167,8 +169,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const gain = new GainNode(context, { gain: 0 });
     starts++;
     gain.connect(shaper.entry);
-    return { video, track, shift, plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, sources: new Set() };
+    return { video, track, recipe: recipe(rate), plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, sources: new Set() };
   }
+  // 作り方が変わったかを見分けるための印
+  const recipe = rate => `${shiftFor(rate, -1)} ${JSON.stringify(turns)}`;
   // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
   const chunkFor = rate => Math.round(rate * 100) * plan.size;
 
@@ -181,7 +185,17 @@ function keyEngine({ current, trackOf, silence, tell }) {
       run.first += run.made * run.chunk;
       Object.assign(run, { made: 0, rate, chunk: chunkFor(rate) });
     }
-    run.shifter.setSemitones(shiftFor(rate));
+  }
+
+  // 1 回分の音の、高さを変える。途中に変わり目があれば、そこで分ける
+  function shape(run, sound, buffer) {
+    const from = run.first + run.made * run.chunk, parts = [sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1)];
+    for (let done = 0; done < run.chunk;) {
+      const at = from + done, next = turns.find(turn => turn.at > at), count = Math.min(run.chunk - done, next ? next.at - at : Infinity);
+      run.shifter.setSemitones(shiftFor(run.rate, at));
+      run.shifter.process(...parts.map(part => part.subarray(done, done + count)), count);
+      done += count;
+    }
   }
 
   // いまから予約しても確実に間に合う、一番早い時刻(時計は baseLatency くらいずつ飛び飛びに進む)
@@ -195,7 +209,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       const when = run.startAt + run.made * length, sound = read(run, run.readFrom, chunk, when - context.currentTime < run.plan.ahead / 3);
       if (!sound) return false;
       const buffer = new AudioBuffer({ length: chunk, numberOfChannels: 2, sampleRate });
-      run.shifter.process(sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1), chunk);
+      shape(run, sound, buffer);
       const source = new AudioBufferSourceNode(context, { buffer, playbackRate: run.rate });
       source.connect(run.gain);
       // 作るのに時間がかかって遅れたときは、その分だけ途中から鳴らす(次の音と重ならず、動画ともずれない)
@@ -266,10 +280,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   // いまの音を作り直す必要があるか
   const isStale = (run, video, track) => run.video !== video || run.track !== track || run.plan !== plan
-    || (plan === STEADY && (run.rate !== video.playbackRate || run.shift !== shiftFor(run.rate))) || hasNewLead(run)
+    || (plan === STEADY && (run.rate !== video.playbackRate || run.recipe !== recipe(run.rate))) || hasNewLead(run)
     || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run);
 
-  const isAsItIs = () => plan === STEADY && !effects.bass && !effects.echo
+  const isAsItIs = () => plan === STEADY && !effects.bass && !effects.echo && !turns.length
     && (effects.isLinked ? (current()?.playbackRate ?? 1) === 1 : semitones === 0);
   const wantsOriginal = () => isAsItIs() || document.querySelector('.ad-showing') !== null;
 
@@ -365,10 +379,12 @@ function keyEngine({ current, trackOf, silence, tell }) {
     lead(value) { if (offset !== value) { offset = value; safeTick(); } },
     // キーのほかの変え方。使わないものは書かなくてよい
     //   isLinked … 速さとキーをいっしょに変える(テープを速く回したときのように、速さのとおりに高さも変わる。set の高さは使わない)
+    //   turns … 曲の途中でキーを変える所。from 秒から先は、キーを by だけさらに上げる(時刻の順に並べる)
     //   bass・echo … 低音の強さと、響きの大きさ(sound-shaper.js)
     effects(value) {
       if (JSON.stringify(effects) === JSON.stringify(value)) return;
       effects = value;
+      turns = (value.turns ?? []).map(({ from, by }) => ({ at: Math.round(from * RATE), by }));
       shaper?.set(effects);
       safeTick();
     },
