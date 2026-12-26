@@ -1,8 +1,8 @@
-// 鳴っている途中で、次の切れが届くのが 1 回だけ遅れたときに、音がどうなるかを測る。
-// 再生できる動画か音声が 1 つあるページで動かす。1 切れを波に戻すのに長さの 45% の時間がかかる端末をまねて、3 つ目の切れだけを 1.75 秒に延ばす。
+// 鳴っている途中で、次の切れが届くのが 1 回だけ遅れたときに、音がどうなるかを測る。再生できる動画か音声が 1 つあるページで動かす。
+// 曲は約 2 秒ずつの切れに分かれる。2 つ目の切れだけを、曲がそこ(2.05 秒)へ来るまで止めておき、3 つ目からは、波に戻すのに長さの 45% の時間をかける。
 //   wasted … 遅れた切れが届いてから、変えた音がまた聞こえるまでの秒数(音が切れなければ 0)
 //   took   … 遅れた切れを待っている間にキーを変えて、そのキーで鳴り出すまでの秒数
-//   isWaiting … キーを変えたときに、まだ待っている途中だったか(そうでなければ、測ったことにならない)
+//   isWaiting … 遅れた切れが届く前に、鳴り始めていたか(そうでなければ、まねたい場面になっていないので、測り直す)
 //   silence … 音が切れていた秒数。ほかは、落ちたときに原因を探すための記録
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const media = document.querySelector('video, audio'), result = {};
@@ -10,25 +10,33 @@ const until = async (is, ms) => { for (const from = performance.now(); performan
 
 const decode = BaseAudioContext.prototype.decodeAudioData;
 let asks = 0, arrivedAt = null;
+await media.play();
+// 初めて再生したときは、波に戻す部品の下準備に 1 回使う。それを数えないように、済むのを待ってから、頭に戻って始める
+await until(() => keyShift.status.warm, 2000);
+media.currentTime = 0;
+await until(() => !media.seeking, 5000);
 BaseAudioContext.prototype.decodeAudioData = async function (...args) {
-  const isLate = ++asks === 3, from = performance.now(), wave = await decode.apply(this, args);
-  await sleep((isLate ? 1750 : wave.duration * 450) - (performance.now() - from));
-  if (isLate) arrivedAt = performance.now();
+  const place = ++asks, from = performance.now(), wave = await decode.apply(this, args);
+  if (place === 2) {
+    await until(() => media.currentTime >= 2.05, 5000);
+    arrivedAt = performance.now();
+  } else if (place > 2) await sleep(wave.duration * 450 - (performance.now() - from));
   return wave;
 };
-media.currentTime = 0;
-await media.play();
 keyShift.set(3);
 result.started = await until(() => keyShift.status.running, 30000) !== null;
-if (!result.started) return JSON.stringify(result);
+result.isWaiting = arrivedAt === null && media.currentTime < 1.3;
+if (!result.started || !result.isWaiting) {
+  BaseAudioContext.prototype.decodeAudioData = decode;
+  return JSON.stringify(result);
+}
 
 const { context } = keyShift.output, meter = new AnalyserNode(context, { fftSize: 1024 }), wave = new Float32Array(1024), seen = [];
 keyShift.output.connect(meter);
 let isOver = false;
 const watching = (async () => { for (; !isOver; await sleep(10)) { meter.getFloatTimeDomainData(wave); seen.push({ at: performance.now(), size: Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length) }); } })();
-await sleep(250);
-result.isWaiting = arrivedAt === null;
 if (changesKey) {
+  await until(() => media.currentTime >= 1.3, 5000);
   const { starts } = keyShift.status;
   keyShift.set(5);
   result.took = await until(() => keyShift.status.starts > starts, 5000);

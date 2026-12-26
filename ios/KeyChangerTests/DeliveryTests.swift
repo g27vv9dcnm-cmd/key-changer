@@ -195,8 +195,12 @@ final class DeliveryTests: XCTestCase {
         struct Result: Decodable { let started: Bool; let isWaiting: Bool?; let wasted, took: Double? }
         for (options, world) in [("src=/media/head.mp4", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
             for changesKey in [false, true] {
-                try await page.open("https://media.test/play?" + options)
-                let result: Result = try await page.measure("late-piece-check", arguments: ["changesKey": changesKey], in: world)
+                var result: Result, tries = 0
+                repeat { // Mac が忙しくて、鳴り始めるのが遅すぎた回は、まねたい場面にならないので、測り直す(3 回まで)
+                    try await page.open("https://media.test/play?" + options)
+                    result = try await page.measure("late-piece-check", arguments: ["changesKey": changesKey], in: world)
+                    tries += 1
+                } while result.isWaiting != true && tries < 3
                 XCTAssertTrue(result.started, "\(options): 変えた音が鳴らない")
                 XCTAssertEqual(result.isWaiting, true, "\(options): 続きを待っている場面になっていない")
                 XCTAssertLessThan(try XCTUnwrap(result.wasted, "\(options): 途切れたまま、戻らない"), 0.6, "\(options): 続きが届いたのに、まだ鳴らない")
