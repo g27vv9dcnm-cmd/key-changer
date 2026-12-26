@@ -15,7 +15,7 @@ jobs:
       matrix:
         os: [macos-26, xcode-27, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: ios
@@ -32,5 +32,5 @@ jobs:
           set -o pipefail
           xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger -destination "id=$UDID" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
-            -only-testing:KeyChangerTests/DeliveryTests -only-testing:KeyChangerTests/KeyShiftScriptTests \
+            -only-testing:KeyChangerTests/DeliveryTests -only-testing:KeyChangerTests/MediaLoaderTests \
             | tee build.log | grep -E "error:|Test Case|Executed|MEASURE|\*\*"

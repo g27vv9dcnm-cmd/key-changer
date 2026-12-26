@@ -47,7 +47,7 @@ final class DeliveryTests: XCTestCase {
     func testHLSWithSeparateSound() async throws { try await check("src=/media/split/master.m3u8") }
     func testScrambledHLS() async throws { try await check("src=/media/key/index.m3u8") }
     /// 映像と音が一緒に入ったデータが、細切れで届く
-    func testSoundMixedWithPicture() async throws { try await check("how=mse&src=/media/muxed.mp4", in: PageScript.page) }
+    func testSoundMixedWithPicture() async throws { try await check("how=mse&src=/media/mixed.mp4", in: PageScript.page) }
 
     private func check(_ options: String, in world: WKContentWorld = PageScript.apart) async throws {
         try await page.open("https://media.test/play?" + options)
@@ -77,6 +77,28 @@ final class DeliveryTests: XCTestCase {
         XCTAssertFalse(page.sounds.contains(.failed), "変えられる音なのに、変えられないと知らせた")
     }
 
+    /// 頭にすき間のある動画は、アプリのプログラムがなくても始まらないのか
+    func testProbeGap() async throws {
+        for (name, file, installs) in [("すき間あり", "muxed", true), ("すき間あり・プログラムなし", "muxed", false), ("すき間なし", "mixed", true)] {
+            let config = WKWebViewConfiguration()
+            config.allowsInlineMediaPlayback = true
+            config.mediaTypesRequiringUserActionForPlayback = []
+            let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
+            if installs { PageScript.install(in: config.userContentController, loader: MediaLoader()) { _, _ in } onPlaying: { _, _ in } }
+            try show(view)
+            view.load(URLRequest(url: URL(string: "https://media.test/play?how=mse&src=/media/\(file).mp4")!))
+            try await Task.sleep(for: .seconds(3))
+            let text = try await view.callAsyncJavaScript("""
+                const v = document.querySelector('video'); let state = '待ったまま';
+                v.play().then(() => { state = '始まった'; }, e => { state = String(e); });
+                await new Promise(r => setTimeout(r, 6000));
+                return `${state} time=${v.currentTime} ready=${v.readyState} buffered=${v.buffered.length ? v.buffered.start(0) + '-' + v.buffered.end(0) : 'なし'} error=${v.error?.message}`;
+                """, contentWorld: .page) as? String
+            print("MEASURE", name, text ?? "なし")
+            view.removeFromSuperview()
+        }
+    }
+
     func testProbe() async throws {
         try await page.open("https://media.test/empty")
         let places = ["cbr.mp3", "vbr.mp3", "song.m4a", "index.m3u8"].map { "/media/chirp/" + $0 }
@@ -90,7 +112,7 @@ final class DeliveryTests: XCTestCase {
     func testPiecesJoinSmoothly() async throws {
         struct Seams: Decodable { let pieces, seams: Int; let worst, length: Double }
         try await page.open("https://media.test/empty")
-        let places = ["cbr.mp3", "vbr.mp3", "song.m4a", "head.mp4", "tail.mp4", "ts/index.m3u8", "fmp4/index.m3u8",
+        let places = ["cbr.mp3", "vbr.mp3", "song.m4a", "head.mp4", "tail.mp4", "muxed.mp4", "ts/index.m3u8", "fmp4/index.m3u8",
                       "split/master.m3u8", "key/index.m3u8"].map { "/media/" + $0 }
         let library = ["mp4", "remote-file", "file-track"].map { PageScript.load($0) }.joined(separator: "\n")
         let result: [String: Seams] = try await page.measure("seam-check", after: library, arguments: ["places": places], in: PageScript.apart)

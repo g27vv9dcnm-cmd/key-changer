@@ -7,7 +7,12 @@ const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted'
 document.body.append(clean); // ページと同じ場所では muted を差し替えてあるので、まっさらなページから、本当の状態を読む道具を借りる
 const isMuted = Object.getOwnPropertyDescriptor(clean.contentWindow.HTMLMediaElement.prototype, 'muted') ?? real;
 const reallyMuted = () => isMuted.get.call(media);
-await media.play();
+// 始まらないときに、いつまでも待たず、分かる形で落ちるようにする
+const play = () => Promise.race([media.play(), sleep(20000).then(() => {
+  const ready = [...Array(media.buffered.length).keys()].map(i => `${media.buffered.start(i)}〜${media.buffered.end(i)}`);
+  throw new Error(`再生が始まらない: readyState=${media.readyState} 届いた所=${ready} error=${media.error?.message}`);
+})]);
+await play();
 result.quietBeforeChange = keyShift.output === null; // キーを変えるまでは、何もしない
 
 let from = performance.now();
@@ -47,7 +52,7 @@ await until(() => { const now = media.currentTime; if (measure().hz > 1100) { re
 media.pause();
 await sleep(400);
 result.peakWhenPaused = measure().peak;
-await media.play();
+await play();
 keyShift.set(0);
 await sleep(600);
 result.after = { reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null, peak: measure().peak };

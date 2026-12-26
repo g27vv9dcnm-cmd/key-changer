@@ -63,7 +63,11 @@ class SampleTrack extends FarPieces {
     for (let run = 0, i = 0; run < stts.getUint32(4); run++) {
       for (let n = stts.getUint32(8 + run * 8); n > 0 && i < count; n--, i++) ticks[i + 1] = ticks[i] + stts.getUint32(12 + run * 8);
     }
+<<<<<<< HEAD
     const [, last] = wholeLast(init, [ticks[1], ticks[count] - ticks[count - 1]]);
+=======
+    const [, , last] = wholeLast(init, [ticks[1], ticks[2] - ticks[1], ticks[count] - ticks[count - 1]]);
+>>>>>>> claude/ios-0.3
     ticks[count] = ticks[count - 1] + last;
     // それぞれの、ファイルの中の場所
     const places = new Float64Array(count), stsc = table('stsc'), stco = table('stco'), co64 = table('co64');
