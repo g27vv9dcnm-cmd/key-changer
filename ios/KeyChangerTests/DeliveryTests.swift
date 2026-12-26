@@ -20,6 +20,7 @@ final class DeliveryTests: XCTestCase {
         let steps: [Step]
         let changeAt, peakWhenPaused: Double?
         let after: After?
+        let note: String?
     }
 
     override func setUp() async throws {
@@ -55,7 +56,7 @@ final class DeliveryTests: XCTestCase {
         try await page.open("https://media.test/play?" + options)
         let result: Result = try await page.measure("file-media-check", in: world)
         XCTAssertTrue(result.quietBeforeChange, "キーを変える前から、音の出口を作っている")
-        guard result.started else { return XCTFail("キーを変えても、変えた音が鳴らない") }
+        guard result.started else { return XCTFail("キーを変えても、変えた音が鳴らない: \(result.note ?? "")") }
         for step in result.steps {
             let name = "\(step.semitones) 半音、速さ \(step.rate)"
             let expected = (step.time < 6 ? 440 : 660) * pow(2, step.semitones / 12)
