@@ -3,6 +3,8 @@
 //   quietest … 鳴り始めてから 3 秒間の、いちばん小さい所(0.02 秒ごと)。ふだんの大きさを 1 とする
 //   wobble   … その間の、波の間隔の乱れ(途切れたり、つなぎ目がずれたりすると大きくなる)
 //   gaps     … その間に、変えた音が鳴っていなかった回数
+//   pace     … 1 切れを波に戻すのに本当にかかった時間が、切れの長さの何倍だったか(いちばん遅いとき)。
+//              0.45 よりずっと大きければ、テストを動かしている端末のほうが遅く、まねたい場面になっていない
 //   ほかは、落ちたときに原因を探すための記録。restarts・late … 鳴らし直した理由と、作るのが遅れた回数。
 //   slowness … 1 切れを用意するのにかかった秒数。longest … ページ全体が固まっていた、いちばん長い時間(ミリ秒)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -13,6 +15,7 @@ const decode = BaseAudioContext.prototype.decodeAudioData;
 BaseAudioContext.prototype.decodeAudioData = async function (...args) {
   const from = performance.now(), wave = await decode.apply(this, args);
   await sleep(wave.duration * 450 - (performance.now() - from));
+  result.pace = Math.max(result.pace ?? 0, (performance.now() - from) / 1000 / wave.duration);
   return wave;
 };
 media.currentTime = 0;

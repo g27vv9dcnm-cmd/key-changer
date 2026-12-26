@@ -195,7 +195,6 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const waste = new Float32Array(warm + latency);
     shifter.process(lead.left, lead.right, waste, new Float32Array(waste.length), waste.length);
     const gain = new GainNode(context, { gain: 0 });
-    starts++;
     gain.connect(shaper.entry);
     return { video, track, recipe: recipe(rate), plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, off: 0, offTimes: 0, sources: new Set() };
   }
@@ -256,6 +255,14 @@ function keyEngine({ current, trackOf, silence, tell }) {
     return true;
   }
 
+  // いま鳴らせる分だけを作って、鳴らし始める用意をする。まだ鳴らせなければ null
+  function prepare(video, track) {
+    const next = begin(video, track);
+    if (next && (extend(next) || next.made > 0)) { starts++; return next; }
+    next?.gain.disconnect();
+    return null;
+  }
+
   // 用意ができた音を聞こえるようにする。聞こえ始める時刻を返す。
   function fadeIn(run) {
     const at = Math.max(run.startAt, soon());
@@ -311,6 +318,19 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
   const playedOut = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate < context.currentTime + 0.05;
 
+  // 何秒先の分までが波に戻るのを、待ってから鳴らすか。待たなくてよければ null。
+  // 鳴っている間は、キーを変えるときや合わせ直すときも待たない。待っている間は作り足しも止まるので、鳴っている音まで途切れてしまう。
+  // 続きが遅れて音が途切れたときは、すぐ鳴らせる分だけを待つ。元の音も消してあるので、待つ間は何も聞こえないため。
+  // 10 秒以内にまた途切れたら、途切れが続かないように、今度はゆとりができるまで待つ
+  let ranOutAt = -Infinity;
+  function waitFor(video, track) {
+    if (run && run.video === video && run.track === track) {
+      if (!playedOut(run)) return null;
+      if (performance.now() - ranOutAt > 10000) return 0.5;
+    }
+    return NEAR + slowness;
+  }
+
   function rest() { // 元の音に戻す
     end(run);
     run = null;
@@ -361,28 +381,32 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (context.state !== 'running') context.resume().catch(note);
     if (track) {
       learnLength(track, video);
-      const mustWait = !run || staleness(run, video, track) !== null; // 鳴っている間は、待たずに作り足しを続ける
       for (const piece of track.pieces) {
-        const now = video.currentTime; // 待っている間にも動画は進む
+        const now = video.currentTime, reach = waitFor(video, track); // 待っている間にも、動画は進み、かかる時間も分かってくる
         if (piece.to <= now - 1 || piece.from >= now + 6) { piece.sound = null; piece.ready = null; } // 使わない所の波は捨てる
-        else if (mustWait && piece.to > now - 0.2 && piece.from < now + (NEAR + slowness) * Math.max(video.playbackRate, 1)) await decode(track, piece);
+        else if (reach !== null && piece.to > now - 0.2 && piece.from < now + reach * Math.max(video.playbackRate, 1)) await decode(track, piece);
         if (isCancelled()) return;
       }
       decodeNext(track, video.currentTime);
     }
     if (video.paused || video.seeking || current() !== video) return; // 待っている間に止まった
     const reason = run && staleness(run, video, track);
-    if (reason) restarts[reason] = (restarts[reason] ?? 0) + 1;
     if (run && isStopped() && Math.abs(drift(run)) > STEADY.drift) { // 動画が進んでいないので、動き出すまで待つ
       end(run);
       run = null;
     } else if (reason) {
-      const next = track && context.state === 'running' && begin(video, track);
-      if (next && (extend(next) || next.made > 0)) { end(run, fadeIn(next)); run = next; hush(video); }
+      const next = track && context.state === 'running' && prepare(video, track);
+      if (next) {
+        restarts[reason] = (restarts[reason] ?? 0) + 1;
+        if (playedOut(run)) ranOutAt = performance.now();
+        end(run, fadeIn(next));
+        run = next;
+        hush(video);
+      } else if (track === run.track && context.state === 'running' && !playedOut(run)) extend(run); // 続きが届くまで、いまの音を続ける
       else rest();
     } else if (!run && track && context.state === 'running' && isMoving() && hasEnough(track, video)) {
-      const next = begin(video, track);
-      if (next && (extend(next) || next.made > 0)) {
+      const next = prepare(video, track);
+      if (next) {
         run = next;
         setTimeout(() => { if (run === next) hush(video); }, (fadeIn(next) - context.currentTime) * 1000);
       }

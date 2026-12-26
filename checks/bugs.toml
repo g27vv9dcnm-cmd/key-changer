@@ -275,3 +275,9 @@ date = 2026-12-26
 what = "iPhone版: 長さの決まっていない細切れの動画で、続きが届くのが遅いと、変えた音が 1 秒ほど無音になる(自動検査で見つけた。0.4 で曲の終わりを直したときに入った)"
 cause = "iPhone では、長さの決まっていない細切れの動画の duration が「いままでに届いた分の終わり」になる。それを曲の終わりと取り違え、続きが届く前に鳴らし始め、足りない分を無音で作っていた。届いた分より 1 秒以上長いときだけ、本当の長さとみなすようにした"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 続きの音が届くのが少し遅れただけで、変えた音が 1〜2 秒消える。その間にキーを動かしても、すぐに変わらない(自動検査の数字から見つけた。0.1 からあり、0.4 で途切れを減らしたときに長くなった)"
+cause = "続きを波に戻すのを待っている間は、いま鳴っている音の作り足しまで止まっていた。足りなくなったあとも、続きが届いているのに、その次の分まで待ってから鳴らしていた。鳴っている間は待たないようにし、途切れたときは、すぐ鳴らせる分がそろったら鳴らすようにした"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece"]

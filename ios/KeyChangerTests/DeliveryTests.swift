@@ -159,15 +159,36 @@ final class DeliveryTests: XCTestCase {
 
     /// 音のデータが届くのが遅くても、キーを変えたあとの音が途切れない(足りるだけ用意ができてから鳴らし始める)
     func testStartsWithoutGapWhenDataIsSlow() async throws {
-        struct Result: Decodable { let startTook, quietest, wobble: Double?; let gaps: Int? }
+        struct Result: Decodable { let startTook, quietest, wobble, pace: Double?; let gaps: Int? }
         for (options, world) in [("src=/media/ts/index.m3u8", PageScript.apart), ("tag=audio&src=/media/cbr.mp3", PageScript.apart),
                                  ("src=/media/head.mp4", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page),
                                  ("how=mse&short&src=/media/mixed.mp4", PageScript.page)] { // 続きが、鳴らし始めたすぐあとに届く
-            try await page.open("https://media.test/play?" + options)
-            let result: Result = try await page.measure("slow-start-check", in: world)
+            var result: Result, tries = 0
+            repeat { // Mac が忙しくて、まねたい遅さ(0.45)よりずっと遅かった回は、測り直す(3 回まで。合格の条件は同じ)
+                try await page.open("https://media.test/play?" + options)
+                result = try await page.measure("slow-start-check", in: world)
+                tries += 1
+            } while (result.pace ?? 0) > 0.6 && tries < 3
             XCTAssertNotNil(result.startTook, "\(options): 変えた音が鳴らない")
             XCTAssertEqual(result.gaps, 0, "\(options): 鳴り始めたあと、変えた音が止まっている")
             XCTAssertGreaterThan(try XCTUnwrap(result.quietest, options), 0.5, "\(options): 鳴り始めたあと、音が途切れている")
+        }
+    }
+
+    /// 鳴っている途中で、続きが届くのが 1 回だけ遅れても、届いたらすぐに鳴らす。待っている間にキーを変えたら、待たずに変わる
+    func testKeepsPlayingWhileWaitingForLatePiece() async throws {
+        struct Result: Decodable { let started: Bool; let isWaiting: Bool?; let wasted, took: Double? }
+        for (options, world) in [("src=/media/head.mp4", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            for changesKey in [false, true] {
+                try await page.open("https://media.test/play?" + options)
+                let result: Result = try await page.measure("late-piece-check", arguments: ["changesKey": changesKey], in: world)
+                XCTAssertTrue(result.started, "\(options): 変えた音が鳴らない")
+                XCTAssertEqual(result.isWaiting, true, "\(options): 続きを待っている場面になっていない")
+                XCTAssertLessThan(try XCTUnwrap(result.wasted, "\(options): 途切れたまま、戻らない"), 0.6, "\(options): 続きが届いたのに、まだ鳴らない")
+                if changesKey {
+                    XCTAssertLessThan(try XCTUnwrap(result.took, options), 0.8, "\(options): 続きが届くまで、キーが変わらない")
+                }
+            }
         }
     }
 
