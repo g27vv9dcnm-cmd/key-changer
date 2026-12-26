@@ -412,6 +412,10 @@ final class OpenPageTests: XCTestCase {
         shoot("sound-effects")
 
         // 残りは下にある
+        let quiet = app.buttons["声を小さくする 中"]
+        scroll(to: quiet)
+        quiet.tap()
+        XCTAssertTrue(quiet.isSelected, "声を小さくする強さを選べない")
         let bass = app.buttons["低音を強くする 強"]
         scroll(to: bass)
         bass.tap()

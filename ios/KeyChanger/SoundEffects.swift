@@ -6,6 +6,8 @@ struct SoundEffects: Codable, Equatable {
     var isLinked = false
     /// キーを変えても、声の感じ(子どもや巨人のような声にならないか)は変えない。開いたページの音だけで使える
     var keepsVoice = false
+    /// 声を小さくする。開いたページの音だけで使える
+    var quietVoice = EffectLevel.off
     /// 低音を強くする
     var bass = EffectLevel.off
     /// ライブ会場のような響きを付ける
@@ -16,7 +18,7 @@ struct SoundEffects: Codable, Equatable {
     var isOff: Bool { self == SoundEffects() }
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case isLinked, keepsVoice, bass, echo, turns
+        case isLinked, keepsVoice, quietVoice, bass, echo, turns
     }
 }
 
@@ -66,6 +68,9 @@ enum EffectLevel: Int, Codable, CaseIterable {
     /// 低音を何 dB(デシベル。音の大きさの単位)強くするか
     var decibels: Double { [0, 3, 5.5, 8][rawValue] }
 
+    /// まん中から聞こえる音を、どれだけ引くか(1 で、できるだけ小さく)
+    var centerCut: Double { [0, 0.5, 0.75, 1][rawValue] }
+
     /// 元の音に対する、響きの大きさ
     var echoSize: Double { [0, 0.2, 0.35, 0.5][rawValue] }
 }
@@ -76,6 +81,7 @@ extension SoundEffects {
         let saved = try decoder.container(keyedBy: CodingKeys.self)
         isLinked = try saved.decodeIfPresent(Bool.self, forKey: .isLinked) ?? false
         keepsVoice = (try? saved.decode(Bool.self, forKey: .keepsVoice)) ?? false
+        quietVoice = (try? saved.decode(EffectLevel.self, forKey: .quietVoice)) ?? .off
         bass = (try? saved.decode(EffectLevel.self, forKey: .bass)) ?? .off
         echo = (try? saved.decode(EffectLevel.self, forKey: .echo)) ?? .off
         turns = (try? saved.decode([KeyTurn].self, forKey: .turns)) ?? []

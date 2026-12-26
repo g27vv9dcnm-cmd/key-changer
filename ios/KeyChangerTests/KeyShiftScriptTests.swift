@@ -60,6 +60,22 @@ final class KeyShiftScriptTests: XCTestCase {
         }
     }
 
+    /// 声を小さくする: まん中の音だけが、選んだ強さで小さくなること。左右が同じ曲を無音にしないこと
+    func testQuietsVoice() async throws {
+        struct Level: Decodable { let amount, semitones, voice, sides, bass: Double }
+        struct Result: Decodable { let levels: [Level]; let mono, same: Double }
+        let result: Result = try await page.measure("center-check", after: PageScript.load("pv-shifter"),
+                                                    arguments: ["amounts": EffectLevel.allCases.filter { $0 != .off }.map(\.centerCut)], in: PageScript.apart)
+        XCTAssertEqual(result.same, 0, "使わないのに、音が変わっている")
+        XCTAssertGreaterThan(result.mono, -1, "左右が同じ曲の音が消える")
+        for (level, limit) in zip(result.levels, [-5.0, -9, -15, -15]) {
+            let name = "強さ \(level.amount)、\(level.semitones) 半音"
+            XCTAssertLessThan(level.voice, limit, "\(name): 声が小さくならない")
+            XCTAssertGreaterThan(level.sides, -1, "\(name): 左右の伴奏まで小さくなる")
+            XCTAssertGreaterThan(level.bass, -1, "\(name): 低音まで小さくなる")
+        }
+    }
+
     /// 低音と響き: 使わないときは音がまったく変わらない。使うときも、割れず、切り替わりでプツッと鳴らないこと
     func testShapesSoundWithoutBreakingIt() async throws {
         struct Bass: Decodable { let level, low, middle, peak, distortion: Double }

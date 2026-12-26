@@ -103,8 +103,9 @@
       this.M = 8 * N; this.mask = this.M - 1;
       this.accL = new Float32Array(this.M); this.accR = new Float32Array(this.M); this.wsum = new Float32Array(this.M);
       this.gain = new Float64Array(K); this.sum = new Float64Array(K + 1); this.shape = new Float64Array(K);
-      this.reach = Math.round(100 / (sampleRate / N)); // 声の感じを測るときに、前後の何ビンをならすか(100Hz 分)
-      this.voice = 1;
+      this.binHz = sampleRate / N;
+      this.reach = Math.round(100 / this.binHz); // 声の感じを測るときに、前後の何ビンをならすか(100Hz 分)
+      this.voice = 1; this.center = 0;
       this.LAG = N / 2 + TAPS / 2 + 1;
       this.ratio = 1; this.target = 1;
       this.reset();
@@ -113,6 +114,7 @@
       this.inL.fill(0); this.inR.fill(0); this.accL.fill(0); this.accR.fill(0); this.wsum.fill(0);
       this.ptheta.fill(0); this.ppw.fill(0); this.pLr.fill(0); this.pLi.fill(0); this.pRr.fill(0); this.pRi.fill(0);
       this.inCount = 0; this.first = true;
+      this.same = this.apart = 0;       // 左右で同じ音と、違う音の大きさ(quietCenter で使う)
       this.sC = this.N;                 // 最後のフレームの中心の、引き伸ばした時間軸での位置
       this.end = this.sC + this.N / 2;  // これまでに書いた最後の位置の次
       this.edge = this.sC - this.N / 2; // これより前は確定済み(正規化済み)
@@ -143,6 +145,28 @@
       for (let k = 0; k < K; k++) gain[k] *= level;
       return gain;
     }
+    // まん中から聞こえる音(たいてい、歌の声)を小さくする。amount は 0(そのまま)〜1(できるだけ小さく)。
+    // 左右の音の足し算の中から、「左だけの音と右だけの音は、向きがそろわない」という決まりで、まん中の分を高さごとに見積もって引く。
+    // 低音と太鼓もまん中にあるので、低い所は残す。響きや、左右に広げた声は残る。
+    quietCenter(amount) { this.center = amount; }
+    _quietCenter() {
+      const { K, Lr, Li, Rr, Ri } = this, step = this.binHz, slow = this.first ? 0 : 0.995;
+      const gap = (k, sign) => (Lr[k] + sign * Rr[k]) ** 2 + (Li[k] + sign * Ri[k]) ** 2;
+      const from = Math.ceil(150 / step), full = 225 / step, fade = 9000 / step, to = Math.min(Math.floor(12000 / step), K - 1);
+      let same = 0, apart = 0;
+      for (let k = from; k <= to; k++) { same += gap(k, 1); apart += gap(k, -1); }
+      this.same = slow * this.same + (1 - slow) * same;
+      this.apart = slow * this.apart + (1 - slow) * apart;
+      // 左右が同じ音の曲(モノラル)では、声だけを見分けられず、全部が消えてしまう。違いが -45dB より小さければ何もしない
+      const spread = 10 * Math.log10((this.apart + 1e-20) / (this.same + 1e-20)), amount = this.center * Math.min(Math.max((spread + 45) / 10, 0), 1);
+      if (amount === 0) return;
+      for (let k = from; k <= to; k++) {
+        const share = Math.max(0.5 - 0.5 * Math.sqrt(gap(k, -1) / (gap(k, 1) + 1e-20)), 0);
+        const a = amount * share * Math.min((k - from) / (full - from), 1, (to - k) / (to - fade));
+        const re = a * (Lr[k] + Rr[k]), im = a * (Li[k] + Ri[k]);
+        Lr[k] -= re; Li[k] -= im; Rr[k] -= re; Ri[k] -= im;
+      }
+    }
     // 本物の音が来る前に、雑音で一度動かしておく(JIT にコンパイルさせて、最初の音で処理が遅れないように)
     warmUp() {
       const n = 128, a = new Float32Array(n), b = new Float32Array(n), o1 = new Float32Array(n), o2 = new Float32Array(n);
@@ -168,6 +192,9 @@
         const m = (N - k) & nm;
         Lr[k] = 0.5 * (re[k] + re[m]); Li[k] = 0.5 * (im[k] - im[m]);
         Rr[k] = 0.5 * (im[k] + im[m]); Ri[k] = 0.5 * (re[m] - re[k]);
+      }
+      if (this.center > 0) this._quietCenter();
+      for (let k = 0; k < K; k++) {
         const p = Lr[k] * Lr[k] + Li[k] * Li[k] + Rr[k] * Rr[k] + Ri[k] * Ri[k];
         pw[k] = p; if (p > pmax) pmax = p;
       }

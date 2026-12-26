@@ -40,7 +40,7 @@ final class BrowserPage: NSObject, Playback {
         }
     }
 
-    let canKeepVoice = true
+    let canReshapeSound = true
     var effects = SoundEffects() {
         didSet {
             sendKey()

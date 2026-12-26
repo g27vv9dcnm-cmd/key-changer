@@ -166,6 +166,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const shifter = new PitchShifter(sampleRate);
     shifter.setSemitones(shiftFor(rate, first));
     shifter.keepVoice(voiceFor(first));
+    shifter.quietCenter(effects.center ?? 0);
     shifter.reset();
     const latency = Math.round(shifter.latency), warm = shifter.N;
     // 音の高さを変える部品は少し遅れて音を出すので、その分だけ手前から通して、最初を捨てる
@@ -179,7 +180,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     return { video, track, recipe: recipe(rate), plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, sources: new Set() };
   }
   // 作り方が変わったかを見分けるための印
-  const recipe = rate => `${shiftFor(rate, -1)} ${effects.keepsVoice === true} ${JSON.stringify(turns)}`;
+  const recipe = rate => `${shiftFor(rate, -1)} ${effects.keepsVoice === true} ${effects.center ?? 0} ${JSON.stringify(turns)}`;
   // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
   const chunkFor = rate => Math.round(rate * 100) * plan.size;
 
@@ -291,7 +292,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     || (plan === STEADY && (run.rate !== video.playbackRate || run.recipe !== recipe(run.rate))) || hasNewLead(run)
     || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run);
 
-  const isAsItIs = () => plan === STEADY && !effects.bass && !effects.echo && !turns.length
+  const isAsItIs = () => plan === STEADY && !effects.center && !effects.bass && !effects.echo && !turns.length
     && (effects.isLinked ? (current()?.playbackRate ?? 1) === 1 : semitones === 0);
   const wantsOriginal = () => isAsItIs() || document.querySelector('.ad-showing') !== null;
 
@@ -388,6 +389,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     // キーのほかの変え方。使わないものは書かなくてよい
     //   isLinked … 速さとキーをいっしょに変える(テープを速く回したときのように、速さのとおりに高さも変わる。set の高さは使わない)
     //   keepsVoice … 高さを変えても、声の感じ(音色の山の場所)は変えない。isLinked のときは効かない
+    //   center … まん中から聞こえる音(たいてい、歌の声)を、どれだけ小さくするか(0〜1)
     //   turns … 曲の途中でキーを変える所。from 秒から先は、キーを by だけさらに上げる(時刻の順に並べる)
     //   bass・echo … 低音の強さと、響きの大きさ(sound-shaper.js)
     effects(value) {

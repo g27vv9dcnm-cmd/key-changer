@@ -186,6 +186,7 @@ final class SoundEffectsTests: XCTestCase {
         var all = SoundEffects()
         all.isLinked = true
         all.keepsVoice = true
+        all.quietVoice = .middle
         all.bass = .high
         all.echo = .low
         all.addTurn(at: 12.5)
@@ -194,12 +195,13 @@ final class SoundEffectsTests: XCTestCase {
 
     func testWritesEffectsForPage() {
         var effects = SoundEffects()
-        XCTAssertEqual(effects.script, "{ isLinked: false, keepsVoice: false, bass: 0.0, echo: 0.0, turns: [] }")
+        XCTAssertEqual(effects.script, "{ isLinked: false, keepsVoice: false, center: 0.0, bass: 0.0, echo: 0.0, turns: [] }")
         effects.isLinked = true
         effects.keepsVoice = true
+        effects.quietVoice = .high
         effects.bass = .middle
         effects.echo = .high
         effects.turns = [KeyTurn(time: 65.25, semitones: 1), KeyTurn(time: 90, semitones: -2)]
-        XCTAssertEqual(effects.script, "{ isLinked: true, keepsVoice: true, bass: 5.5, echo: 0.5, turns: [{ from: 65.25, by: 1 }, { from: 90.0, by: -2 }] }")
+        XCTAssertEqual(effects.script, "{ isLinked: true, keepsVoice: true, center: 1.0, bass: 5.5, echo: 0.5, turns: [{ from: 65.25, by: 1 }, { from: 90.0, by: -2 }] }")
     }
 }

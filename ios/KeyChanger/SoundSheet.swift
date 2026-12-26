@@ -27,7 +27,10 @@ struct SoundSheet<Model: Playback>: View {
             choice("速さとキーをいっしょに変える", isOn: playback.effects.isLinked, set: { playback.link($0) },
                    note: "テープを速く回したときのように、速くすると高く、遅くすると低くなります。声や楽器の感じは変わりますが、音は荒れません。")
             choice("声の感じを変えない", isOn: playback.effects.keepsVoice, set: { playback.effects.keepsVoice = $0 },
-                   isEnabled: playback.canKeepVoice && !playback.effects.isLinked, note: voiceNote)
+                   isEnabled: playback.canReshapeSound && !playback.effects.isLinked, note: voiceNote)
+            levels("声を小さくする", level: playback.effects.quietVoice, set: { playback.effects.quietVoice = $0 },
+                   isEnabled: playback.canReshapeSound,
+                   note: playback.canReshapeSound ? "まん中から聞こえる音を小さくします。声の響きや、左右に広げた声は残り、まん中の楽器も少し小さくなります。左右の音が同じ曲では変わりません。" : Self.pagesOnly)
             levels("低音を強くする", level: playback.effects.bass, set: { playback.effects.bass = $0 },
                    note: "音が割れないように、そのほかの音は少し小さくなります。")
             levels("ライブのような響き", level: playback.effects.echo, set: { playback.effects.echo = $0 },
@@ -36,14 +39,17 @@ struct SoundSheet<Model: Playback>: View {
         }
     }
 
+    private static var pagesOnly: String { "音声ファイルでは使えません。開いたページの曲で使えます。" }
+
     private var voiceNote: String {
-        if !playback.canKeepVoice { return "音声ファイルでは使えません。開いたページの曲で使えます。" }
+        if !playback.canReshapeSound { return Self.pagesOnly }
         if playback.effects.isLinked { return "速さとキーをいっしょに変えている間は、効きません。" }
         return "キーを上げると子どものような声に、下げると太い声になるのを、おさえます。伴奏の感じも少し変わります。"
     }
 
     /// 強さを選ぶ 1 項目と、その説明
-    private func levels(_ title: String, level: EffectLevel, set: @escaping (EffectLevel) -> Void, note: String) -> some View {
+    private func levels(_ title: String, level: EffectLevel, set: @escaping (EffectLevel) -> Void,
+                        isEnabled: Bool = true, note: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.bold()).foregroundStyle(Theme.text)
             HStack(spacing: 8) {
@@ -60,6 +66,8 @@ struct SoundSheet<Model: Playback>: View {
                     .accessibilityAddTraits(choice == level ? .isSelected : [])
                 }
             }
+            .disabled(!isEnabled)
+            .opacity(isEnabled ? 1 : 0.4)
             WholeText(note).font(.footnote).foregroundStyle(Theme.muted)
         }
     }

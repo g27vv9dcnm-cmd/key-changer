@@ -248,6 +248,21 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 声を小さくすると、再生中の音でも、まん中の音だけが小さくなること。キーが原曲のままでも使えること
+    func testQuietsVoiceWhilePlaying() async throws {
+        struct Level: Decodable { let center, side: Double }
+        struct Result: Decodable { let usual, quiet, original, linked: Level; let stops: Bool }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("center-playing-check", in: world)
+            for (name, level) in [("キー +3", result.quiet), ("原曲のキー", result.original), ("いっしょに変えるとき", result.linked)] {
+                XCTAssertLessThan(level.center, result.usual.center - 9, "\(options) \(name): 声が小さくならない")
+                XCTAssertGreaterThan(level.side, result.usual.side - 3, "\(options) \(name): 伴奏まで小さくなる")
+            }
+            XCTAssertTrue(result.stops, "\(options): やめても、元の音に戻らない")
+        }
+    }
+
     /// 曲の途中で、決めた時刻にキーが変わること。変わり目で音が途切れず、前に戻せば、前のキーに戻ること
     func testChangesKeyInTheMiddleOfSong() async throws {
         struct Pass: Decodable { let rate, quietest: Double; let restarts: Int; let seen: [[Double]] }

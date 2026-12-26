@@ -14,8 +14,8 @@ protocol Playback: AnyObject, Observable {
     var isSlidingKey: Bool { get set }
     var speed: Speed { get set }
     var effects: SoundEffects { get set }
-    /// 「声の感じを変えない」を使えるか
-    var canKeepVoice: Bool { get }
+    /// 音を高さごとに分けて作り直す効果(声の感じを変えない、声を小さくする)を使えるか
+    var canReshapeSound: Bool { get }
     var repeatMode: Repeat { get set }
 
     func togglePlay()
