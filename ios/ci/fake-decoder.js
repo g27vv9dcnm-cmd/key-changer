@@ -5,9 +5,10 @@
 //   「音の部品が止まっている」    … いま、返事がない
 //   「音の部品が止まった回数 2」  … いまは動いているが、このページを開いてから止まったことがある
 //   「詳しい様子: {…}」           … 12 秒続けて変えた音が出ていないときの、アプリのプログラムの様子(動画のページだけ)
-// 一度も止まらず、音も出ていれば、何も書かない。
+//   「ページが固まった長さ 最長 3.2 秒」 … ページが 1 秒以上、何にも返事をできなかったことがある(遅い Mac では、画面の読み取りも、その分遅れる)
+// 一度も止まらず、音も出ていて、固まってもいなければ、何も書かない。
 (async () => {
-  const notes = document.createElement('div'), [decoder, details] = [0, 1].map(() => notes.appendChild(document.createElement('p')));
+  const notes = document.createElement('div'), [decoder, details, busy] = [0, 1, 2].map(() => notes.appendChild(document.createElement('p')));
   notes.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
   document.body.append(notes);
   const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -16,6 +17,11 @@
   const file = await (await fetch('/tone.mp4')).arrayBuffer(), view = new DataView(file), parts = [];
   for (let at = 0; at < file.byteLength; at += view.getUint32(at)) if (view.getUint32(at + 4) === 0x6d6f6f66) parts.push(at); // moof
   const sound = file.slice(0, parts[1]);
+
+  // 0.25 秒ごとに動くはずの時計が、どれだけ遅れたか。ほかのアプリへ移っている間は数えない
+  let last = performance.now(), longest = 0;
+  setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last - 250); last = now; }, 250);
+  document.addEventListener('visibilitychange', () => { last = performance.now(); });
 
   let stops = 0, silentSince = performance.now();
   for (;;) {
@@ -30,6 +36,8 @@
     if (!heard || heard.textContent === '変えた音が出ている') silentSince = performance.now();
     const isSilent = performance.now() - silentSince > 12000;
     if (isSilent !== Boolean(details.textContent)) details.textContent = isSilent ? '詳しい様子: ' + JSON.stringify(globalThis.keyShift?.status ?? null) : '';
+    const frozen = longest > 1000 ? `ページが固まった長さ 最長 ${(longest / 1000).toFixed(1)} 秒` : '';
+    if (frozen !== busy.textContent) busy.textContent = frozen;
     await sleep(4000);
   }
 })().catch(error => console.log(String(error)));

@@ -450,7 +450,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(raised.waitForExistence(timeout: 5), app.oneLine)
         shoot("sound-more")
         app.buttons["完了"].tap()
-        XCTAssertTrue(isGone(pad), "音の効果の画面が閉じない")
+        XCTAssertTrue(isGone(pad), "音の効果の画面が閉じない。\(pageNotes)")
         checkHeard("効果を重ねると、変えた音が出ない")
         XCTAssertTrue(app.buttons["速さとキーを少し上げる"].exists, app.oneLine)
     }
@@ -502,12 +502,17 @@ final class OpenPageTests: XCTestCase {
         let heard = app.webViews.firstMatch.staticTexts["変えた音が出ている"]
         if heard.waitForExistence(timeout: seconds) { return }
         if waitForDecoder(), heard.waitForExistence(timeout: seconds) { return }
-        XCTFail("\(problem)。\(decoderNote.exists ? decoderNote.label : "音の部品は止まっていない")。\(soundNote.exists ? soundNote.label : "詳しい様子はない")", line: line)
+        XCTFail("\(problem)。\(pageNotes)", line: line)
     }
 
     /// 仮のページ(ci/fake-decoder.js)が、音を波に戻す部品を見張って書く文。一度も止まっていなければ、ない
     private var decoderNote: XCUIElement { app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '音の部品が止ま'")).firstMatch }
-    private var soundNote: XCUIElement { app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '詳しい様子'")).firstMatch }
+    /// 落ちたときに記録へ残す、仮のページの様子(音の部品が止まったか・変えた音の詳しい様子・ページが固まった長さ)
+    private var pageNotes: String {
+        let isNote = NSPredicate(format: "label BEGINSWITH '音の部品が' OR label BEGINSWITH '詳しい様子' OR label BEGINSWITH 'ページが固まった'")
+        let notes = app.webViews.staticTexts.matching(isNote).allElementsBoundByIndex.map(\.label)
+        return "仮のページの様子: \(notes.isEmpty ? "気になることはない" : notes.joined(separator: "。"))"
+    }
 
     /// このページを開いてから、音を波に戻す部品が止まっていたら、動き出すのを待って true。止まっていなければ、すぐに false
     private func waitForDecoder() -> Bool {
@@ -596,7 +601,7 @@ final class OpenPageTests: XCTestCase {
         let error = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '変えられません'")).firstMatch
         guard error.exists else { return }
         if waitForDecoder(), isGone(error, within: 15) { return }
-        XCTFail("変えられる音なのに、変えられないと出ている。\(decoderNote.exists ? decoderNote.label : "音の部品は止まっていない")", line: line)
+        XCTFail("変えられる音なのに、変えられないと出ている。\(pageNotes)", line: line)
     }
 
     private func label(startingWith text: String) -> String {

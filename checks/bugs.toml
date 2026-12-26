@@ -313,8 +313,8 @@ tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffe
 
 [[bug]]
 date = 2026-12-26
-what = "自動検査: iOS 18 の遅い Mac で、「音の効果の画面が閉じない」「埋め込みの動画が始まらない」と出て落ちる(6 回目の検査で 1 回ずつ。原因は記録からの見立て)"
-cause = "画面を 1 回見るのに数秒かかるので、5 秒待つつもりが、閉じる動きの途中を 1〜2 回見ただけで決めていた。少なくとも 4 回は見る。再生ボタンは、動画の準備ができるまで灰色なのに、灰色でも押したことにして先へ進んでいた。使えるようになってから押し、ならなければ、そう書いて落とす。落ちたときの画面も、写真で残す"
+what = "自動検査: 遅い Mac で、「音の効果の画面が閉じない」(iOS 18・26)、「埋め込みの動画が始まらない」(iOS 18)と出て落ちる(6 回目の検査で 1 回ずつ。原因は記録からの見立て)"
+cause = "画面を 1 回見るのに数秒かかるので、5 秒待つつもりが、閉じる動きの途中を 1〜2 回見ただけで決めていた。少なくとも 4 回は見る。再生ボタンは、動画の準備ができるまで灰色なのに、灰色でも押したことにして先へ進んでいた。使えるようになってから押し、ならなければ、そう書いて落とす。落ちたときの画面も、写真で残す。仮のページには、ページが固まった長さを書かせ、遅い Mac のせいかを見分けられるようにした"
 tests = [
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects",
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites",
