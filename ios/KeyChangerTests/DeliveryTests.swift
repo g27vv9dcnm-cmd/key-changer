@@ -383,7 +383,8 @@ final class DeliveryTests: XCTestCase {
     func testGivesUpWhenCheckNeverEnds() async throws {
         try await page.open("https://media.test/play?how=mse&src=/media/mixed.mp4")
         do {
-            _ = try await page.run("await new Promise(() => {});", in: PageScript.page, within: 1)
+            // だれも覚えていない約束(Promise)を待つだけだと、iPhone が「もう届かない」と片付けて、待つ前に失敗にする。本物と同じく、くり返し見続ける
+            _ = try await page.run("for (;;) await new Promise(done => setTimeout(done, 100));", in: PageScript.page, within: 1)
             XCTFail("終わらないプログラムを、待つのをやめない")
         } catch let problem as TestPage.TookTooLong {
             XCTAssertTrue(problem.description.contains("届いた所"), "動画の様子が書かれていない: \(problem)")
