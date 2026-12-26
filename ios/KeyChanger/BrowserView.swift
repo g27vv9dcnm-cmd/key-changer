@@ -6,6 +6,7 @@ struct BrowserView: View {
     let book: SongBook
     @State private var text = ""
     @State private var isCopied = false
+    @State private var isMenuOpen = false
     @State private var isAskingToClear = false
     @State private var isFixingSync = false
     @State private var panelHeight: CGFloat = 0
@@ -80,8 +81,7 @@ struct BrowserView: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .disabled(text.isEmpty)
             }
-            // メニューは、打っている間も、同じ場所に出したままにする。iOS 18 では、打ち終わったときに作り直すと、押せる場所が右へずれたまま残り、
-            // 「開く」と同じ場所に重ねて隠しておくと、「開く」のほうが押せなくなる
+            // メニューは、打っている間も、同じ場所に出したままにする(「開く」と同じ場所に重ねて隠しておくと、iOS 18 で「開く」が押せなくなる)
             menu
         }
         .padding(.horizontal, 4)
@@ -112,26 +112,38 @@ struct BrowserView: View {
         isTyping = true
     }
 
-    private var menu: some View {
-        let isFavorite = page.songID.map { book.isFavorite($0) } ?? false
-        return Menu {
-            Button(FavoriteButton.name(isFavorite), systemImage: isFavorite ? "star.slash" : "star") {
-                if let song = page.currentSong { book.setFavorite(!isFavorite, for: song) }
-            }
-            .disabled(page.songID == nil)
-            Button("歌詞を探す", systemImage: "text.magnifyingglass") {
-                if let title = page.songTitle { LyricsPage.open(for: title) }
-            }
-            .disabled(page.songTitle == nil)
-            Button("映像と音のずれを直す", systemImage: "slider.horizontal.3") { isFixingSync = true }
-                .disabled(page.songID == nil)
-            Button("ページを読み直す", systemImage: "arrow.clockwise", action: page.reload)
-                .disabled(!page.isOpen)
-            Button("サイトのデータを消す", systemImage: "trash", role: .destructive) { isAskingToClear = true }
-        } label: {
-            Image(systemName: "ellipsis.circle").font(.title3).frame(width: 40, height: 44).contentShape(.rect)
+    /// iOS 26 より前では、下から出る一覧にする。打ち終わって欄の形が変わると、Menu の押せる場所だけが右へずれたまま残り、
+    /// 見えている所を押しても開かないため。ふつうのボタンなら、ずれない
+    @ViewBuilder private var menu: some View {
+        if #available(iOS 26, *) {
+            Menu { menuItems } label: { menuMark }
+                .accessibilityLabel("ページのメニュー")
+        } else {
+            Button { isMenuOpen = true } label: { menuMark }
+                .accessibilityLabel("ページのメニュー")
+                .confirmationDialog("ページのメニュー", isPresented: $isMenuOpen) { menuItems }
         }
-        .accessibilityLabel("ページのメニュー")
+    }
+
+    private var menuMark: some View {
+        Image(systemName: "ellipsis.circle").font(.title3).frame(width: 40, height: 44).contentShape(.rect)
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        let isFavorite = page.songID.map { book.isFavorite($0) } ?? false
+        Button(FavoriteButton.name(isFavorite), systemImage: isFavorite ? "star.slash" : "star") {
+            if let song = page.currentSong { book.setFavorite(!isFavorite, for: song) }
+        }
+        .disabled(page.songID == nil)
+        Button("歌詞を探す", systemImage: "text.magnifyingglass") {
+            if let title = page.songTitle { LyricsPage.open(for: title) }
+        }
+        .disabled(page.songTitle == nil)
+        Button("映像と音のずれを直す", systemImage: "slider.horizontal.3") { isFixingSync = true }
+            .disabled(page.songID == nil)
+        Button("ページを読み直す", systemImage: "arrow.clockwise", action: page.reload)
+            .disabled(!page.isOpen)
+        Button("サイトのデータを消す", systemImage: "trash", role: .destructive) { isAskingToClear = true }
     }
 
     private func iconButton(_ name: String, _ symbol: String, isEnabled: Bool, action: @escaping @MainActor () -> Void) -> some View {

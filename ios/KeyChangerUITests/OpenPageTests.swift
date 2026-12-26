@@ -312,7 +312,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "https://blog.test/", "上の欄に、いまの場所が出ていない")
         press(app.buttons["ページのメニュー"])
         shoot("menu")
-        app.buttons["サイトのデータを消す"].tap()
+        press(app.buttons["サイトのデータを消す"])
         let clear = app.buttons["消す"]
         XCTAssertTrue(clear.waitForExistence(timeout: 10), "確かめずに消そうとしている")
         shoot("clear-data")
@@ -335,7 +335,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(heard.waitForExistence(timeout: 20), "キーを変えても、変えた音が出ていない")
 
         press(app.buttons["ページのメニュー"])
-        app.buttons["歌詞を探す"].tap()
+        press(app.buttons["歌詞を探す"])
         let found = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'テストの曲 歌詞'")).firstMatch
         XCTAssertTrue(found.waitForExistence(timeout: 60), "歌詞を探すページが開かない: \(app.debugDescription)")
         shoot("lyrics")
@@ -346,7 +346,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(heard.waitForExistence(timeout: 5), "歌詞を見たあと、変えた音が出ない")
 
         press(app.buttons["ページのメニュー"])
-        app.buttons["映像と音のずれを直す"].tap()
+        press(app.buttons["映像と音のずれを直す"])
         XCTAssertTrue(app.buttons["音を早く"].waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<2 { app.buttons["音を早く"].tap() }
         XCTAssertTrue(app.staticTexts["音を0.10秒早くしています"].waitForExistence(timeout: 5), app.debugDescription)
@@ -357,7 +357,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(heard.waitForExistence(timeout: 10), "ずれを直したあと、変えた音が出ない")
 
         press(app.buttons["ページのメニュー"])
-        app.buttons["お気に入りに入れる"].tap()
+        press(app.buttons["お気に入りに入れる"])
         sleep(1)
 
         app.buttons["マイキー帳"].tap()
