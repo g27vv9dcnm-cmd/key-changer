@@ -35,6 +35,8 @@ extension Playback {
 /// 指 1 本で、キーと速さを同時に動かす場所。触れただけでは値が飛ばず、指を動かした分だけ動く。
 struct SoundPad<Model: Playback>: View {
     let playback: Model
+    /// 点を動かしている間は、外側の画面を送らないようにするための知らせ
+    @Binding var isMoving: Bool
     @GestureState private var isTouching = false
     @State private var start: SoundPoint?
 
@@ -61,11 +63,12 @@ struct SoundPad<Model: Playback>: View {
                         .offset(x: half.width * playback.point.x, y: -half.height * playback.point.y)
                 }
                 .contentShape(.rect)
-                .gesture(DragGesture(minimumDistance: 0)
+                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .updating($isTouching) { _, state, _ in state = true }
                     .onChanged { drag in
                         if start == nil {
                             start = playback.point
+                            isMoving = true
                             playback.slide(true)
                         }
                         let from = start ?? playback.point
@@ -125,6 +128,7 @@ struct SoundPad<Model: Playback>: View {
     private func release() {
         guard start != nil else { return }
         start = nil
+        isMoving = false
         playback.slide(false)
     }
 }

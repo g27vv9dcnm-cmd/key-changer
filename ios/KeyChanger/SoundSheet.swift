@@ -4,6 +4,7 @@ import SwiftUI
 struct SoundSheet<Model: Playback>: View {
     let playback: Model
     @Environment(\.dismiss) private var dismiss
+    @State private var isMovingPoint = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,6 +15,7 @@ struct SoundSheet<Model: Playback>: View {
             }
             .padding([.horizontal, .top])
             ScrollView { choices.padding() }
+                .scrollDisabled(isMovingPoint)  // 点を上下に動かすときに、画面もいっしょに動かないように
         }
         .background(Theme.background)
         .tint(Theme.accent)
@@ -24,7 +26,7 @@ struct SoundSheet<Model: Playback>: View {
 
     private var choices: some View {
         VStack(alignment: .leading, spacing: 20) {
-            SoundPad(playback: playback)
+            SoundPad(playback: playback, isMoving: $isMovingPoint)
             choice("速さとキーをいっしょに変える", isOn: playback.effects.isLinked, set: { playback.link($0) },
                    note: "テープを速く回したときのように、速くすると高く、遅くすると低くなります。声や楽器の感じは変わりますが、音は荒れません。")
             choice("声の感じを変えない", isOn: playback.effects.keepsVoice, set: { playback.effects.keepsVoice = $0 },
