@@ -39,9 +39,9 @@ final class BrowserPageTests: XCTestCase {
     private struct NeverHappened: Error, CustomStringConvertible { let description: String }
 
     /// 音を波に戻す部品が動いているときに、テストを行う。
-    /// 待っている間に、仮想の iPhone の部品が止まっていたら(DecoderWatch)、ページを作り直して、初めからやり直す(2 回まで)
+    /// 待っている間に、仮想の iPhone の部品が止まっていたら(DecoderWatch)、ページを作り直して、初めからやり直す
     private func whileDecoderWorks(_ test: () async throws -> Void) async throws {
-        var triesLeft = 2
+        var triesLeft = DecoderWatch.tries
         while true {
             await DecoderWatch.shared.waitUntilAnswers()
             DecoderWatch.shared.start()

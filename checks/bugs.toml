@@ -393,3 +393,12 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenOneReplyIsLate",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 の部品のテストが、「変えられないと知らせた」「続きを待っている場面になっていない」と出て落ちる(8 回目の検査で 2 本)"
+cause = "仮想の iPhone の、音を波に戻す部品が、初めの 10 分間に 17 回止まった。アプリと関係のない別のページから頼んでも返事がないので、アプリのせいではない。止まったら測り直す決まりはあったが、返事が 1 回来ただけで測り直していたので、また途中で止まり、3 回とも測れなかった。止まったあとは、10 秒あまり続けてすぐに返事をするまで待ってから測り、測り直しも 4 回までにした。部品を見張るために戻させる音も、12 秒から 2 秒に短くした。合格の条件は変えていない"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece",
+]

@@ -144,7 +144,7 @@ final class TestPage {
     func measure<Result: Decodable>(_ check: String, after library: String = "", arguments: [String: Any] = [:],
                                     in world: WKContentWorld) async throws -> Result {
         let source = try [library, Self.script("common"), Self.script(check)].joined(separator: "\n")
-        var triesLeft = 2
+        var triesLeft = DecoderWatch.tries
         while true {
             DecoderWatch.shared.start()
             var text: String?, problem: Error?
@@ -157,9 +157,9 @@ final class TestPage {
             let pausedAlone = try? await answer("return document.documentElement.dataset.pausedAlone ?? ''", [:], in: world, within: 5)
             print("MEASURE", text ?? "\(String(describing: problem))", sounds, playings.map { "\($0.isPlaying) \($0.song)" },
                   pausedAlone.map { $0.isEmpty ? "" : "誰も止めていないのに、動画が止まった: \($0)" } ?? "")
+            if wasStuck { print("MEASURE 測っている間に、音を波に戻す部品が止まっていたので、測り直す(残り \(triesLeft) 回)") }
             if wasStuck, triesLeft > 0, let again = reopen {
                 triesLeft -= 1
-                print("MEASURE 測っている間に、音を波に戻す部品が止まっていたので、測り直す")
                 sounds = []
                 playings = []
                 try await again(self)
@@ -219,22 +219,33 @@ func show(_ view: UIView) throws {
 /// iOS 27 のシミュレーターでは、この部品が何分も返事をしなくなることがある(2026-12-26 の検査では 3 分半)。
 /// その間も、音の出口とページの時計は動いていて、どのページから頼んでも返事がない。アプリの外で起きることで、何も測れないので、
 /// 返事をするようになるのを待ってから測る。測っている間に止まったら、測り直す。合格の条件は変えない。
+/// 止まるときは、1〜2 分の間に何度も止まる(8 回目の検査では、初めの 10 分間に 17 回)。止まったあとは、落ち着くのも待つ。
 @MainActor
 final class DecoderWatch {
     static let shared = DecoderWatch()
+    /// 止まったせいで測れなかったとき、何回まで測り直すか
+    static let tries = 4
     private var view: WKWebView?
     private var watch: Task<Bool, Never>?
     private var hasGivenUp = false
+    private var hasJustStopped = false
 
-    /// 返事をするようになるまで待つ(長くて約 7 分)
+    /// 返事をするようになるまで待つ(長くて約 7 分)。少し前に止まっていたら、続けて 6 回(10 秒あまり)すぐに返事をするまで待つ
     func waitUntilAnswers() async {
         guard #available(iOS 27, *), !hasGivenUp else { return }
         let from = Date.now
-        for _ in 0..<60 {
+        var quick = 0
+        while Date.now.timeIntervalSince(from) < 420 {
             if let seconds = await ask(), seconds < 1 {
-                let waited = Date.now.timeIntervalSince(from)
-                if waited > 3 { print("MEASURE 音を波に戻す部品が止まっていたので、\(Int(waited)) 秒待った") }
-                return
+                quick += 1
+                if !hasJustStopped || quick >= 6 {
+                    if hasJustStopped { print("MEASURE 音を波に戻す部品が止まっていたので、落ち着くまで \(Int(Date.now.timeIntervalSince(from))) 秒待った") }
+                    hasJustStopped = false
+                    return
+                }
+            } else {
+                quick = 0
+                hasJustStopped = true
             }
             try? await Task.sleep(for: .seconds(2))
         }
@@ -260,6 +271,7 @@ final class DecoderWatch {
         var wasStuck = await watch.value
         if (await ask() ?? 9) > 2 { wasStuck = true }  // 測り終わる間ぎわに止まることもあるので、最後にもう 1 回、確かめる
         self.watch = nil
+        if wasStuck { hasJustStopped = true }
         return wasStuck
     }
 
@@ -268,10 +280,10 @@ final class DecoderWatch {
         do {
             if view == nil { view = try await open() }
             let took = try await view?.callAsyncJavaScript("""
-                const from = performance.now(), sound = Uint8Array.from(atob(tone), c => c.charCodeAt(0));
-                const reply = new OfflineAudioContext(2, 1, 44100).decodeAudioData(sound.buffer).then(() => (performance.now() - from) / 1000);
+                const from = performance.now();
+                const reply = new OfflineAudioContext(2, 1, 44100).decodeAudioData(sound.slice().buffer).then(() => (performance.now() - from) / 1000);
                 return await Promise.race([reply, new Promise(done => setTimeout(() => done(null), 5000))]);
-                """, arguments: ["tone": TestPage.tone()], contentWorld: .page)
+                """, arguments: [:], contentWorld: .page)
             return took as? Double
         } catch {
             print("MEASURE 部品の見張りが動かない: \(error)")
@@ -286,6 +298,13 @@ final class DecoderWatch {
         try show(page)
         page.loadHTMLString("<!doctype html>", baseURL: nil)
         while page.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+        // 見本の、初めの細切れ(約 2 秒)だけを覚えさせておく。頼むたびに全部を渡して戻させると、見張ること自体が重くなる
+        _ = try await page.callAsyncJavaScript("""
+            const file = Uint8Array.from(atob(tone), c => c.charCodeAt(0)), view = new DataView(file.buffer), parts = [];
+            for (let at = 0; at < file.length; at += view.getUint32(at)) if (view.getUint32(at + 4) === 0x6d6f6f66) parts.push(at); // moof
+            globalThis.sound = file.slice(0, parts[1]);
+            return parts.length;
+            """, arguments: ["tone": TestPage.tone()], contentWorld: .page)
         return page
     }
 }
