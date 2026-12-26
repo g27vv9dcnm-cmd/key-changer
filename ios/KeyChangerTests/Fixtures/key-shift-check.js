@@ -144,11 +144,8 @@ meter.fftSize = 2048;
 for (let tries = 1; tries <= 3; tries++) {
   if (tries > 1) video.currentTime = 4.8;
   while (video.currentTime < 5.5) await sleep(20);
-  const lag = watchClock();
-  result.changeAt = null;
-  while (video.currentTime < 6.6) { if (measure().hz > 1100) { result.changeAt = video.currentTime; break; } await sleep(5); }
-  result.changeLag = lag();
-  if (isSteady(result.changeLag)) break;
+  Object.assign(result, await findChange(video, () => measure().hz));
+  if (isExact(result)) break;
 }
 video.pause();
 result.runningWhenPaused = await new Promise(r => setTimeout(() => r(keyShift.status.running), 50));

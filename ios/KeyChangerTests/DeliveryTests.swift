@@ -18,7 +18,9 @@ final class DeliveryTests: XCTestCase {
         struct After: Decodable { let reallyMuted: Bool; let seenMuted: String?; let peak: Double }
         let quietBeforeChange, started: Bool
         let steps: [Step]
-        let changeAt, peakWhenPaused: Double?
+        let changeAt, changeLag, changeGap, peakWhenPaused: Double?
+        /// 音の変わり目を、どれだけ正しく測れたか
+        var howExact: String { "(測る間に、音の時計が遅れた秒数 \(changeLag ?? .nan)、見に行くのがあいた秒数 \(changeGap ?? .nan))" }
         let after: After?
         let note: String?
     }
@@ -48,8 +50,8 @@ final class DeliveryTests: XCTestCase {
     /// 1 秒あたりの大きさが変わる mp3
     func testVaryingMP3() async throws { try await check("tag=audio&src=/media/vbr.mp3") }
     func testWave() async throws { try await check("tag=audio&src=/media/tone.wav") }
-    /// 細切れの動画を、つないで 1 つのファイルにしたもの
-    func testFragmentedMP4() async throws { try await check("src=/media/muxed.mp4") }
+    /// 細切れの動画を、つないで 1 つのファイルにしたもの。この見本は、音が 0.17 秒遅れて始まるので、音の変わり目も 6.17 秒になる
+    func testFragmentedMP4() async throws { try await check("src=/media/muxed.mp4", changesAt: 6.17) }
     /// 短いファイルを並べたもの(HLS)
     func testHLS() async throws { try await check("src=/media/ts/index.m3u8") }
     func testHLSOfMP4() async throws { try await check("src=/media/fmp4/index.m3u8") }
@@ -60,7 +62,7 @@ final class DeliveryTests: XCTestCase {
     /// 映像と音が一緒に入ったデータが、細切れで届く
     func testSoundMixedWithPicture() async throws { try await check("how=mse&src=/media/mixed.mp4", in: PageScript.page) }
 
-    private func check(_ options: String, in world: WKContentWorld = PageScript.apart) async throws {
+    private func check(_ options: String, changesAt: Double = 6, in world: WKContentWorld = PageScript.apart) async throws {
         try await page.open("https://media.test/play?" + options)
         let result: Result = try await page.measure("file-media-check", in: world)
         XCTAssertTrue(result.quietBeforeChange, "キーを変える前から、音の出口を作っている")
@@ -78,7 +80,7 @@ final class DeliveryTests: XCTestCase {
             XCTAssertTrue(step.reallyMuted, "\(name): 元の音が重なっている")
             XCTAssertEqual(step.seenMuted, "false", "\(name): ページに消音と見えている")
         }
-        XCTAssertEqual(try XCTUnwrap(result.changeAt), 6, accuracy: 0.2, "音の変わり目が映像とずれている")
+        XCTAssertEqual(try XCTUnwrap(result.changeAt), changesAt, accuracy: 0.2, "音の変わり目が映像とずれている\(result.howExact)")
         XCTAssertLessThan(try XCTUnwrap(result.peakWhenPaused), 0.001, "止めても音が残っている")
         let after = try XCTUnwrap(result.after)
         XCTAssertFalse(after.reallyMuted, "原曲キーに戻したら元の音に戻る")

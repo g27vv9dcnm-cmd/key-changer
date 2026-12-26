@@ -29,7 +29,7 @@ final class KeyShiftScriptTests: XCTestCase {
         let slide: Slide
         let ad: Ad
         let steps: [Step]
-        let changeAt: Double?
+        let changeAt, changeLag, changeGap: Double?
         let peakWhenPaused, loudestWhenSlow: Double
         let decodedAtStart: Int
         let runningBeforeSeek, stopsWhenSeeking, runningWhenPaused: Bool
@@ -134,7 +134,8 @@ final class KeyShiftScriptTests: XCTestCase {
         XCTAssertFalse(result.ad.runningDuring, "広告の音まで変えている")
         XCTAssertFalse(result.ad.mutedDuring, "広告の音を消している")
         XCTAssertTrue(result.ad.runningAfter, "広告のあと、キーが戻らない")
-        XCTAssertEqual(try XCTUnwrap(result.changeAt), 6, accuracy: 0.15, "音の変わり目が動画とずれている")
+        XCTAssertEqual(try XCTUnwrap(result.changeAt), 6, accuracy: 0.15,
+                       "音の変わり目が動画とずれている(測る間に、音の時計が遅れた秒数 \(result.changeLag ?? .nan)、見に行くのがあいた秒数 \(result.changeGap ?? .nan))")
         XCTAssertLessThan(result.loudestWhenSlow, 0.45, "処理が遅いと音が二重に鳴る(元の大きさは 0.36)")
         XCTAssertTrue(result.runningBeforeSeek)
         XCTAssertTrue(result.stopsWhenSeeking, "位置を移しても、前の位置の音が鳴り続けている")

@@ -57,17 +57,14 @@ media.playbackRate = 1;
 keyShift.set(12);
 meter.fftSize = 2048;
 result.changeAt = null;
-for (let tries = 1; tries <= 3; tries++) { // 鳴り始めが遅くて、もう 6 秒の近くまで進んでいたとき、音の時計が止まったときは、やり直す
+for (let tries = 1; tries <= 3; tries++) { // 鳴り始めが遅くて、もう 6 秒の近くまで進んでいたとき、音の時計やページが止まったときは、やり直す
   media.currentTime = 4.8;
   if (media.paused) await play();
   await until(() => !media.seeking, 10000);
   await until(() => media.currentTime >= 5.4 && keyShift.status.running, 15000);
   if (media.currentTime >= 5.8 && tries < 3) continue;
-  const lag = watchClock();
-  result.changeAt = null;
-  await until(() => { const now = media.currentTime; if (measure().hz > 1100) { result.changeAt = now; return true; } return now > 6.6; }, 10000);
-  result.changeLag = lag();
-  if (isSteady(result.changeLag)) break;
+  Object.assign(result, await findChange(media, () => measure().hz));
+  if (isExact(result)) break;
 }
 
 media.pause();

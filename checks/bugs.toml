@@ -375,3 +375,12 @@ date = 2026-12-26
 what = "自動検査: 遅い Mac の iOS 26 で、歌詞を探す Safari の画面は開いているのに、「画面を読むのが時間切れ」と出て落ちる(7 回目の検査で 1 回)"
 cause = "Safari の画面が開く途中に画面を読みに行き、1 回の読み取りが 1 分たっても終わらなかった。今までの待ち方は、1 回読めないだけでテストを落とす。間をあけて読み、読めなかったら、時間内なら読み直すようにした。歌詞のページが開かなければ、今までどおり落ちる"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageMenuAndHistory"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 細切れをつないだ動画のテストが、「音の変わり目が映像とずれている」と出て、ときどき落ちる(8 回目の検査で、iOS 18 に 1 回)"
+cause = "テストの間違い。この見本だけは音が 0.17 秒遅れて始まるので、正しい変わり目は 6.17 秒なのに、6 秒 ± 0.2 秒を合格としていた。いつも合格の端にいて、少し遅れただけで落ちた。変えていない元の音も 6.17 秒で変わるのを、手元で確かめて直した。別の見本でも、変わり目の瞬間にページが固まると、気づくのが 0.1 秒ほど遅れるので、見に行くのが 0.05 秒以上あいたら測り直し、その秒数を記録に残す"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+  "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
+]

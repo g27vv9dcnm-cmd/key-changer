@@ -18,3 +18,16 @@ const steadyDrift = async () => {
     if (isSteady(lag()) || tries === 3) return keyShift.drift;
   }
 };
+
+/** 音が 1100Hz より高く変わった瞬間の、動画の位置(changeAt)を見つける。動画が 6.6 秒まで進んでも変わらなければ null。
+ *  changeGap は、ひとつ前に見たときからの秒数。ページが固まると、変わってしばらくたってから気づくので、長いときは正しく測れていない */
+const findChange = async (media, hz) => {
+  const lag = watchClock(), from = performance.now();
+  for (let seen = from; media.currentTime < 6.6 && performance.now() - from < 10000; await new Promise(r => setTimeout(r, 5))) {
+    const changeAt = media.currentTime, now = performance.now();
+    if (hz() > 1100) return { changeAt, changeLag: lag(), changeGap: (now - seen) / 1000 };
+    seen = now;
+  }
+  return { changeAt: null, changeLag: lag(), changeGap: 0 };
+};
+const isExact = found => isSteady(found.changeLag) && found.changeGap < 0.05;
