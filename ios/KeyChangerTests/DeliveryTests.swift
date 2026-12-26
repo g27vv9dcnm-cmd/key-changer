@@ -124,13 +124,14 @@ final class DeliveryTests: XCTestCase {
 
     /// 音を波に戻す部品が返事をしなくなっても、無音のままにせず、元の音に戻す。部品が直れば、また変えた音を鳴らす
     func testOriginalSoundReturnsWhenDecoderHangs() async throws {
-        struct Result: Decodable { let started, hidden: Bool; let restored, again, original: Double? }
+        struct Result: Decodable { let started, hidden: Bool; let restored, again, lost, original: Double? }
         for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("slow-decoder-check", in: world)
             XCTAssertTrue(result.started && result.hidden, "\(options): 変えた音が鳴らない")
             XCTAssertLessThan(try XCTUnwrap(result.restored, "\(options): 部品が返事をしない間、ずっと無音のまま"), 6000)
             XCTAssertNotNil(result.again, "\(options): 部品が直っても、変えた音が鳴らない")
+            XCTAssertLessThan(try XCTUnwrap(result.lost, "\(options): 1 回返事が来ないだけで、変えた音が鳴らなくなる"), 3500, "\(options): 頼み直していない")
             XCTAssertLessThan(try XCTUnwrap(result.original, "\(options): 原曲キーに戻しても、元の音が戻らない"), 1000)
         }
         XCTAssertTrue(page.sounds.contains(.failed), "変えられなかったことを知らせていない")

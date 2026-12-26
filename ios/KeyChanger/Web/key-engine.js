@@ -21,7 +21,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   let offset = 0;              // 音を、映像より何秒早く出すか(本人が合わせた分。負の値なら遅く出す)
   const quiet = new Set();     // ここで元の音を消した相手
   const watched = new WeakSet();
-  let lastError = null;
+  let lastError = null, retries = 0; // retries: 波に戻す部品に頼み直した回数(原因を探すための記録)
   const note = error => { lastError = String(error); console.warn('keyShift', error); };
 
   const report = state => { if (reported !== state) { reported = state; tell(state); } };
@@ -60,17 +60,19 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
 
   // 波に戻すのは、音の出口とは別の部品で行う(出口が止まっていても、作り直しても、続けられる)
+  // 返事がなかなか来ないときは、新しい部品にも同じことを頼み、先に返ってきたほうを使う。大きなものは、時間がかかって当たり前なので、待つ。
   let decoder = null;
   const toWave = async (track, piece) => {
     const data = await track.encoded(piece);
     if (!data) return null;
-    decoder ??= new OfflineAudioContext(2, 1, RATE);
-    const mine = decoder;
-    let limit;
-    const silent = new Promise((_, fail) => { limit = setTimeout(() => fail(new Error('音を波に戻す部品が、返事をしない')), 8000); });
-    try { return await Promise.race([mine.decodeAudioData(data.buffer), silent]); }
-    catch (error) { if (decoder === mine) decoder = null; throw error; } // 次は、新しい部品で試す
-    finally { clearTimeout(limit); }
+    const ask = bytes => (decoder ??= new OfflineAudioContext(2, 1, RATE)).decodeAudioData(bytes.buffer);
+    const timers = [], later = (ms, act) => new Promise((done, fail) => { timers.push(setTimeout(() => act().then(done, fail), ms)); });
+    const spare = data.length < 2 ** 20 ? data.slice() : null, limit = 8000 + (piece.to - piece.from) * 100;
+    const replies = [ask(data), later(limit, async () => { throw new Error('音を波に戻す部品が、返事をしない'); })];
+    if (spare) replies.push(later(2000, () => { decoder = null; retries++; return ask(spare); }));
+    try { return await Promise.race(replies); }
+    catch (error) { decoder = null; throw error; } // 次は、新しい部品で試す
+    finally { timers.forEach(clearTimeout); }
   };
 
   // 波に戻す部品は、初めて使うときだけ起動に時間がかかる。再生が始まったら、キーを変える前に1度だけ動かしておく
@@ -358,7 +360,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
         context: context && `${context.state} ${context.sampleRate}Hz ${context.currentTime} late=${context.outputLatency}`,
         video: video && `readyState=${video.readyState} paused=${video.paused} seeking=${video.seeking} time=${video.currentTime} rate=${video.playbackRate}`,
         pieces: track?.pieces.length ?? null, decoded: track?.pieces.filter(p => p.ready).length ?? null, problem: track?.problem ?? null,
-        running: Boolean(run), starts, warm: isWarm === true, lastError,
+        running: Boolean(run), starts, retries, warm: isWarm === true, lastError,
       };
     },
   };
