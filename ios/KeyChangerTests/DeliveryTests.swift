@@ -77,6 +77,15 @@ final class DeliveryTests: XCTestCase {
         XCTAssertFalse(page.sounds.contains(.failed), "変えられる音なのに、変えられないと知らせた")
     }
 
+    func testProbe() async throws {
+        try await page.open("https://media.test/empty")
+        let places = ["cbr.mp3", "vbr.mp3", "song.m4a", "index.m3u8"].map { "/media/chirp/" + $0 }
+        let library = ["mp4", "remote-file", "file-track"].map { PageScript.load($0) }.joined(separator: "\n")
+        let source = try library + "\n" + String(contentsOf: TestPage.fixture("offset-probe", "js"), encoding: .utf8)
+        let text = try await page.view.callAsyncJavaScript(source, arguments: ["places": places], contentWorld: PageScript.apart) as? String
+        print("MEASURE", text ?? "なし")
+    }
+
     /// 音を 2 秒ずつに分けて波に戻しても、つなぎ目で雑音が出ないこと
     func testPiecesJoinSmoothly() async throws {
         struct Seams: Decodable { let pieces, seams: Int; let worst, length: Double }

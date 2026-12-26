@@ -1,0 +1,36 @@
+# 実験用(取り込まない)。mp3 などを切れごとに波に戻したとき、iPhone で何サンプルずれるかを測る
+name: つなぎ目の実験
+on:
+  push:
+    branches: [claude/seam-probe]
+permissions:
+  contents: read
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sound:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          brew install xcodegen
+          xcodegen generate
+      - run: ci/boot-simulator.sh
+      - run: ci/start-fake-site.sh
+      - run: |
+          set -o pipefail
+          xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger -destination "id=$UDID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+            -only-testing:KeyChangerTests/DeliveryTests -only-testing:KeyChangerTests/KeyShiftScriptTests \
+            | tee build.log | grep -E "error:|Test Case|Executed|MEASURE|\*\*"
