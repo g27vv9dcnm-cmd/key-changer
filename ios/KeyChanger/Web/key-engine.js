@@ -10,18 +10,24 @@
 function keyEngine({ current, trackOf, silence, tell }) {
   // 何秒先まで用意しておくか(ahead)と、1回に作る長さ(size。100 サンプル単位)。
   // 動かしている間は、高さの変化がすぐ聞こえるように、短く区切って直前に作る。
-  const STEADY = { ahead: 1.2, size: 134, every: 100 }, SLIDING = { ahead: 0.25, size: 18, every: 40 };
-  const NEAR = 0.6;       // 何秒先の分まで波に戻せたら、鳴らし始めるか
+  // drift は、動画とこれより長くずれたら合わせ直す秒数。動かしている間は、速さが変わるたびに少しずれるので、ゆるくする(離せばすぐ合う)。
+  const STEADY = { ahead: 1.2, size: 134, every: 100, drift: 0.06 }, SLIDING = { ahead: 0.25, size: 18, every: 40, drift: 0.4 };
+  // 何秒先の分まで波に戻せたら、鳴らし始めるか。1 回に作る長さ(0.3 秒)に足りない端数は鳴らせず、作るのにも時間がかかるので、
+  // その分のゆとりを見る。1 つ用意するのにかかる時間(slowness)の分だけ、もっと先まで待つ
+  const NEAR = 0.8;
   const FADE = 0.02;      // 切り替えるときに音を重ねる長さ(秒)
-  const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
   const RATE = 44100;     // 音を扱う細かさ(1秒あたりのサンプル数)
 
-  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, starts = 0;
+  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, shaper = null, run = null, waitingSince = null, reported = null;
   let isLoud = true;           // ページから見て、音が出ているはずか
   let offset = 0;              // 音を、映像より何秒早く出すか(本人が合わせた分。負の値なら遅く出す)
+  let effects = {}, turns = []; // キーのほかの変え方(下の effects() を参照)と、曲の途中で変える所
   const quiet = new Set();     // ここで元の音を消した相手
   const watched = new WeakSet();
-  let lastError = null;
+  // うまく動かないときに、原因を探すための記録。starts: 鳴らし始めた回数、restarts: 鳴らし直した理由ごとの回数、
+  // late: 作るのが間に合わず途切れた回数、retries: 波に戻す部品に頼み直した回数
+  let lastError = null, starts = 0, late = 0, retries = 0;
+  const restarts = {};
   const note = error => { lastError = String(error); console.warn('keyShift', error); };
 
   const report = state => { if (reported !== state) { reported = state; tell(state); } };
@@ -33,6 +39,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
     context = new AudioContext({ sampleRate: RATE, latencyHint: 'playback' });
     master = new GainNode(context, { gain: isLoud ? 1 : 0 });
     master.connect(context.destination);
+    shaper = soundShaper(context, master);
+    shaper.set(effects);
   }
 
   // アプリを離れて戻ったときや電話のあと、音の出口が止まったままになることがある(WebKit bug 263627・276687)。
@@ -55,22 +63,24 @@ function keyEngine({ current, trackOf, silence, tell }) {
   async function dropContext() {
     const old = context;
     end(run);
-    run = context = master = null;
+    run = context = master = shaper = null;
     await Promise.race([old.close().catch(note), new Promise(done => setTimeout(done, 500))]); // 閉じられないまま、待ち続けない
   }
 
   // 波に戻すのは、音の出口とは別の部品で行う(出口が止まっていても、作り直しても、続けられる)
+  // 返事がなかなか来ないときは、新しい部品にも同じことを頼み、先に返ってきたほうを使う。大きなものは、時間がかかって当たり前なので、待つ。
   let decoder = null;
   const toWave = async (track, piece) => {
     const data = await track.encoded(piece);
     if (!data) return null;
-    decoder ??= new OfflineAudioContext(2, 1, RATE);
-    const mine = decoder;
-    let limit;
-    const silent = new Promise((_, fail) => { limit = setTimeout(() => fail(new Error('音を波に戻す部品が、返事をしない')), 8000); });
-    try { return await Promise.race([mine.decodeAudioData(data.buffer), silent]); }
-    catch (error) { if (decoder === mine) decoder = null; throw error; } // 次は、新しい部品で試す
-    finally { clearTimeout(limit); }
+    const ask = bytes => (decoder ??= new OfflineAudioContext(2, 1, RATE)).decodeAudioData(bytes.buffer);
+    const timers = [], later = (ms, act) => new Promise((done, fail) => { timers.push(setTimeout(() => act().then(done, fail), ms)); });
+    const spare = data.length < 2 ** 20 ? data.slice() : null, limit = 8000 + (piece.to - piece.from) * 100;
+    const replies = [ask(data), later(limit, async () => { throw new Error('音を波に戻す部品が、返事をしない'); })];
+    if (spare) replies.push(later(2000, () => { decoder = null; retries++; return ask(spare); }));
+    try { return await Promise.race(replies); }
+    catch (error) { decoder = null; throw error; } // 次は、新しい部品で試す
+    finally { timers.forEach(clearTimeout); }
   };
 
   // 波に戻す部品は、初めて使うときだけ起動に時間がかかる。再生が始まったら、キーを変える前に1度だけ動かしておく
@@ -81,11 +91,17 @@ function keyEngine({ current, trackOf, silence, tell }) {
     toWave(track, track.pieces[0]).catch(note).finally(() => { isWarm = true; });
   }
 
+  // 1 つの切れを用意するのに、最近かかった時間(秒)。通信が遅いときや端末が忙しいときに長くなる。
+  // 次の切れが間に合うだけの分を持ってから鳴らし始めないと、すぐに足りなくなって、音が途切れる。
+  let slowness = 0;
+
   // 1切れを音の波に戻す。前の切れの端が付いていてもよいように、終わりの位置でそろえる。
   function decode(track, piece) {
     if (piece.sound) return piece.sound;
+    const from = performance.now();
     const sound = piece.sound = (async () => {
       const buffer = await toWave(track, piece);
+      slowness = Math.max((performance.now() - from) / 1000, slowness / 2);
       if (!buffer || piece.sound !== sound) return; // 戻している間に、要らなくなったか、やり直すことになった
       if (piece.isWhole) piece.to = buffer.duration;
       piece.isRough = false;
@@ -108,18 +124,25 @@ function keyEngine({ current, trackOf, silence, tell }) {
     decode(track, piece).catch(note).finally(() => { decodingNext = false; });
   }
 
+  // 動画の本当の長さを覚える。iPhone では、長さの決まっていない細切れの動画は、duration が「いままでに届いた分の終わり」になる。
+  // それを曲の終わりと取り違えると、続きが届くまでの間を無音で作ってしまう。届いた分より 1 秒以上長いときだけ、本当の長さとみなす
+  function learnLength(track, video) {
+    if (track.pieces.length && video.duration > track.pieces.at(-1).to + 1) track.length = video.duration;
+  }
+
   // [from, from + count) の音をつないで返す。まだ届いていない所や、頭の音が乱れたままの所があれば null。急ぐときは、乱れていても使う。
   // 曲の終わりより後ろは、無音にする。先回りして作るので、終わる前から、終わりより後ろの分も要る。
-  function read({ track, video }, from, count, isUrgent = false) {
+  function read({ track }, from, count, isUrgent = false) {
     const left = new Float32Array(count), right = new Float32Array(count), rate = RATE;
     for (let done = 0; done < count;) {
       const at = from + done;
       if (at < 0) { done += Math.min(-at, count - done); continue; }
       const piece = track.at((at + 0.5) / rate);
       if (!piece) {
-        const next = track.pieces.find(p => p.from > at / rate); // 曲の頭や切れ目のごく短い隙間は、無音として扱う
-        if (!next && (track.isAll() || at / rate > video.duration - 0.1)) break;
-        if (!next || next.from - at / rate > 0.1) return null;
+        // 曲の頭や切れ目のごく短い隙間は、無音として扱う。ただし、次の切れの正しい始まりは、波に戻すまで分からないことがあるので、それを待つ
+        const next = track.pieces.find(p => p.from > at / rate);
+        if (!next && (track.isAll() || at / rate > track.length - 0.1)) break;
+        if (!next || next.from - at / rate > 0.1 || (!next.ready && !isUrgent)) return null;
         done += Math.min(Math.max(Math.round(next.from * rate) - at, 1), count - done);
         continue;
       }
@@ -136,30 +159,71 @@ function keyEngine({ current, trackOf, silence, tell }) {
     return { left, right };
   }
 
+  // いくつの半音ずらして作るか。再生速度を変えて鳴らすぶんの高さは、先に打ち消しておく。
+  // 速さとキーをいっしょに変えるときは、打ち消さない。作り直さずに速く(遅く)鳴らすだけなので、音が悪くならない。
+  // at は曲の中の位置(サンプル数)
+  function shiftFor(rate, at) {
+    const shift = effects.isLinked ? turnAt(at) : keyAt(at) - 12 * Math.log2(rate);
+    return Math.abs(shift) < 1e-6 ? 0 : shift;
+  }
+  // 曲の途中で変えるように決めてあれば、その分を足す
+  const turnAt = at => turns.findLast(turn => turn.at <= at)?.by ?? 0;
+  const keyAt = at => Math.max(-12, Math.min(12, semitones + turnAt(at)));
+
+  // 聞こえる高さが、元の何倍か。声の感じを変えないときに、音色の山をどれだけ戻すかになる(1 なら戻さない)。
+  // 速さとキーをいっしょに変えるときは、高さを作り直さないので、使えない
+  const voiceFor = at => effects.keepsVoice && !effects.isLinked ? 2 ** (keyAt(at) / 12) : 1;
+
   // 耳に届くまでに遅れる分(Bluetooth など。iOS 18.4 から分かる)と、本人が合わせた分だけ、先を鳴らす
   const early = () => (context.outputLatency || 0) + offset;
 
   // 動画のいまの位置に合わせて、音量 0 のまま鳴らし始める用意をする。聞こえるようにするのは fadeIn。
   function begin(video, track) {
     const sampleRate = context.sampleRate, rate = video.playbackRate, delay = 0.08;
-    const shifter = new PitchShifter(sampleRate);
-    shifter.setSemitones(semitones - 12 * Math.log2(rate)); // 再生速度を変えて鳴らすぶんの高さを、先に打ち消しておく
-    shifter.reset();
-    const latency = Math.round(shifter.latency), warm = shifter.N;
     const startAt = Math.ceil((context.currentTime + delay) * sampleRate) / sampleRate;
     const heard = early();
     const first = Math.round((video.currentTime + (startAt - context.currentTime + heard) * rate) * sampleRate);
+    const shifter = new PitchShifter(sampleRate);
+    shifter.setSemitones(shiftFor(rate, first));
+    shifter.keepVoice(voiceFor(first));
+    shifter.quietCenter(effects.center ?? 0);
+    shifter.reset();
+    const latency = Math.round(shifter.latency), warm = shifter.N;
     // 音の高さを変える部品は少し遅れて音を出すので、その分だけ手前から通して、最初を捨てる
-    const lead = read({ track, video }, first - warm, warm + latency);
+    const lead = read({ track }, first - warm, warm + latency);
     if (!lead) return null;
     const waste = new Float32Array(warm + latency);
     shifter.process(lead.left, lead.right, waste, new Float32Array(waste.length), waste.length);
     const gain = new GainNode(context, { gain: 0 });
-    starts++;
-    gain.connect(master);
-    // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
-    const chunk = Math.round(rate * 100) * plan.size;
-    return { video, track, semitones, plan, chunk, rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, sources: new Set() };
+    gain.connect(shaper.entry);
+    return { video, track, recipe: recipe(rate), plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, off: 0, offTimes: 0, sources: new Set() };
+  }
+  // 作り方が変わったかを見分けるための印
+  const recipe = rate => `${shiftFor(rate, -1)} ${effects.keepsVoice === true} ${effects.center ?? 0} ${JSON.stringify(turns)}`;
+  // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
+  const chunkFor = rate => Math.round(rate * 100) * plan.size;
+
+  // 指で動かしている間に速さが変わったら、鳴らし直さず、次に作る分から変える(鳴らし直しが続くと、音が細かく途切れる)
+  function followSlide(run) {
+    if (run.plan !== SLIDING) return;
+    const rate = run.video.playbackRate;
+    if (run.rate !== rate) {
+      run.startAt += run.made * run.chunk / run.rate / context.sampleRate;
+      run.first += run.made * run.chunk;
+      Object.assign(run, { made: 0, rate, chunk: chunkFor(rate) });
+    }
+  }
+
+  // 1 回分の音の、高さを変える。途中に変わり目があれば、そこで分ける
+  function shape(run, sound, buffer) {
+    const from = run.first + run.made * run.chunk, parts = [sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1)];
+    for (let done = 0; done < run.chunk;) {
+      const at = from + done, next = turns.find(turn => turn.at > at), count = Math.min(run.chunk - done, next ? next.at - at : Infinity);
+      run.shifter.setSemitones(shiftFor(run.rate, at));
+      run.shifter.keepVoice(voiceFor(at));
+      run.shifter.process(...parts.map(part => part.subarray(done, done + count)), count);
+      done += count;
+    }
   }
 
   // いまから予約しても確実に間に合う、一番早い時刻(時計は baseLatency くらいずつ飛び飛びに進む)
@@ -167,18 +231,20 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   // 決めた長さ(ahead)になるまで作り足す。作れなければ false。
   function extend(run) {
+    followSlide(run);
     const { sampleRate } = context, { chunk } = run, length = chunk / run.rate / sampleRate;
     while (run.startAt + run.made * length < context.currentTime + run.plan.ahead) {
       const when = run.startAt + run.made * length, sound = read(run, run.readFrom, chunk, when - context.currentTime < run.plan.ahead / 3);
       if (!sound) return false;
       const buffer = new AudioBuffer({ length: chunk, numberOfChannels: 2, sampleRate });
-      run.shifter.process(sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1), chunk);
+      shape(run, sound, buffer);
       const source = new AudioBufferSourceNode(context, { buffer, playbackRate: run.rate });
       source.connect(run.gain);
       // 作るのに時間がかかって遅れたときは、その分だけ途中から鳴らす(次の音と重ならず、動画ともずれない)
-      const late = Math.max(soon() - when, 0);
-      if (late < length) {
-        source.start(when + late, late * run.rate);
+      const delay = Math.max(soon() - when, 0);
+      if (delay > 0) late++;
+      if (delay < length) {
+        source.start(when + delay, delay * run.rate);
         source.stop(when + length); // 鳴り始めが少し遅れても、次の音が始まる時刻で必ず止める
         run.sources.add(source);
       }
@@ -187,6 +253,14 @@ function keyEngine({ current, trackOf, silence, tell }) {
       run.made++;
     }
     return true;
+  }
+
+  // いま鳴らせる分だけを作って、鳴らし始める用意をする。まだ鳴らせなければ null
+  function prepare(video, track) {
+    const next = begin(video, track);
+    if (next && (extend(next) || next.made > 0)) { starts++; return next; }
+    next?.gain.disconnect();
+    return null;
   }
 
   // 用意ができた音を聞こえるようにする。聞こえ始める時刻を返す。
@@ -210,21 +284,52 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 動画の時計が、本当の時間に対してどれくらいの速さで進んでいるか(1 がふつう、0 は止まっている)。
   // 位置を移したすぐあとは、「再生中」なのに時計が止まっていることがある。そこで鳴らし始めると、
   // 動き出してから合わせ直すことになり、同じ所が 2 度聞こえる。
-  const clock = { media: null, time: 0, at: 0, pace: 0 };
+  const clock = { media: null, time: 0, at: 0, pace: 0, movedAt: 0, rate: 1, rateChangedAt: -Infinity };
   function measurePace(video) {
     const now = performance.now(), passed = (now - clock.at) / 1000 * video.playbackRate;
+    if (clock.rate !== video.playbackRate) Object.assign(clock, { rate: video.playbackRate, rateChangedAt: now });
     if (clock.media === video && passed < 0.06) return; // 短すぎて測れない
     const time = video.currentTime;
     clock.pace = clock.media === video ? (time - clock.time) / passed : 0;
+    if (clock.media !== video || time !== clock.time) clock.movedAt = now;
     Object.assign(clock, { media: video, time, at: now });
   }
   const isMoving = () => clock.pace > 0.5 && clock.pace < 2;
+  // iPhone では、速さを変えてから 1 秒ほどあとに、動画の時計だけが止まって見えることがある(速さを変えるたびに再生が少し遅れ、
+  // 時計がそれにあとから気づいて、追いつかれるのを待つため)。そのときは音を止めずに待ち、動き出してから、ずれた分だけ合わせ直す。
+  // データが足りなくて本当に止まったときは、readyState が下がるので、ここを待たずに止まる
+  const isStopped = () => clock.pace === 0 && performance.now() - clock.movedAt > (clock.movedAt - clock.rateChangedAt < 2000 ? 1500 : 0);
 
   // 用意した音が動画の位置からどれだけずれているか(秒)
   const drift = run => (run.first / RATE + (context.currentTime - run.heard - run.startAt) * run.rate) - run.video.currentTime;
-  // 途中でイヤホンをつないだり、本人が合わせ直したりして、先を鳴らす分が変わったか(遅れの値は、いつも少しゆれている)
-  const hasNewLead = run => run.offset !== offset || Math.abs(early() - run.heard) > MAX_DRIFT;
+  // 耳に届く音が、動画とずれたままか。途中でイヤホンをつなぐと、届くまでの遅れ(early)が変わって、ずれることもある。
+  // 忙しい端末では、動画の時計も遅れの値も細かくゆれる。そのたびに鳴らし直すと音がきざまれるので、同じだけずれたままなのを、3 回続けて確かめる。
+  function checkDrift(run) {
+    const off = drift(run) - (early() - run.heard) * run.rate, isSame = Math.abs(off - run.off) < STEADY.drift / 2;
+    run.offTimes = context.currentTime <= run.startAt || Math.abs(off) <= run.plan.drift ? 0 : isSame ? run.offTimes + 1 : 1;
+    run.off = off;
+  }
+  // 鳴らし始めるのに足りる分が、手元にあるか。細切れで届く動画では、続きがまだ届いていないことがある。
+  // 届いてから波に戻すのでは、すぐに音がなくなって途切れるので、少し待つ。いつまでも待たず、2 秒たったら、ある分だけで始める。
+  function hasEnough(track, video) {
+    const until = video.currentTime + (NEAR + slowness) * Math.max(video.playbackRate, 1);
+    return track.isAll() || track.pieces.some(p => p.to >= Math.min(until, (track.length ?? Infinity) - 0.1))
+      || (waitingSince !== null && performance.now() - waitingSince > 2000);
+  }
   const playedOut = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate < context.currentTime + 0.05;
+
+  // 何秒先の分までが波に戻るのを、待ってから鳴らすか。待たなくてよければ null。
+  // 鳴っている間は、キーを変えるときや合わせ直すときも待たない。待っている間は作り足しも止まるので、鳴っている音まで途切れてしまう。
+  // 続きが遅れて音が途切れたときは、すぐ鳴らせる分だけを待つ。元の音も消してあるので、待つ間は何も聞こえないため。
+  // 10 秒以内にまた途切れたら、途切れが続かないように、今度はゆとりができるまで待つ
+  let ranOutAt = -Infinity;
+  function waitFor(video, track) {
+    if (run && run.video === video && run.track === track) {
+      if (!playedOut(run)) return null;
+      if (performance.now() - ranOutAt > 10000) return 0.5;
+    }
+    return NEAR + slowness;
+  }
 
   function rest() { // 元の音に戻す
     end(run);
@@ -241,12 +346,16 @@ function keyEngine({ current, trackOf, silence, tell }) {
     }
   }
 
-  // いまの音を作り直す必要があるか
-  const isStale = (run, video, track) => run.video !== video || run.track !== track || run.plan !== plan || run.rate !== video.playbackRate
-    || (plan === STEADY && run.semitones !== semitones) || hasNewLead(run)
-    || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run);
+  // いまの音を作り直す理由。作り直さなくてよければ null
+  function staleness(run, video, track) {
+    if (run.video !== video || run.track !== track) return 'song';
+    if (run.plan !== plan || (plan === STEADY && (run.rate !== video.playbackRate || run.recipe !== recipe(run.rate))) || run.offset !== offset) return 'choice';
+    return playedOut(run) ? 'late' : run.offTimes >= 3 && clock.pace !== 0 ? 'drift' : null;
+  }
 
-  const wantsOriginal = () => (semitones === 0 && plan === STEADY) || document.querySelector('.ad-showing') !== null;
+  const isAsItIs = () => plan === STEADY && !effects.center && !effects.bass && !effects.echo && !turns.length
+    && (effects.isLinked ? (current()?.playbackRate ?? 1) === 1 : semitones === 0);
+  const wantsOriginal = () => isAsItIs() || document.querySelector('.ad-showing') !== null;
 
   async function tick(isCancelled) {
     const video = current();
@@ -267,29 +376,37 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (track?.problem) { rest(); waitingSince = null; report(track.problem); return; }
     if (context && isStuck()) await dropContext();
     if (isCancelled()) return;
+    if (run) checkDrift(run);
     if (!context) prepareContext();
     if (context.state !== 'running') context.resume().catch(note);
     if (track) {
-      const mustWait = !run || isStale(run, video, track); // 鳴っている間は、待たずに作り足しを続ける
+      learnLength(track, video);
       for (const piece of track.pieces) {
-        const now = video.currentTime; // 待っている間にも動画は進む
+        const now = video.currentTime, reach = waitFor(video, track); // 待っている間にも、動画は進み、かかる時間も分かってくる
         if (piece.to <= now - 1 || piece.from >= now + 6) { piece.sound = null; piece.ready = null; } // 使わない所の波は捨てる
-        else if (mustWait && piece.to > now - 0.2 && piece.from < now + NEAR * Math.max(video.playbackRate, 1)) await decode(track, piece);
+        else if (reach !== null && piece.to > now - 0.2 && piece.from < now + reach * Math.max(video.playbackRate, 1)) await decode(track, piece);
         if (isCancelled()) return;
       }
       decodeNext(track, video.currentTime);
     }
     if (video.paused || video.seeking || current() !== video) return; // 待っている間に止まった
-    if (run && clock.pace === 0 && Math.abs(drift(run)) > MAX_DRIFT) { // 動画が進んでいないので、動き出すまで待つ
+    const reason = run && staleness(run, video, track);
+    if (run && isStopped() && Math.abs(drift(run)) > STEADY.drift) { // 動画が進んでいないので、動き出すまで待つ
       end(run);
       run = null;
-    } else if (run && isStale(run, video, track)) {
-      const next = track && context.state === 'running' && begin(video, track);
-      if (next && (extend(next) || next.made > 0)) { end(run, fadeIn(next)); run = next; hush(video); }
+    } else if (reason) {
+      const next = track && context.state === 'running' && prepare(video, track);
+      if (next) {
+        restarts[reason] = (restarts[reason] ?? 0) + 1;
+        if (playedOut(run)) ranOutAt = performance.now();
+        end(run, fadeIn(next));
+        run = next;
+        hush(video);
+      } else if (track === run.track && context.state === 'running' && !playedOut(run)) extend(run); // 続きが届くまで、いまの音を続ける
       else rest();
-    } else if (!run && track && context.state === 'running' && isMoving()) {
-      const next = begin(video, track);
-      if (next && (extend(next) || next.made > 0)) {
+    } else if (!run && track && context.state === 'running' && isMoving() && hasEnough(track, video)) {
+      const next = prepare(video, track);
+      if (next) {
         run = next;
         setTimeout(() => { if (run === next) hush(video); }, (fadeIn(next) - context.currentTime) * 1000);
       }
@@ -303,6 +420,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   let turn = null; // いま進めている回。since: 変えた音が聞こえなくなってからの時刻
   async function safeTick() {
+    if (isReleased && !isSettling()) follow(STEADY);
     if (turn) { watchOver(); return; }
     const mine = turn = { since: performance.now() };
     try { await tick(() => turn !== mine); }
@@ -319,15 +437,21 @@ function keyEngine({ current, trackOf, silence, tell }) {
     rest();
     if (!isUnwanted) report('failed');
   }
+  function follow(next) {
+    isReleased = false;
+    if (plan === next && timer) return;
+    plan = next;
+    clearInterval(timer);
+    timer = setInterval(safeTick, plan.every);
+  }
+  // 指を離した直後は、最後の速さがまだ動画に届いていないことがあり、動画の時計もゆれている。
+  // 速さが変わらなくなって 0.6 秒たってから、1 回だけ鳴らし直す(それまでは、動かしている間の作り方のまま、高さと速さを追いかける)
+  let isReleased = false;
+  const isSettling = () => plan === SLIDING && performance.now() - clock.rateChangedAt < 600;
   function change(value, next) {
     semitones = value;
-    if (plan !== next || !timer) {
-      plan = next;
-      clearInterval(timer);
-      timer = setInterval(safeTick, plan.every);
-    }
-    // 動かしている間は、鳴っている音の高さをそのまま変える
-    if (plan === SLIDING && run?.plan === SLIDING) run.shifter.setSemitones(semitones - 12 * Math.log2(run.rate));
+    if (next === STEADY && isSettling()) isReleased = true;
+    else follow(next);
     safeTick();
   }
   change(0, STEADY);
@@ -340,6 +464,19 @@ function keyEngine({ current, trackOf, silence, tell }) {
     renew() { reported = null; waitingSince = null; },
     // 音を映像より何秒早く出すか
     lead(value) { if (offset !== value) { offset = value; safeTick(); } },
+    // キーのほかの変え方。使わないものは書かなくてよい
+    //   isLinked … 速さとキーをいっしょに変える(テープを速く回したときのように、速さのとおりに高さも変わる。set の高さは使わない)
+    //   keepsVoice … 高さを変えても、声の感じ(音色の山の場所)は変えない。isLinked のときは効かない
+    //   center … まん中から聞こえる音(たいてい、歌の声)を、どれだけ小さくするか(0〜1)
+    //   turns … 曲の途中でキーを変える所。from 秒から先は、キーを by だけさらに上げる(時刻の順に並べる)
+    //   bass・echo … 低音の強さと、響きの大きさ(sound-shaper.js)
+    effects(value) {
+      if (JSON.stringify(effects) === JSON.stringify(value)) return;
+      effects = value;
+      turns = (value.turns ?? []).map(({ from, by }) => ({ at: Math.round(from * RATE), by }));
+      shaper?.set(effects);
+      safeTick();
+    },
     // ページの消音ボタンに合わせる
     loud(value) { isLoud = value; if (master) master.gain.value = value ? 1 : 0; },
     note,
@@ -352,7 +489,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
         context: context && `${context.state} ${context.sampleRate}Hz ${context.currentTime} late=${context.outputLatency}`,
         video: video && `readyState=${video.readyState} paused=${video.paused} seeking=${video.seeking} time=${video.currentTime} rate=${video.playbackRate}`,
         pieces: track?.pieces.length ?? null, decoded: track?.pieces.filter(p => p.ready).length ?? null, problem: track?.problem ?? null,
-        running: Boolean(run), starts, warm: isWarm === true, lastError,
+        running: Boolean(run), starts, restarts, late, retries, slowness, warm: isWarm === true, lastError,
       };
     },
   };

@@ -102,6 +102,10 @@
       this.heap = new Int32Array(2 * K + 4); this.key = new Float64Array(2 * K);
       this.M = 8 * N; this.mask = this.M - 1;
       this.accL = new Float32Array(this.M); this.accR = new Float32Array(this.M); this.wsum = new Float32Array(this.M);
+      this.gain = new Float64Array(K); this.sum = new Float64Array(K + 1); this.shape = new Float64Array(K);
+      this.binHz = sampleRate / N;
+      this.reach = Math.round(100 / this.binHz); // 声の感じを測るときに、前後の何ビンをならすか(100Hz 分)
+      this.voice = 1; this.center = 0;
       this.LAG = N / 2 + TAPS / 2 + 1;
       this.ratio = 1; this.target = 1;
       this.reset();
@@ -110,6 +114,7 @@
       this.inL.fill(0); this.inR.fill(0); this.accL.fill(0); this.accR.fill(0); this.wsum.fill(0);
       this.ptheta.fill(0); this.ppw.fill(0); this.pLr.fill(0); this.pLi.fill(0); this.pRr.fill(0); this.pRi.fill(0);
       this.inCount = 0; this.first = true;
+      this.same = this.apart = 0;       // 左右で同じ音と、違う音の大きさ(quietCenter で使う)
       this.sC = this.N;                 // 最後のフレームの中心の、引き伸ばした時間軸での位置
       this.end = this.sC + this.N / 2;  // これまでに書いた最後の位置の次
       this.edge = this.sC - this.N / 2; // これより前は確定済み(正規化済み)
@@ -117,6 +122,51 @@
       this.ratio = this.rA = this.rB = this.rate = this.target; this.rateStep = 0;
     }
     setSemitones(n) { this.target = Math.pow(2, n / 12); }
+    // 声の感じ(声の高さではなく、口の形で決まる、音色の山の位置)を変えない。ratio は、聞こえる高さが何倍になるか。1 なら何もしない。
+    // 音の高さを変えると、音色の山もいっしょに動いて、子どもや巨人のような声になる。そこで、山が元の高さに戻るように、
+    // 高さ(ビン)ごとの大きさを直す。山の形は、大きさを、まわりと 3 回ならして求める(比べた結果は plan/0.5-chosa.md)。
+    keepVoice(ratio) { this.voice = ratio; }
+    _voiceGains() {
+      const { K, pw, sum, shape, gain, reach, voice } = this;
+      const UP = 8, DOWN = 4; // 大きくするのは 18dB、小さくするのは 12dB まで(笛のような、高さのまばらな音が、消えてしまわないように)
+      const smooth = (from, to) => { // 前後 reach ビンの平均
+        for (let k = 0; k < K; k++) sum[k + 1] = sum[k] + from[k];
+        for (let k = 0; k < K; k++) { const a = Math.max(k - reach, 0), b = Math.min(k + reach + 1, K); to[k] = (sum[b] - sum[a]) / (b - a); }
+      };
+      smooth(pw, shape); smooth(shape, shape); smooth(shape, shape);
+      let before = 1e-12, after = 1e-12;
+      for (let k = 0; k < K; k++) {
+        const at = Math.min(k * voice, K - 1), i = Math.floor(at), next = Math.min(i + 1, K - 1);
+        const wanted = shape[i] + (at - i) * (shape[next] - shape[i]);
+        gain[k] = Math.min(Math.max(Math.sqrt((wanted + 1e-12) / (shape[k] + 1e-12)), 1 / DOWN), UP);
+        before += pw[k]; after += pw[k] * gain[k] * gain[k];
+      }
+      const level = Math.min(Math.max(Math.sqrt(before / after), 0.5), 4); // 全体の大きさは、直す前とそろえる
+      for (let k = 0; k < K; k++) gain[k] *= level;
+      return gain;
+    }
+    // まん中から聞こえる音(たいてい、歌の声)を小さくする。amount は 0(そのまま)〜1(できるだけ小さく)。
+    // 左右の音の足し算の中から、「左だけの音と右だけの音は、向きがそろわない」という決まりで、まん中の分を高さごとに見積もって引く。
+    // 低音と太鼓もまん中にあるので、低い所は残す。響きや、左右に広げた声は残る。
+    quietCenter(amount) { this.center = amount; }
+    _quietCenter() {
+      const { K, Lr, Li, Rr, Ri } = this, step = this.binHz, slow = this.first ? 0 : 0.995;
+      const gap = (k, sign) => (Lr[k] + sign * Rr[k]) ** 2 + (Li[k] + sign * Ri[k]) ** 2;
+      const from = Math.ceil(150 / step), full = 225 / step, fade = 9000 / step, to = Math.min(Math.floor(12000 / step), K - 1);
+      let same = 0, apart = 0;
+      for (let k = from; k <= to; k++) { same += gap(k, 1); apart += gap(k, -1); }
+      this.same = slow * this.same + (1 - slow) * same;
+      this.apart = slow * this.apart + (1 - slow) * apart;
+      // 左右が同じ音の曲(モノラル)では、声だけを見分けられず、全部が消えてしまう。違いが -45dB より小さければ何もしない
+      const spread = 10 * Math.log10((this.apart + 1e-20) / (this.same + 1e-20)), amount = this.center * Math.min(Math.max((spread + 45) / 10, 0), 1);
+      if (amount === 0) return;
+      for (let k = from; k <= to; k++) {
+        const share = Math.max(0.5 - 0.5 * Math.sqrt(gap(k, -1) / (gap(k, 1) + 1e-20)), 0);
+        const a = amount * share * Math.min((k - from) / (full - from), 1, (to - k) / (to - fade));
+        const re = a * (Lr[k] + Rr[k]), im = a * (Li[k] + Ri[k]);
+        Lr[k] -= re; Li[k] -= im; Rr[k] -= re; Ri[k] -= im;
+      }
+    }
     // 本物の音が来る前に、雑音で一度動かしておく(JIT にコンパイルさせて、最初の音で処理が遅れないように)
     warmUp() {
       const n = 128, a = new Float32Array(n), b = new Float32Array(n), o1 = new Float32Array(n), o2 = new Float32Array(n);
@@ -142,6 +192,9 @@
         const m = (N - k) & nm;
         Lr[k] = 0.5 * (re[k] + re[m]); Li[k] = 0.5 * (im[k] - im[m]);
         Rr[k] = 0.5 * (im[k] + im[m]); Ri[k] = 0.5 * (re[m] - re[k]);
+      }
+      if (this.center > 0) this._quietCenter();
+      for (let k = 0; k < K; k++) {
         const p = Lr[k] * Lr[k] + Li[k] * Li[k] + Rr[k] * Rr[k] + Ri[k] * Ri[k];
         pw[k] = p; if (p > pmax) pmax = p;
       }
@@ -230,8 +283,9 @@
       // 回転し、(r > 1 なら)高い方を切り、L + iR のスペクトルに組み直す
       const rc = Math.max(r, this.rB), kcut = rc > 1 ? Math.min(K - 1, Math.floor(0.98 * (N / 2) / rc)) : K - 1;
       re.fill(0); im.fill(0);
+      const gains = this.voice === 1 ? null : this._voiceGains();
       for (let k = 0; k <= kcut; k++) {
-        const c = Math.cos(theta[k]), s = Math.sin(theta[k]);
+        const g = gains ? gains[k] : 1, c = g * Math.cos(theta[k]), s = g * Math.sin(theta[k]);
         const lr = Lr[k] * c - Li[k] * s, li = Lr[k] * s + Li[k] * c, rr = Rr[k] * c - Ri[k] * s, ri = Rr[k] * s + Ri[k] * c;
         if (k === 0 || k === N / 2) { re[k] = Lr[k]; im[k] = Rr[k]; continue; }
         re[k] = lr - ri; im[k] = li + rr;

@@ -35,6 +35,7 @@ globalThis.keyShift = {
   },
   slide: value => fileEngine.slide(value),
   lead: value => fileEngine.lead(value),
+  effects: value => fileEngine.effects(value),
   get drift() { return fileEngine.drift; },
   get output() { return fileEngine.output; },
   get status() { return { kind: chosen?.kind ?? null, ...fileEngine.status }; },

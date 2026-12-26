@@ -5,16 +5,18 @@ import XCTest
 /// アプリは曲ごとに設定を覚えるので、テストごとに違う動画を開く。
 final class OpenPageTests: XCTestCase {
     private let app = XCUIApplication()
+    private var started = Date.now
 
     override func setUp() {
         continueAfterFailure = false
+        started = .now
         app.launch()
     }
 
-    /// 操作の大きさは覚えられるので、次のテストのために 1 行に戻しておく
+    /// 操作の大きさは覚えられるので、次のテストのために 1 行に戻しておく(全画面の動画や、ほかの画面の下に隠れているときは、押せない)
     override func tearDown() {
         let smaller = app.buttons["操作を小さくする"]
-        if app.state == .runningForeground, smaller.exists { smaller.tap() }
+        if app.state == .runningForeground, smaller.exists, smaller.isHittable { smaller.tap() }
     }
 
     func testTypeAddressAndChangeKey() {
@@ -42,17 +44,16 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
 
         // キー(1 行だけのまま): 指を動かした分だけ動き、離すと、半音の間でもそこで止まる
-        slideKey(to: -5.5)
-        slideKey(to: 3.5)
-        slideKey(to: -2.5)
+        var stopped = slideKey(from: 0, to: -5.5)
+        stopped = slideKey(from: stopped, to: 3.5)
+        stopped = slideKey(from: stopped, to: -2.5)
         shoot("slid")
 
         // 微調整は 0.1 ずつ。半音のボタンは、次の半音ぴったりに合わせる
         app.buttons["操作を大きくする"].tap()
         XCTAssertTrue(app.buttons["キーを0.1上げる"].waitForExistence(timeout: 5), app.debugDescription)
-        let released = try XCTUnwrap(currentKey)
         for _ in 0..<2 { app.buttons["キーを0.1上げる"].tap() }
-        XCTAssertEqual(try XCTUnwrap(currentKey), released + 0.2, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(currentKey), stopped + 0.2, accuracy: 0.01)
         app.buttons["半音下げる"].tap()
         XCTAssertEqual(label(startingWith: "今のキー"), "今のキー −3")
         app.buttons["キーを0.1下げる"].tap()
@@ -71,7 +72,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 10), app.debugDescription)
 
         // くり返し
-        for _ in 0..<3 { app.buttons["5秒戻る"].tap() }  // 曲の頭まで戻す(見本の曲は 12 秒で頭に戻るため)
+        for _ in 0..<3 { app.buttons["5秒戻る"].tap() }
         app.buttons["ここから"].tap()
         sleep(2)
         app.buttons["ここまで"].tap()
@@ -229,11 +230,13 @@ final class OpenPageTests: XCTestCase {
         app.typeText("abc")
         sleep(1)
         shoot("typing-in-page")
-        XCTAssertGreaterThan(panelTop, keyboard.frame.minY, "操作がキーボードの上へせり上がっている")
-        let visible = min(page.frame.maxY, panelTop, keyboard.frame.minY) - page.frame.minY
+        // 遅い Mac では、場所を 1 つ読むのに 6 秒ほどかかるので、1 回ずつだけ読む
+        let panel = panelTop, keys = keyboard.frame.minY, whole = page.frame, typed = search.frame
+        XCTAssertGreaterThan(panel, keys, "操作がキーボードの上へせり上がっている")
+        let visible = min(whole.maxY, panel, keys) - whole.minY
         XCTAssertGreaterThan(visible, 100, "ページがほとんど見えない(高さ \(visible))")
-        XCTAssertGreaterThan(search.frame.minY, page.frame.minY - 1, "打っている欄が見えない")
-        XCTAssertLessThan(search.frame.maxY, keyboard.frame.minY, "打っている欄がキーボードに隠れている")
+        XCTAssertGreaterThan(typed.minY, whole.minY - 1, "打っている欄が見えない")
+        XCTAssertLessThan(typed.maxY, keys, "打っている欄がキーボードに隠れている")
         XCTAssertEqual(search.value as? String, "abc")
     }
 
@@ -310,7 +313,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "https://blog.test/", "上の欄に、いまの場所が出ていない")
         press(app.buttons["ページのメニュー"])
         shoot("menu")
-        app.buttons["サイトのデータを消す"].tap()
+        press(app.buttons["サイトのデータを消す"])
         let clear = app.buttons["消す"]
         XCTAssertTrue(clear.waitForExistence(timeout: 10), "確かめずに消そうとしている")
         shoot("clear-data")
@@ -333,7 +336,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(heard.waitForExistence(timeout: 20), "キーを変えても、変えた音が出ていない")
 
         press(app.buttons["ページのメニュー"])
-        app.buttons["歌詞を探す"].tap()
+        press(app.buttons["歌詞を探す"])
         let found = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'テストの曲 歌詞'")).firstMatch
         XCTAssertTrue(found.waitForExistence(timeout: 60), "歌詞を探すページが開かない: \(app.debugDescription)")
         shoot("lyrics")
@@ -344,7 +347,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(heard.waitForExistence(timeout: 5), "歌詞を見たあと、変えた音が出ない")
 
         press(app.buttons["ページのメニュー"])
-        app.buttons["映像と音のずれを直す"].tap()
+        press(app.buttons["映像と音のずれを直す"])
         XCTAssertTrue(app.buttons["音を早く"].waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<2 { app.buttons["音を早く"].tap() }
         XCTAssertTrue(app.staticTexts["音を0.10秒早くしています"].waitForExistence(timeout: 5), app.debugDescription)
@@ -355,7 +358,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(heard.waitForExistence(timeout: 10), "ずれを直したあと、変えた音が出ない")
 
         press(app.buttons["ページのメニュー"])
-        app.buttons["お気に入りに入れる"].tap()
+        press(app.buttons["お気に入りに入れる"])
         sleep(1)
 
         app.buttons["マイキー帳"].tap()
@@ -380,6 +383,86 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["聴いた曲はまだありません"].waitForExistence(timeout: 5), "履歴が消えない")
     }
 
+    /// 音の効果: 1 つの点でキーと速さを同時に動かし、いっしょにも変えられること。その間も、変えた音が出ていること
+    func testSoundEffects() {
+        openVideo("KKKKKKKKKKK")
+        let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
+        press(page.buttons["再生する"])
+        XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["操作を大きくする"].tap()
+        app.buttons["音の効果"].tap()
+
+        let pad = app.descendants(matching: .any)["キーと速さの点"].firstMatch
+        XCTAssertTrue(pad.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(pad.value as? String, "キー 原曲、速さ 100%")
+        let center = pad.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 40, dy: -40)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let moved = pad.value as? String ?? ""
+        XCTAssertTrue(moved.hasPrefix("キー +") && !moved.hasSuffix("速さ 100%"), "右上へ動かしても、高く・速くならない: \(moved)")
+        XCTAssertTrue(heard.waitForExistence(timeout: 20), "点を動かしても、変えた音が出ていない")
+        XCTAssertTrue(app.staticTexts["音の荒れやすさ: 低い"].exists, app.debugDescription)
+        shoot("sound-pad")
+
+        let voice = app.switches["声の感じを変えない"].firstMatch
+        scroll(to: voice)
+        turn("声の感じを変えない")
+        XCTAssertTrue(heard.waitForExistence(timeout: 20), "声の感じを変えないようにすると、変えた音が出ない")
+        turn("速さとキーをいっしょに変える")
+        XCTAssertFalse(voice.isEnabled, "いっしょに変えるときは効かないのに、選べる")
+        let linked = pad.value as? String ?? ""
+        XCTAssertTrue(linked.hasPrefix("キー +") && linked != moved, "速さに合わせた高さにならない: \(linked)")
+        XCTAssertTrue(heard.waitForExistence(timeout: 20), "いっしょに変えると、変えた音が出ない")
+        shoot("sound-effects")
+
+        // 残りは下にある
+        let quiet = app.buttons["声を小さくする 中"]
+        scroll(to: quiet)
+        quiet.tap()
+        XCTAssertTrue(quiet.isSelected, "声を小さくする強さを選べない")
+        let bass = app.buttons["低音を強くする 強"]
+        scroll(to: bass)
+        bass.tap()
+        XCTAssertTrue(bass.isSelected, "低音の強さを選べない")
+        let echo = app.buttons["ライブのような響き 中"]
+        scroll(to: echo)
+        echo.tap()
+        XCTAssertTrue(echo.isSelected, "響きの強さを選べない")
+        let add = app.buttons["いまの位置からキーを変える"]
+        scroll(to: add)
+        add.tap()
+        let higher = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'のキーを半音上げる'")).firstMatch
+        XCTAssertTrue(higher.waitForExistence(timeout: 5), "曲の途中で変える所を作れない: \(app.debugDescription)")
+        scroll(to: higher)
+        higher.tap()
+        let raised = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'から +2'")).firstMatch
+        XCTAssertTrue(raised.waitForExistence(timeout: 5), app.debugDescription)
+        shoot("sound-more")
+        app.buttons["完了"].tap()
+        XCTAssertTrue(isGone(pad), "音の効果の画面が閉じない")
+        XCTAssertTrue(heard.waitForExistence(timeout: 20), "効果を重ねると、変えた音が出ない")
+        XCTAssertTrue(app.buttons["速さとキーを少し上げる"].exists, app.debugDescription)
+    }
+
+    /// 音の効果の画面を、その部品が押せる所に来るまで上へ送る。部品のない左の端をなぞる
+    private func scroll(to part: XCUIElement) {
+        for _ in 0..<10 {
+            if part.isHittable { return }
+            let place = { (y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: y)) }
+            place(0.85).press(forDuration: 0.05, thenDragTo: place(0.65))
+        }
+        XCTAssertTrue(part.isHittable, "押せる所に出てこない: \(app.debugDescription)")
+    }
+
+    /// 切り替えのつまみを押す(名前のところを押しても、切り替わらないため)
+    private func turn(_ name: String) {
+        let row = app.switches[name].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        let before = row.value as? String
+        row.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -25, dy: 0)).tap()
+        sleep(1)
+        XCTAssertNotEqual(row.value as? String, before, "「\(name)」が切り替わらない")
+    }
+
     /// 押せるようになるのを待ってから押す。ページの中の部品は、開いた直後や送っている途中だと、見えていてもまだ押せない
     private func press(_ element: XCUIElement, line: UInt = #line) {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isHittable == true"), object: element)
@@ -402,18 +485,20 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts[text].waitForExistence(timeout: 60), app.debugDescription)
     }
 
-    /// キーのスライダーのつまみを持って、その高さの所まで動かす。指の位置の細かさの分(0.3)だけ、ずれてもよい
-    private func slideKey(to target: Double) {
+    /// キーのスライダーのつまみを、いまの高さ(now)の所で持って、target の所まで動かし、止まった高さを返す。
+    /// 指の位置の細かさの分(0.3)だけ、ずれてもよい
+    private func slideKey(from now: Double, to target: Double) -> Double {
         let slider = keySlider
-        XCTAssertTrue(slider.exists, app.debugDescription)
         let half = (slider.frame.width - 28) / 2  // つまみの幅(28)の分だけ、動ける範囲は狭い
         let place = { (semitones: Double) in
             slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
                 .withOffset(CGVector(dx: half * CGFloat(semitones) / 12, dy: 0))
         }
-        place(currentKey ?? 0).press(forDuration: 0.3, thenDragTo: place(target), withVelocity: .slow, thenHoldForDuration: 0.5)
+        place(now).press(forDuration: 0.3, thenDragTo: place(target), withVelocity: .slow, thenHoldForDuration: 0.5)
         sleep(1)
-        XCTAssertEqual(currentKey ?? .nan, target, accuracy: 0.3, "指を離した所で止まっていない: \(label(startingWith: "今のキー"))")
+        let stopped = currentKey ?? .nan
+        XCTAssertEqual(stopped, target, accuracy: 0.3, "指を離した所で止まっていない: \(label(startingWith: "今のキー"))")
+        return stopped
     }
 
     /// 操作の上の端。出ていなければ、画面の下の端。
@@ -478,8 +563,10 @@ final class OpenPageTests: XCTestCase {
         checkNoError()
     }
 
-    /// 画面の画像を、Mac 側のフォルダに残す(シミュレーターからは Mac のフォルダに書ける)
+    /// 画面の画像を、Mac 側のフォルダに残す(シミュレーターからは Mac のフォルダに書ける)。
+    /// 時間切れになったときに遅い所が分かるように、テストを始めてからの秒数も記録に出す。
     private func shoot(_ name: String) {
+        print("** \(name): \(Int(Date.now.timeIntervalSince(started))) 秒")
         guard let folder = ProcessInfo.processInfo.environment["SHOTS"] else { return }
         let url = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url)
