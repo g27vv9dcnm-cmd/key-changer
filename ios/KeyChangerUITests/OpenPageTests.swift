@@ -510,7 +510,7 @@ final class OpenPageTests: XCTestCase {
     /// 落ちたときに記録へ残す、仮のページの様子(音の部品が止まったか・変えた音の詳しい様子・ページが固まった長さ)
     private var pageNotes: String {
         let isNote = NSPredicate(format: "label BEGINSWITH '音の部品が' OR label BEGINSWITH '詳しい様子' OR label BEGINSWITH 'ページが固まった'")
-        let notes = app.webViews.staticTexts.matching(isNote).allElementsBoundByIndex.map(\.label)
+        let notes = app.webViews.staticTexts.matching(isNote).allElementsBoundByIndex.map { $0.label }
         return "仮のページの様子: \(notes.isEmpty ? "気になることはない" : notes.joined(separator: "。"))"
     }
 
