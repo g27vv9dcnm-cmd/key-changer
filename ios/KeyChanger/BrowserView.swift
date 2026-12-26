@@ -1,0 +1,156 @@
+import SwiftUI
+import WebKit
+
+struct BrowserView: View {
+    let page: BrowserPage
+    @State private var text = ""
+    @State private var isCopied = false
+    @State private var isAskingToClear = false
+    @State private var panelHeight: CGFloat = 0
+    @FocusState private var isTyping: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            addressRow
+            if let message = page.errorMessage {
+                VStack(spacing: 4) {
+                    ErrorCard(message: message)
+                    if page.isSoundProblem {
+                        Button(isCopied ? "コピーしました" : "情報をコピー", action: copyDetails)
+                            .frame(minHeight: 44)
+                    }
+                }
+                .padding([.horizontal, .bottom])
+            }
+            if page.isOpen {
+                pageAndPanel
+            } else {
+                Text("YouTubeなどのページを開き、再生しながらキー(音の高さ)と速さを変えられます。上の欄に、URLか、探したい言葉を入れてください。音は保存しません。")
+                    .foregroundStyle(Theme.muted)
+                    .padding()
+                Spacer()
+            }
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onChange(of: page.errorMessage) { isCopied = false }
+        .onChange(of: page.url, initial: true) { if !isTyping { showAddress() } }
+        .onChange(of: isTyping) { if !isTyping { showAddress() } }
+        .confirmationDialog("サイトのデータを消しますか?", isPresented: $isAskingToClear, titleVisibility: .visible) {
+            Button("消す", role: .destructive) { Task { await page.clearSiteData() } }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("開いたサイトがこのiPhoneに残した記録(ログインの状態など)を、すべて消します。マイキー帳は消えません。")
+        }
+    }
+
+    // MARK: - 上の欄
+
+    /// 打っている間は「開く」だけにして、欄を広く使う
+    private var addressRow: some View {
+        HStack(spacing: 4) {
+            if page.isOpen && !isTyping {
+                iconButton("戻る", "chevron.left", isEnabled: page.canGoBack, action: page.goBack)
+                iconButton("進む", "chevron.right", isEnabled: page.canGoForward, action: page.goForward)
+            }
+            TextField("URLか、探したい言葉", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .keyboardType(.webSearch)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($isTyping)
+                .onSubmit { open(text) }
+                // 触れたら全部を選び、そのまま打てば入れ替わるようにする
+                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                    let field = note.object as? UITextField
+                    DispatchQueue.main.async { field?.selectAll(nil) }
+                }
+            PasteButton(payloadType: String.self) { strings in
+                guard let pasted = strings.first else { return }
+                Task { @MainActor in open(pasted) }
+            }
+            .labelStyle(.iconOnly)
+            if isTyping || !page.isOpen {
+                Button("開く") { open(text) }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .disabled(text.isEmpty)
+            } else {
+                menu
+            }
+        }
+        .padding(.horizontal, page.isOpen && !isTyping ? 4 : 16)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private var menu: some View {
+        Menu {
+            Button("ページを読み直す", systemImage: "arrow.clockwise", action: page.reload)
+            Button("サイトのデータを消す", systemImage: "trash", role: .destructive) { isAskingToClear = true }
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.title3).frame(width: 40, height: 44).contentShape(.rect)
+        }
+        .accessibilityLabel("ページのメニュー")
+    }
+
+    private func iconButton(_ name: String, _ symbol: String, isEnabled: Bool, action: @escaping @MainActor () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.body.bold()).frame(width: 36, height: 44).contentShape(.rect)
+        }
+        .disabled(!isEnabled)
+        .accessibilityLabel(name)
+    }
+
+    private func showAddress() { text = Address.label(of: page.url) }
+
+    /// 操作は、ページの上に半透明で重ねる。検索や一覧など、動画のないページでは出さない。
+    private var pageAndPanel: some View {
+        let height = page.songID == nil ? 0 : panelHeight, canOverlap = WebPage.canTellCovered
+        return ZStack(alignment: .bottom) {
+            WebPage(webView: page.webView, covered: canOverlap ? height : 0)
+                .padding(.bottom, canOverlap ? 0 : height)
+            if page.songID != nil {
+                ControlPanel(playback: page, place: .overPage)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+            }
+        }
+    }
+
+    /// 音を変えられなかったときに、原因を探すための情報をコピーする
+    private func copyDetails() {
+        Task {
+            UIPasteboard.general.string = await page.details()
+            isCopied = true
+        }
+    }
+
+    private func open(_ text: String) {
+        isTyping = false
+        // 出ている場所をそのまま開こうとしたときは、読み直す
+        if page.isOpen, text == Address.label(of: page.url) { page.reload() } else { page.open(text) }
+    }
+}
+
+/// WKWebView(アプリの中にページを表示する Apple の部品)を SwiftUI の画面に置く
+private struct WebPage: UIViewRepresentable {
+    let webView: WKWebView
+    /// 下の端のうち、操作が重なっている高さ。ページの終わりまで見え、下に固定された部品も隠れないようにする。
+    let covered: CGFloat
+
+    /// 重なっている高さをページに伝えられるか(iOS 26 から)。できないときは、重ねずに並べる。
+    static var canTellCovered: Bool {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { return true }
+        #endif
+        return false
+    }
+
+    func makeUIView(context: Context) -> WKWebView { webView }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        view.scrollView.contentInset.bottom = covered
+        view.scrollView.verticalScrollIndicatorInsets.bottom = covered
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { view.obscuredContentInsets.bottom = covered }
+        #endif
+    }
+}

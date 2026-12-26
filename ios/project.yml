@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   KeyChanger:
@@ -29,6 +29,12 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true  # 古いサイトの http のページも開けるようにする(アプリが自分で取りに行くのは https だけ)
+        # ページの「写真を選ぶ」や、画像の長押しから使われたときに出る説明。書いていないと、選んだときに落ちる
+        NSCameraUsageDescription: 開いているページに送る写真を撮るときに使います。
+        NSMicrophoneUsageDescription: 開いているページに送る動画を撮るときに使います。
+        NSPhotoLibraryAddUsageDescription: 開いているページの画像を保存するときに使います。
   KeyChangerTests:
     type: bundle.unit-test
     platform: iOS

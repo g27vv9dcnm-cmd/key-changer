@@ -3,13 +3,13 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     enum Tab: String, CaseIterable {
-        case youTube = "YouTube", file = "ファイル", book = "マイキー帳"
+        case browser = "ブラウザ", file = "ファイル", book = "マイキー帳"
     }
 
     let player: SongPlayer
-    let page: YouTubePage
+    let page: BrowserPage
     let book: SongBook
-    @State var tab = Tab.youTube
+    @State var tab = Tab.browser
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -21,7 +21,7 @@ struct ContentView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
             switch tab {
-            case .youTube: YouTubeView(page: page)
+            case .browser: BrowserView(page: page)
             case .file: FileView(player: player)
             case .book: SongBookView(book: book, open: open)
             }
@@ -46,8 +46,11 @@ struct ContentView: View {
     private func open(_ song: SavedSong) {
         switch song.source {
         case .youTube(let id):
-            tab = .youTube
+            tab = .browser
             page.open("https://youtu.be/\(id)")
+        case .page(let url):
+            tab = .browser
+            page.open(url)
         case .file(let bookmark):
             tab = .file
             Task { await player.open(bookmark: bookmark) }

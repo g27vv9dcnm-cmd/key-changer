@@ -42,6 +42,8 @@ jobs:
           "$KEPT"/*/bin/xcodegen generate
       - name: iPhone のシミュレーターを起動する
         run: ci/boot-simulator.sh
+      - name: にせのサイトを動かす
+        run: ci/start-fake-site.sh
       - name: 組み立ててテストする
         run: |
           set -o pipefail
@@ -75,6 +77,9 @@ jobs:
             sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out "$RUNNER_TEMP/shot.jpg" > /dev/null
             echo "IMAGE ${f%.png} $(base64 -i "$RUNNER_TEMP/shot.jpg" | tr -d '\n')"
           done
+      - name: にせのサイトの記録を見る
+        if: failure()
+        run: tail -60 "$RUNNER_TEMP/site.log"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -83,7 +88,7 @@ jobs:
             ios/shots
             ios/build.log
 
-  # 配る形のアプリを「にせの YouTube」につなぎ、画面から操作して、落ちないことを確かめる
+  # 配る形のアプリを「にせのサイト」につなぎ、画面から操作して、落ちないことを確かめる
   open-page:
     strategy:
       fail-fast: false
@@ -118,19 +123,8 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -project KeyChanger.xcodeproj -scheme KeyChangerUI -destination "id=$UDID" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tee build.log | grep --line-buffered -E "error:|warning: .*swift|\*\*"
-      # この Mac の中だけで、YouTube の名前を自分自身に向ける。証明書も、このシミュレーターだけに信じさせる。
-      - name: にせの YouTube を動かす
-        run: |
-          cd "$RUNNER_TEMP"
-          printf '[req]\ndistinguished_name=name\nx509_extensions=ca\nprompt=no\n[name]\nCN=KeyChanger Test CA\n[ca]\nbasicConstraints=critical,CA:TRUE\n' > ca.cnf
-          openssl req -x509 -newkey rsa:2048 -nodes -config ca.cnf -keyout ca.key -out ca.pem -days 30
-          openssl req -newkey rsa:2048 -nodes -keyout site.key -out site.csr -subj "/CN=m.youtube.com"
-          printf 'subjectAltName=DNS:m.youtube.com,DNS:www.youtube.com,DNS:accounts.google.com\nextendedKeyUsage=serverAuth\n' > site.ext
-          openssl x509 -req -in site.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out site.pem -days 30 -extfile site.ext
-          echo "127.0.0.1 m.youtube.com www.youtube.com accounts.google.com" | sudo tee -a /etc/hosts
-          xcrun simctl keychain "$UDID" add-root-cert ca.pem
-          sudo nohup python3 "$GITHUB_WORKSPACE/ios/ci/fake-site.py" "$PWD/site.pem" "$PWD/site.key" > site.log 2>&1 &
-          curl -s --retry 60 --retry-delay 1 --retry-connrefused --cacert ca.pem -o /dev/null -w "%{http_code} %{remote_ip}\n" "https://m.youtube.com/watch?v=AAAAAAAAAAA"
+      - name: にせのサイトを動かす
+        run: ci/start-fake-site.sh
       - name: 画面から操作する
         env:
           TEST_RUNNER_SHOTS: ${{ runner.temp }}/shots

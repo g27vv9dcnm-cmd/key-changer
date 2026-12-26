@@ -1,4 +1,3 @@
-import WebKit
 import XCTest
 @testable import KeyChanger
 
@@ -6,8 +5,7 @@ import XCTest
 /// YouTube と同じ形のページを機械で作った音で再現し、YouTube にはつながない。
 @MainActor
 final class KeyShiftScriptTests: XCTestCase {
-    private var view: WKWebView!
-    private var states: [KeyShiftScript.State] = []
+    private var page: TestPage!
 
     private struct Result: Decodable {
         struct Mute: Decodable { let muted, reallyMuted: Bool; let peak: Double? }
@@ -39,53 +37,18 @@ final class KeyShiftScriptTests: XCTestCase {
     }
 
     override func setUp() async throws {
-        let config = WKWebViewConfiguration()
-        config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
-        config.userContentController.addUserScript(WKUserScript(source: """
-            globalThis.scriptErrors = [];
-            addEventListener("error", e => scriptErrors.push(`${e.message} (${e.lineno})`));
-            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
-        KeyShiftScript.install(in: config.userContentController) { [weak self] in self?.states.append($0) }
-        view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
-        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
-        window.addSubview(view)
-        // 外からのプログラムを厳しく禁じたページでも動くこと
-        view.loadHTMLString("""
-            <!doctype html><meta http-equiv="Content-Security-Policy"
-              content="script-src 'self'; worker-src 'self'; require-trusted-types-for 'script'"><body><video playsinline></video>
-            """, baseURL: YouTubeLink.home)
-        while view.isLoading { try await Task.sleep(for: .milliseconds(100)) }
-        try await checkInstalled()
-    }
-
-    /// 組み込めていなければ、原因の分かる形で失敗させる
-    private func checkInstalled() async throws {
-        let problem = try await view.callAsyncJavaScript("""
-            return globalThis.keyShift ? "" : globalThis.scriptErrors.join(" / ") || "組み込まれていない: " + location.href;
-            """, contentWorld: .page) as? String
-        XCTAssertEqual(problem, "")
+        page = try TestPage()
+        try await page.load(TestPage.strict)
     }
 
     override func tearDown() async throws {
-        view.removeFromSuperview()
-        view = nil
-    }
-
-    private var tone: String {
-        get throws {
-            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "tone-fragmented", withExtension: "mp4"))
-            return try Data(contentsOf: url).base64EncodedString()
-        }
+        page.view.removeFromSuperview()
+        page = nil
     }
 
     func testChangesPitchInSyncWithVideo() async throws {
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "key-shift-check", withExtension: "js"))
-        let text = try await view.callAsyncJavaScript(String(contentsOf: url, encoding: .utf8),
-                                                      arguments: ["tone": tone], contentWorld: .page) as? String
-        let json = try XCTUnwrap(text)
-        print("MEASURE", json, states)
-        let result = try JSONDecoder().decode(Result.self, from: Data(json.utf8))
+        let result: Result = try await page.measure("key-shift-check", arguments: ["tone": TestPage.tone()], in: PageScript.page)
+        let states = page.sounds
 
         XCTAssertTrue(result.warm, "再生が始まっても、音を波に戻す準備をしていない")
         XCTAssertTrue(result.quietBeforeChange, "キーを変える前から、音の出口を作っている")
@@ -127,17 +90,23 @@ final class KeyShiftScriptTests: XCTestCase {
         XCTAssertFalse(states.contains(.failed), "音を変えられる動画なのに、変えられないと知らせた")
     }
 
-    /// 音を写し取れない動画では、変えられないと知らせて、元の音を鳴らしたままにする
+    /// 音のデータを受け取れない相手(通話など)では、理由を知らせて、元の音を鳴らしたままにする
     func testKeepsOriginalSoundWhenItCannotChangeKey() async throws {
-        let muted = try await view.callAsyncJavaScript("""
-            const video = document.querySelector("video"), isMuted = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "muted").get;
-            video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(tone), c => c.charCodeAt(0))], { type: "video/mp4" }));
+        let muted = try await page.view.callAsyncJavaScript("""
+            const video = document.querySelector("video"), context = new AudioContext(), end = context.createMediaStreamDestination();
+            const tone = new OscillatorNode(context);
+            tone.connect(end);
+            tone.start();
+            video.srcObject = end.stream;
             await video.play();
             keyShift.set(3);
-            await new Promise(r => setTimeout(r, 5000));
-            return isMuted.call(video);
-            """, arguments: ["tone": tone], contentWorld: .page) as? Bool
+            await new Promise(r => setTimeout(r, 2000));
+            const muted = video.muted;
+            video.pause();
+            await context.close();
+            return muted;
+            """, contentWorld: PageScript.page) as? Bool
         XCTAssertEqual(muted, false)
-        XCTAssertEqual(states, [.ready, .failed])
+        XCTAssertEqual(page.sounds, [.ready, .ready, .stream])  // ready は、2 つの場所から 1 つずつ
     }
 }

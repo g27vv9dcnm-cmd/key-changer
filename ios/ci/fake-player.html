@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- 音や動画を 1 つだけ鳴らすページ。/play?src=場所&tag=audio&how=mse&autoplay -->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>テストの音</title>
+<body>
+<script>
+const options = new URLSearchParams(location.search), media = document.createElement(options.get('tag') ?? 'video');
+media.controls = media.playsInline = true;
+document.body.append(media);
+setInterval(() => { document.body.dataset.muted = media.muted; }, 50); // ページから見た、消音の状態
+
+// 映像と音が一緒に入ったデータを、細切れに受け取って再生する
+async function feed(url) {
+  const source = new (globalThis.ManagedMediaSource ?? MediaSource)(), once = (target, name) => new Promise(r => target.addEventListener(name, r, { once: true }));
+  media.disableRemotePlayback = true;
+  media.src = URL.createObjectURL(source);
+  await once(source, 'sourceopen');
+  const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.4d400b, mp4a.40.2"'), data = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  for (let at = 0; at < data.length; at += 9001) {
+    buffer.appendBuffer(data.subarray(at, at + 9001));
+    await once(buffer, 'updateend');
+  }
+  source.endOfStream();
+}
+if (options.has('src')) {
+  if (options.get('how') === 'mse') feed(options.get('src')); else media.src = options.get('src');
+  if (options.has('autoplay')) media.play();
+}
+</script>

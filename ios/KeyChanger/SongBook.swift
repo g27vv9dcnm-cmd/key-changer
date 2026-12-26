@@ -6,6 +6,7 @@ struct SavedSong: Codable, Identifiable, Equatable {
     enum Source: Codable, Equatable {
         case youTube(id: String)
         case file(bookmark: Data)
+        case page(url: URL)
     }
 
     let id: String
@@ -15,6 +16,29 @@ struct SavedSong: Codable, Identifiable, Equatable {
     var speed = Speed(percent: 100)
     var repeatMode = Repeat.off
     var lastUsed: Date
+}
+
+extension SavedSong.Source {
+    /// 同じ曲かを見分ける番号。ページは「#」より後の違いを気にしない。ファイルは中身で見分ける(SongPlayer)ので、ここでは決めない
+    var id: String {
+        switch self {
+        case .youTube(let id): return "youtube:" + id
+        case .file: return "file"
+        case .page(let url):
+            var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            parts?.fragment = nil
+            return "page:" + (parts?.string ?? url.absoluteString)
+        }
+    }
+
+    /// 題名が分からないときの名前
+    var fallbackTitle: String {
+        switch self {
+        case .youTube: "YouTubeの動画"
+        case .file: "ファイル"
+        case .page(let url): url.host() ?? "ページ"
+        }
+    }
 }
 
 /// 曲ごとの設定を iPhone の中に保存する(マイキー帳)

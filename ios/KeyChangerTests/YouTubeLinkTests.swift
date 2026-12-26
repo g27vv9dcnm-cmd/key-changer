@@ -28,11 +28,11 @@ final class YouTubeLinkTests: XCTestCase {
         }
     }
 
-    func testOnlyYouTubeOpensInsideTheApp() {
-        XCTAssertTrue(YouTubeLink.isAllowed(YouTubeLink.home))
-        XCTAssertTrue(YouTubeLink.isAllowed(URL(string: "https://consent.youtube.com/m?x=1")!))
-        for text in ["http://m.youtube.com/", "https://example.com/", "https://evilyoutube.com/", "youtube://watch"] {
-            XCTAssertFalse(YouTubeLink.isAllowed(URL(string: text)!), text)
+    func testKnowsYouTube() {
+        XCTAssertTrue(YouTubeLink.isYouTube(YouTubeLink.home))
+        XCTAssertTrue(YouTubeLink.isYouTube(URL(string: "https://consent.youtube.com/m?x=1")!))
+        for text in ["https://example.com/", "https://evilyoutube.com/", "youtube://watch"] {
+            XCTAssertFalse(YouTubeLink.isYouTube(URL(string: text)!), text)
         }
     }
 }

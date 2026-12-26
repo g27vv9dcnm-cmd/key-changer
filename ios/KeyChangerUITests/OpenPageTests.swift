@@ -1,7 +1,7 @@
 import XCTest
 
 /// 配る形のアプリを指で操作するのと同じように動かし、動画を再生し、キーを変えても落ちないことを確かめる。
-/// つなぐ先は Mac の中の「にせの YouTube」(ci/fake-site.py)。
+/// つなぐ先は Mac の中の「にせのサイト」(ci/fake-site.py)。
 /// アプリは曲ごとに設定を覚えるので、テストごとに違う動画を開く。
 final class OpenPageTests: XCTestCase {
     private let app = XCUIApplication()
@@ -18,11 +18,7 @@ final class OpenPageTests: XCTestCase {
     }
 
     func testTypeAddressAndChangeKey() {
-        let field = app.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 30))
-        field.tap()
-        field.typeText("https://youtu.be/CCCCCCCCCCC")
-        app.buttons["開く"].tap()
+        openVideo("CCCCCCCCCCC")
         checkPagePlaysAndKeyChanges("typed")
         app.webViews.buttons["全画面"].tap()
         sleep(5)
@@ -187,13 +183,88 @@ final class OpenPageTests: XCTestCase {
         XCTAssertGreaterThan(seen.frame.height, needed * 0.8, "案内の文が途中で切れている")
     }
 
+    /// YouTube 以外のページ: 音声も、埋め込みの動画もキーを変えられる。よそへのリンクもアプリの中で開き、戻れる
+    func testChangesKeyOnOtherSites() {
+        open("blog.test", showing: "テストのブログ")
+        let page = app.webViews.firstMatch
+        XCTAssertFalse(keySlider.exists, "音が鳴る前から操作が出ている")
+        page.buttons["音声を再生する"].tap()
+        XCTAssertTrue(page.staticTexts["音声を再生中"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(keySlider.waitForExistence(timeout: 10), "音が鳴っているのに操作が出ない")
+        for _ in 0..<3 { app.buttons["半音上げる"].tap() }
+        sleep(6)
+        shoot("blog-sound")
+        XCTAssertEqual(label(startingWith: "今のキー"), "今のキー +3")
+        checkNoError()
+
+        // ページが出す確認の窓
+        page.buttons["確認の窓を出す"].tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "確認の窓が出ない")
+        shoot("blog-confirm")
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(page.staticTexts["はい、と答えた"].waitForExistence(timeout: 10), app.debugDescription)
+
+        // 埋め込みの動画。同じページなので、選んだキーのまま
+        page.swipeUp()
+        page.buttons["再生する"].tap()
+        XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
+        sleep(6)
+        shoot("blog-embedded")
+        XCTAssertEqual(label(startingWith: "今のキー"), "今のキー +3")
+        checkNoError()
+        app.buttons["一時停止"].tap()
+        XCTAssertTrue(page.staticTexts["停止中"].waitForExistence(timeout: 10), "埋め込みの動画が、アプリのボタンで止まらない")
+
+        // ほかのアプリを開こうとするリンクは受けず、YouTube へのリンクは、このアプリの中で開く
+        page.swipeDown()
+        page.links["ほかのアプリで開く"].tap()
+        page.links["動画のページへ"].tap()
+        XCTAssertTrue(page.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertEqual(label(startingWith: "今のキー"), "今のキー 原曲", "前のページのキーが残っている")
+        app.buttons["戻る"].tap()
+        XCTAssertTrue(page.staticTexts["テストのブログ"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(isGone(keySlider), "音の鳴っていないページに、前の操作が残っている")
+        app.buttons["進む"].tap()
+        XCTAssertTrue(page.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+    }
+
+    /// 言葉を入れると検索でき、サイトが残したデータを消しても、開いているページを使い続けられること
+    func testSearchesAndClearsSiteData() {
+        open("abc def", showing: "「abc def」の検索結果")
+        shoot("search")
+        let page = app.webViews.firstMatch, field = app.textFields.firstMatch
+        page.links["テストのブログへ"].tap()
+        XCTAssertTrue(page.staticTexts["テストのブログ"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(field.value as? String, "https://blog.test/", "上の欄に、いまの場所が出ていない")
+        app.buttons["ページのメニュー"].tap()
+        shoot("menu")
+        app.buttons["サイトのデータを消す"].tap()
+        let clear = app.buttons["消す"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 10), "確かめずに消そうとしている")
+        shoot("clear-data")
+        clear.tap()
+        XCTAssertTrue(isGone(clear), app.debugDescription)
+        XCTAssertTrue(page.staticTexts["テストのブログ"].waitForExistence(timeout: 30), app.debugDescription)
+
+        // 触れると全部が選ばれ、そのまま打てば入れ替わる
+        open("blog.test/second", showing: "次の記事")
+    }
+
     private func openVideo(_ id: String) {
+        open("https://youtu.be/\(id)", showing: "再生できます")
+    }
+
+    /// 上の欄に打って開き、ページにその文が出るのを待つ
+    private func open(_ address: String, showing text: String) {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
-        field.typeText("https://youtu.be/\(id)")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "キーボードが出ない: \(app.debugDescription)")
+        field.typeText(address)
         app.buttons["開く"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertTrue(app.webViews.staticTexts[text].waitForExistence(timeout: 60), app.debugDescription)
     }
 
     /// キーのスライダーのつまみを持って、その高さの所まで動かす。指の位置の細かさの分(0.3)だけ、ずれてもよい
@@ -247,8 +318,8 @@ final class OpenPageTests: XCTestCase {
     }
 
     private func checkNoError() {
-        let error = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'この動画の音は'")).firstMatch
-        XCTAssertFalse(error.exists, "音を変えられる動画なのに、変えられないと出ている")
+        let error = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '変えられません'")).firstMatch
+        XCTAssertFalse(error.exists, "変えられる音なのに、変えられないと出ている")
     }
 
     private func label(startingWith text: String) -> String {

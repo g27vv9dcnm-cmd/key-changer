@@ -65,7 +65,7 @@ tests = ["ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testReads
 [[bug]]
 date = 2026-12-25
 what = "iPhone版: 再生する前にキーが決まっていると(マイキー帳から開いたときなど)、「この動画の音は変えられませんでした」と出る"
-cause = "音の出口をまだ作っていないのに、その時計を読もうとしていた(key-shift.js の end)"
+cause = "音の出口をまだ作っていないのに、その時計を読もうとしていた(いまの key-engine.js の end)"
 tests = [
   "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSlideSpeedRepeatAndReopenFromBook",

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// 操作部分(ControlPanel)から動かせるもの。YouTube のページと、音声ファイルの再生が当てはまる。
+/// 操作部分(ControlPanel)から動かせるもの。開いたページ(BrowserPage)と、音声ファイルの再生(SongPlayer)が当てはまる。
 @MainActor
 protocol Playback: AnyObject, Observable {
     /// いまの曲を見分ける番号。曲を開いていなければ nil。

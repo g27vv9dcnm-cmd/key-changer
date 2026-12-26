@@ -3,7 +3,7 @@ import XCTest
 /// でたらめ操作: 画面にあるボタンやスライダーを、決まりのない順番で使い続けて、アプリが落ちないことを確かめる。
 /// 使えるものは毎回画面から読み取るので、あとから増えたボタンも、何も書き足さずに検査される。
 /// 落ちたときは、順番を決める数(種)と直前の操作を出す。同じ種を SEED に入れると、同じ決め方でやり直せる。
-/// つなぐ先は Mac の中の「にせの YouTube」(ci/fake-site.py)だけ。
+/// つなぐ先は Mac の中の「にせのサイト」(ci/fake-site.py)だけ。
 final class RandomTapsTests: XCTestCase {
     private let app = XCUIApplication()
     private var dice = Dice(seed: 0)
@@ -93,7 +93,7 @@ final class RandomTapsTests: XCTestCase {
     }
 
     private static let texts = ["https://youtu.be/BBBBBBBBBBB", "https://m.youtube.com/watch?v=AAAAAAAAAAA&list=x",
-                                "https://example.com/", "abc"]
+                                "https://blog.test/", "https://blog.test/embed", "https://nowhere.test/", "abc"]
 
     /// ホームやほかのアプリへ移っていたら戻す。動いていなければ失敗。
     private func checkAlive() {
