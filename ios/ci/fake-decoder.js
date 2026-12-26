@@ -6,12 +6,22 @@
 //   「音の部品が止まった回数 2」  … いまは動いているが、このページを開いてから止まったことがある
 //   「詳しい様子: {…}」           … 12 秒続けて変えた音が出ていないときの、アプリのプログラムの様子(動画のページだけ)
 //   「ページが固まった長さ 最長 3.2 秒」 … ページが 1 秒以上、何にも返事をできなかったことがある(遅い Mac では、画面の読み取りも、その分遅れる)
-// 一度も止まらず、音も出ていて、固まってもいなければ、何も書かない。
+//   「指が届いた回数 2、取り消し 0、押せた回数 1」 … 指で触れた知らせが、このページに届いた数(遅い Mac では、押したのに届かないことがある)
+// 一度も止まらず、音も出ていて、固まってもおらず、触れられてもいなければ、何も書かない。
 (async () => {
-  const notes = document.createElement('div'), [decoder, details, busy] = [0, 1, 2].map(() => notes.appendChild(document.createElement('p')));
+  const notes = document.createElement('div'), [decoder, details, busy, touched] = [0, 1, 2, 3].map(() => notes.appendChild(document.createElement('p')));
   notes.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
   document.body.append(notes);
   const sleep = ms => new Promise(done => setTimeout(done, ms));
+
+  // 触れた直後にページが書き換わると、押したことにならない場合がある。1 秒落ち着いてから書く
+  const counts = { touchstart: 0, touchcancel: 0, click: 0 };
+  let writing = null;
+  for (const name of Object.keys(counts)) document.addEventListener(name, () => {
+    counts[name]++;
+    clearTimeout(writing);
+    writing = setTimeout(() => { touched.textContent = `指が届いた回数 ${counts.touchstart}、取り消し ${counts.touchcancel}、押せた回数 ${counts.click}`; }, 1000);
+  }, { capture: true, passive: true });
 
   // 見本の、初めの細切れ(約 2 秒)だけを使う
   const file = await (await fetch('/tone.mp4')).arrayBuffer(), view = new DataView(file), parts = [];

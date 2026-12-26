@@ -42,6 +42,10 @@ final class RandomTapsTests: XCTestCase {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 10) {
+            print("** 上の欄を押しても、何も起きなかった。もう一度だけ押す")  // 遅い Mac の仮想の iPhone では、押したことが届かないことがある
+            field.tap()
+        }
         field.typeText("https://youtu.be/AAAAAAAAAAA\n")
         XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.oneLine)
 

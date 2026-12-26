@@ -359,3 +359,13 @@ tests = [
   "tests/test_checks.py::test_ui_tests_do_not_film_the_screen",
   "tests/test_fake_site.py::test_sample_movie_is_light",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 遅い Mac の iOS 26 で、上の欄を押してもキーボードが出ない・ページの「再生する」を押しても始まらない、と出て落ちる(7 回目の検査で 1 回ずつ。原因は記録からの見立て)"
+cause = "どちらも、押したあとの画面が、押す前と同じだった。Mac が重く、押したことが仮想の iPhone のどこにも届かなかったとみている。仮のページに、届いた指の数を書かせる。1 つも届いていないときだけ、記録に残して、もう一度だけ押す。届いたのに始まらないときは、今までどおり落ちる。上の欄は、キーボードが出ないときに、もう一度だけ押す。全部のテストで 3 回になったら、アプリの不具合とみて落とす。1 回押すだけで後ろのページに届くことは、testPanelStaysOutOfTheWay が今までどおり確かめる"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSmallPanelShowsAndStopsRepeat",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay",
+]
