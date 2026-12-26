@@ -151,9 +151,11 @@ final class DecoderWatch {
 
     /// 見張りをやめる。始めてからの間に、返事が 2 秒より遅いことがあったら true
     func stop() async -> Bool {
-        watch?.cancel()
-        let wasStuck = await watch?.value ?? false
-        watch = nil
+        guard let watch else { return false }
+        watch.cancel()
+        var wasStuck = await watch.value
+        if (await ask() ?? 9) > 2 { wasStuck = true }  // 測り終わる間ぎわに止まることもあるので、最後にもう 1 回、確かめる
+        self.watch = nil
         return wasStuck
     }
 
