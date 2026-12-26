@@ -304,3 +304,9 @@ date = 2026-12-26
 what = "自動検査: iOS 27 で、ページのメニューが押せるかを尋ねるだけで、テストが落ちることがある(6 回目の検査で 1 回)"
 cause = "欄の形が変わっている途中は、ボタンの場所が決まっていない。iOS 27 では、そのときに「押せるか」を尋ねると、待たずに落ちる。場所が画面の中に決まってから尋ねるようにした"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageMenuAndHistory"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: iOS 18 では、音の効果の画面を指で送っただけで、ボタンが押される。選んだ「低音 強」が「切」に戻る(自動検査の写真で見つけた。0.5 で新しく)"
+cause = "iOS 18 の、よく知られた不具合。下から出した画面の中で、ボタンの上から指で送ると、送っても「押した」が取り消されない。指が動いたら押したことにならない「タップ」で受けるようにした。押し続けると続けて動くボタン(早く・遅く、音を早く・遅く)は、そのままにしてある"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects"]

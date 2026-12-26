@@ -20,9 +20,13 @@ struct SyncSheet: View {
                     stepButton("音を遅く", -1, isEnabled: page.lead.seconds > SoundLead.range.lowerBound)
                     stepButton("音を早く", 1, isEnabled: page.lead.seconds < SoundLead.range.upperBound)
                 }
-                Button("直す前に戻す") { page.lead = SoundLead() }
-                    .frame(minHeight: 44)
-                    .disabled(page.lead == SoundLead())
+                Button { page.lead = SoundLead() } label: {
+                    Text("直す前に戻す")
+                        .frame(minHeight: 44)
+                        .foregroundStyle(page.lead == SoundLead() ? Theme.muted.opacity(0.5) : Theme.accent)
+                }
+                .buttonStyle(TapOnlyButtonStyle())
+                .disabled(page.lead == SoundLead())
                 WholeText("口の動きより音が遅れて聞こえるなら「音を早く」、先に聞こえるなら「音を遅く」を押します。どのページでも、キーを変えている間だけ効きます。")
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)

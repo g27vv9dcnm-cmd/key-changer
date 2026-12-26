@@ -424,6 +424,10 @@ final class OpenPageTests: XCTestCase {
         scroll(to: bass)
         bass.tap()
         XCTAssertTrue(bass.isSelected, "低音の強さを選べない")
+        // となりのボタンの上から指で送っても、送っただけでは、選んだ強さが変わらないこと
+        let off = app.buttons["低音を強くする 切"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        off.press(forDuration: 0.05, thenDragTo: off.withOffset(CGVector(dx: 0, dy: -80)))
+        XCTAssertTrue(bass.isSelected, "ボタンの上から画面を送っただけで、選んだ強さが変わった")
         let echo = app.buttons["ライブのような響き 中"]
         scroll(to: echo)
         echo.tap()

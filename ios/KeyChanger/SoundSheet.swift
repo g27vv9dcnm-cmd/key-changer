@@ -64,7 +64,7 @@ struct SoundSheet<Model: Playback>: View {
                             .foregroundStyle(choice == level ? Theme.accentText : Theme.accent)
                             .background(choice == level ? Theme.accent : Theme.accentSoft, in: .rect(cornerRadius: 14))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TapOnlyButtonStyle())
                     .accessibilityLabel("\(title) \(choice.label)")
                     .accessibilityAddTraits(choice == level ? .isSelected : [])
                 }

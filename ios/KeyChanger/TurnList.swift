@@ -16,7 +16,7 @@ struct TurnList<Model: Playback>: View {
                     .foregroundStyle(isFull ? Theme.muted.opacity(0.5) : Theme.accent)
                     .background(Theme.accentSoft, in: .rect(cornerRadius: 14))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TapOnlyButtonStyle())
             .disabled(isFull)
             .accessibilityLabel("いまの位置からキーを変える")
             WholeText(notice ?? "曲を流しながら、キーを変えたい所で押します。そこから先は、選んだキーに、決めた分を足します。前のキーに戻す所では、±0 にします。")
@@ -46,8 +46,9 @@ struct TurnList<Model: Playback>: View {
         return VStack(spacing: 4) {
             HStack(spacing: 8) {
                 value(time)
-                button("早く", "\(time)を、少し早くする") { playback.effects.moveTurn(index, by: -0.2) }.buttonRepeatBehavior(.enabled)
-                button("遅く", "\(time)を、少し遅くする") { playback.effects.moveTurn(index, by: 0.2) }.buttonRepeatBehavior(.enabled)
+                // 押し続けると続けて動くように、この 2 つだけは、ふつうのボタンにする
+                button("早く", "\(time)を、少し早くする") { playback.effects.moveTurn(index, by: -0.2) }.buttonStyle(.plain).buttonRepeatBehavior(.enabled)
+                button("遅く", "\(time)を、少し遅くする") { playback.effects.moveTurn(index, by: 0.2) }.buttonStyle(.plain).buttonRepeatBehavior(.enabled)
             }
             HStack(spacing: 8) {
                 value(key).accessibilityLabel("\(time) \(key)")
@@ -55,6 +56,7 @@ struct TurnList<Model: Playback>: View {
                 button("+", "\(time)のキーを半音上げる") { playback.effects.raiseTurn(index, by: 1) }
                 button("消す", "\(time)変えるのをやめる") { playback.effects.removeTurn(index) }
             }
+            .buttonStyle(TapOnlyButtonStyle())
         }
         .padding(8)
         .background(Theme.card, in: .rect(cornerRadius: 14))
@@ -79,7 +81,6 @@ struct TurnList<Model: Playback>: View {
                 .foregroundStyle(Theme.accent)
                 .background(Theme.accentSoft, in: .rect(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
         .accessibilityLabel(name)
     }
 }

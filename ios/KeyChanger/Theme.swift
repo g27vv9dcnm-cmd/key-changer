@@ -20,6 +20,18 @@ enum Theme {
     }
 }
 
+/// 上下に送る画面の中に置く、ボタンの形。
+/// iOS 18 では、下から出した画面の中を、ボタンの上から指で送ると、送っただけでボタンが押される(iPhone 側の不具合)。
+/// 指が動いたら押したことにならない「タップ」で受けて、選んだ設定が勝手に変わらないようにする
+struct TapOnlyButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .onTapGesture { configuration.trigger() }
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
 private extension UIColor {
     convenience init(hex: UInt32) {
         self.init(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
