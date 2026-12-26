@@ -250,10 +250,18 @@ final class OpenPageTests: XCTestCase {
         openVideo("EEEEEEEEEEE")
         app.buttons["操作を大きくする"].tap()
         XCTAssertTrue(app.buttons["ここまで"].waitForExistence(timeout: 5), app.oneLine)
-        app.buttons["ここまで"].tap()  // 曲の頭なので、「あとで押してください」と案内が出る
         let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '「ここまで」は'")).firstMatch
-        XCTAssertTrue(notice.waitForExistence(timeout: 5), app.oneLine)
-        let seen = try notice.snapshot()  // 案内は 4 秒で消えるので、文と大きさを一度に読んでおく
+        var found: XCUIElementSnapshot?
+        for turn in 1...3 where found == nil {  // 案内は 4 秒で消える。遅い Mac では、読む前に消えることがあるので、もう一度押して出す
+            if turn > 1 { print("** 「ここまで」の案内を読めなかった。もう一度押す") }
+            app.buttons["ここまで"].tap()  // 曲の頭なので、「あとで押してください」と案内が出る
+            let limit = Date.now + 5
+            while found == nil, Date.now < limit {
+                found = try? notice.snapshot()  // 文と大きさを、一度に読む
+                usleep(200_000)
+            }
+        }
+        let seen = try XCTUnwrap(found, "3 回押しても、案内が出ない: \(app.oneLine)")
         shoot("notice")
         let needed = (seen.label as NSString).boundingRect(
             with: CGSize(width: app.frame.width - 32, height: 1000), options: .usesLineFragmentOrigin,

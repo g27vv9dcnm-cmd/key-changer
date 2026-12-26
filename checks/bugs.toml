@@ -411,3 +411,9 @@ tests = [
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay",
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPasteAddressAndChangeKey",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 18 の画面のテストが、「ここまで」の案内が出ないと言って落ちる(8 回目の検査で 1 本)"
+cause = "案内は 4 秒で消える。遅い Mac では、押してから画面を読み終わるまでに 4 秒より長くかかることがあり、読む前に消えていた。文と大きさを一度に読み、読めなかったら 3 回まで押し直す。案内が画面からはみ出していないかの条件は変えていない"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testNoticeIsNotCutOff"]
