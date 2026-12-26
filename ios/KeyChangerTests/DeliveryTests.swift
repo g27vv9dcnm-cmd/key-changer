@@ -150,6 +150,24 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 忙しい端末で、動画の時計や遅れの値が細かくゆれても、そのたびに鳴らし直さない。本当にずれたときは、1 回で合わせ直す
+    func testDoesNotRestartForJitter() async throws {
+        struct Result: Decodable {
+            struct Watch: Decodable { let starts: Int; let drift: Double?; let running: Bool }
+            let started: Bool
+            let clock, delay, moved: Watch?
+        }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("jitter-check", in: world)
+            let clock = try XCTUnwrap(result.clock, "\(options): 変えた音が鳴らない"), delay = try XCTUnwrap(result.delay), moved = try XCTUnwrap(result.moved)
+            XCTAssertLessThanOrEqual(clock.starts, 2, "\(options): 動画の時計がゆれるたびに、鳴らし直している")
+            XCTAssertLessThanOrEqual(delay.starts, 2, "\(options): 遅れの値がゆれるたびに、鳴らし直している")
+            XCTAssertTrue((1...2).contains(moved.starts), "\(options): 0.3 秒ずれたのに合わせ直さないか、何度も鳴らし直している(\(moved.starts) 回)")
+            XCTAssertLessThan(abs(try XCTUnwrap(moved.drift, options)), 0.08, "\(options): ずれたまま")
+        }
+    }
+
     /// 5 秒戻る・進むのあと、動画の時計が動き出すまで待って、1 回だけ鳴らし始める(同じ所が二重に聞こえない)
     func testSoundStartsOnceAfterSkip() async throws {
         struct Frozen: Decodable { let starts: Int; let peakWhileFrozen, drift: Double; let waited: Double? }
