@@ -153,7 +153,7 @@ final class DeliveryTests: XCTestCase {
 
     /// 終わりのない mp3(ネットのラジオ)も同じ
     func testTellsThatRadioCannotChange() async throws {
-        try await checkLive("tag=audio&src=/media/radio.mp3")
+        try await checkLive("tag=audio&preload=none&src=/media/radio.mp3") // 先に読み始めると、ページがいつまでも開き終わらない
     }
 
     private func checkLive(_ options: String) async throws {
