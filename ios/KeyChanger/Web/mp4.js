@@ -124,6 +124,8 @@ function readFragment(moof, mdat, init) {
 // 音の切れの一覧。切れは { from, to }(秒)で、encoded(切れ) が「波に戻せる形のデータ」を返す。音のない所なら null。
 class Pieces {
   constructor(pieces = []) { this.pieces = pieces; }
+  // 曲の終わりまでの切れが、一覧にそろっているか(細切れで届くものは、まだ届いていないことがある)
+  isAll() { return this.pieces.length > 0; }
   at(time) { return this.pieces.find(p => time >= p.from && time < p.to); }
   // 波に戻したものの終わりが、曲の何秒に当たるか。終わりにも余分(extra 秒)を付けてあれば、その分だけ後ろになる
   endOf(piece) { return piece.to + (piece.extra ?? 0); }

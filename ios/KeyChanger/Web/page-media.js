@@ -34,6 +34,7 @@ if (!globalThis.keyShift) (() => {
         wrapBuffer(buffer);
         const track = new Track();
         track.isAtHand = true; // 通信しなくても、すぐ波に戻せる
+        track.isAll = () => track.pieces.length > 0 && this.readyState === 'ended';
         tracks.set(buffer, track);
         tracksOf.set(this, [...(tracksOf.get(this) ?? []), track]);
       });

@@ -171,3 +171,9 @@ date = 2026-12-26
 what = "iPhone版: 曲の途中から聴き始めて前へ戻ると、始めに聴いた所とのつなぎ目で、音が一瞬乱れる(配る前に見つけた。YouTube と同じ届き方でも起きる)"
 cause = "前の切れが手元にないまま波に戻した切れは、頭の音が乱れている。前の切れが届いたあとも、それを使い続けていた"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testJoinsSmoothlyAfterGoingBack"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 曲の終わりの直前だけ、元のキーに戻る(約 0.1 秒。Bluetooth のイヤホンでは約 0.4 秒)。1曲リピートでは、曲が終わるたびに聞こえる(配る前に見つけた。0.1 からあった)"
+cause = "少し先の分まで音を作っておくのに、曲の終わりより後ろの分は「まだ届いていない」と見なして、作れずに元の音へ戻していた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsKeyUntilEnd"]

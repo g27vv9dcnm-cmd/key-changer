@@ -147,6 +147,23 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 曲の終わりまで、変えたキーのまま聞こえること。音が遅れて届くイヤホン(Bluetooth)でも同じ
+    func testKeepsKeyUntilEnd() async throws {
+        struct Result: Decodable {
+            struct Ending: Decodable { let back, silent, last, duration: Double; let ended: Bool }
+            let started: Bool
+            let usual, late: Ending?
+        }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("ending-check", in: world)
+            let usual = try XCTUnwrap(result.usual, "\(options): 変えた音が鳴らない"), late = try XCTUnwrap(result.late)
+            XCTAssertLessThan(usual.back, 0.05, "\(options): 曲の終わりだけ、元のキーに戻っている")
+            XCTAssertLessThan(usual.silent, 0.15, "\(options): 曲が終わる前に、音が消えている")
+            XCTAssertLessThan(late.back, 0.05, "\(options): 音が遅れて届くイヤホンで、曲の終わりだけ、元のキーに戻っている")
+        }
+    }
+
     /// 生放送は、変えられない理由を知らせて、元の音のままにする
     func testTellsThatLiveSoundCannotChange() async throws {
         try await checkLive("src=/media/ts/live.m3u8")

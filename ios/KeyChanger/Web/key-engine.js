@@ -102,7 +102,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
 
   // [from, from + count) の音をつないで返す。まだ届いていない所や、頭の音が乱れたままの所があれば null。急ぐときは、乱れていても使う。
-  function read(track, from, count, isUrgent = false) {
+  // 曲の終わりより後ろは、無音にする。先回りして作るので、終わる前から、終わりより後ろの分も要る。
+  function read({ track, video }, from, count, isUrgent = false) {
     const left = new Float32Array(count), right = new Float32Array(count), rate = RATE;
     for (let done = 0; done < count;) {
       const at = from + done;
@@ -110,6 +111,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       const piece = track.at((at + 0.5) / rate);
       if (!piece) {
         const next = track.pieces.find(p => p.from > at / rate); // 曲の頭や切れ目のごく短い隙間は、無音として扱う
+        if (!next && (track.isAll() || at / rate > video.duration - 0.1)) break;
         if (!next || next.from - at / rate > 0.1) return null;
         done += Math.min(Math.max(Math.round(next.from * rate) - at, 1), count - done);
         continue;
@@ -138,7 +140,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const heard = context.outputLatency || 0; // Bluetooth などで遅れて聞こえる分だけ、先を鳴らす
     const first = Math.round((video.currentTime + (startAt - context.currentTime + heard) * rate) * sampleRate);
     // 音の高さを変える部品は少し遅れて音を出すので、その分だけ手前から通して、最初を捨てる
-    const lead = read(track, first - warm, warm + latency);
+    const lead = read({ track, video }, first - warm, warm + latency);
     if (!lead) return null;
     const waste = new Float32Array(warm + latency);
     shifter.process(lead.left, lead.right, waste, new Float32Array(waste.length), waste.length);
@@ -157,7 +159,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   function extend(run) {
     const { sampleRate } = context, { chunk } = run, length = chunk / run.rate / sampleRate;
     while (run.startAt + run.made * length < context.currentTime + run.plan.ahead) {
-      const when = run.startAt + run.made * length, sound = read(run.track, run.readFrom, chunk, when - context.currentTime < run.plan.ahead / 3);
+      const when = run.startAt + run.made * length, sound = read(run, run.readFrom, chunk, when - context.currentTime < run.plan.ahead / 3);
       if (!sound) return false;
       const buffer = new AudioBuffer({ length: chunk, numberOfChannels: 2, sampleRate });
       run.shifter.process(sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1), chunk);
