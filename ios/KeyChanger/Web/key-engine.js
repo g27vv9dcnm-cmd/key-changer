@@ -124,9 +124,15 @@ function keyEngine({ current, trackOf, silence, tell }) {
     decode(track, piece).catch(note).finally(() => { decodingNext = false; });
   }
 
+  // 動画の本当の長さを覚える。iPhone では、長さの決まっていない細切れの動画は、duration が「いままでに届いた分の終わり」になる。
+  // それを曲の終わりと取り違えると、続きが届くまでの間を無音で作ってしまう。届いた分より 1 秒以上長いときだけ、本当の長さとみなす
+  function learnLength(track, video) {
+    if (track.pieces.length && video.duration > track.pieces.at(-1).to + 1) track.length = video.duration;
+  }
+
   // [from, from + count) の音をつないで返す。まだ届いていない所や、頭の音が乱れたままの所があれば null。急ぐときは、乱れていても使う。
   // 曲の終わりより後ろは、無音にする。先回りして作るので、終わる前から、終わりより後ろの分も要る。
-  function read({ track, video }, from, count, isUrgent = false) {
+  function read({ track }, from, count, isUrgent = false) {
     const left = new Float32Array(count), right = new Float32Array(count), rate = RATE;
     for (let done = 0; done < count;) {
       const at = from + done;
@@ -135,7 +141,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       if (!piece) {
         // 曲の頭や切れ目のごく短い隙間は、無音として扱う。ただし、次の切れの正しい始まりは、波に戻すまで分からないことがあるので、それを待つ
         const next = track.pieces.find(p => p.from > at / rate);
-        if (!next && (track.isAll() || at / rate > video.duration - 0.1)) break;
+        if (!next && (track.isAll() || at / rate > track.length - 0.1)) break;
         if (!next || next.from - at / rate > 0.1 || (!next.ready && !isUrgent)) return null;
         done += Math.min(Math.max(Math.round(next.from * rate) - at, 1), count - done);
         continue;
@@ -184,7 +190,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     shifter.reset();
     const latency = Math.round(shifter.latency), warm = shifter.N;
     // 音の高さを変える部品は少し遅れて音を出すので、その分だけ手前から通して、最初を捨てる
-    const lead = read({ track, video }, first - warm, warm + latency);
+    const lead = read({ track }, first - warm, warm + latency);
     if (!lead) return null;
     const waste = new Float32Array(warm + latency);
     shifter.process(lead.left, lead.right, waste, new Float32Array(waste.length), waste.length);
@@ -300,7 +306,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 届いてから波に戻すのでは、すぐに音がなくなって途切れるので、少し待つ。いつまでも待たず、2 秒たったら、ある分だけで始める。
   function hasEnough(track, video) {
     const until = video.currentTime + (NEAR + slowness) * Math.max(video.playbackRate, 1);
-    return track.isAll() || track.pieces.some(p => p.to >= Math.min(until, video.duration - 0.1))
+    return track.isAll() || track.pieces.some(p => p.to >= Math.min(until, (track.length ?? Infinity) - 0.1))
       || (waitingSince !== null && performance.now() - waitingSince > 2000);
   }
   const playedOut = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate < context.currentTime + 0.05;
@@ -354,6 +360,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (!context) prepareContext();
     if (context.state !== 'running') context.resume().catch(note);
     if (track) {
+      learnLength(track, video);
       const mustWait = !run || staleness(run, video, track) !== null; // 鳴っている間は、待たずに作り足しを続ける
       for (const piece of track.pieces) {
         const now = video.currentTime; // 待っている間にも動画は進む

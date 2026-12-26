@@ -3,6 +3,8 @@
 //   quietest … 鳴り始めてから 3 秒間の、いちばん小さい所(0.02 秒ごと)。ふだんの大きさを 1 とする
 //   wobble   … その間の、波の間隔の乱れ(途切れたり、つなぎ目がずれたりすると大きくなる)
 //   gaps     … その間に、変えた音が鳴っていなかった回数
+//   ほかは、落ちたときに原因を探すための記録。restarts・late … 鳴らし直した理由と、作るのが遅れた回数。
+//   slowness … 1 切れを用意するのにかかった秒数。longest … ページ全体が固まっていた、いちばん長い時間(ミリ秒)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const media = document.querySelector('video, audio'), result = {};
 const until = async (is, ms) => { for (const from = performance.now(); performance.now() - from < ms; await sleep(5)) if (is()) return Math.round(performance.now() - from); return null; };
@@ -24,8 +26,13 @@ if (result.startTook === null) return JSON.stringify(result);
 const { context } = keyShift.output, wave = [], recorder = context.createScriptProcessor(4096, 1, 1);
 recorder.onaudioprocess = event => wave.push(event.inputBuffer.getChannelData(0).slice());
 keyShift.output.connect(recorder).connect(context.destination);
-result.gaps = 0;
-for (const from = performance.now(); performance.now() - from < 3000; await sleep(10)) if (!keyShift.status.running) result.gaps++;
+result.gaps = result.longest = 0;
+for (let from = performance.now(), last = from; performance.now() - from < 3000; await sleep(10)) {
+  if (!keyShift.status.running) result.gaps++;
+  result.longest = Math.max(result.longest, Math.round(performance.now() - last));
+  last = performance.now();
+}
+{ const { restarts, late, slowness } = keyShift.status; Object.assign(result, { restarts, late, slowness }); }
 recorder.disconnect();
 BaseAudioContext.prototype.decodeAudioData = decode;
 
