@@ -76,17 +76,18 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   // 1切れを音の波に戻す。前の切れの端が付いていてもよいように、終わりの位置でそろえる。
   function decode(track, piece) {
-    piece.sound ??= (async () => {
+    if (piece.sound) return piece.sound;
+    const sound = piece.sound = (async () => {
       const buffer = await toWave(track, piece);
-      if (!buffer) return;
+      if (!buffer || piece.sound !== sound) return; // 戻している間に、要らなくなったか、やり直すことになった
       if (piece.isWhole) piece.to = buffer.duration;
+      piece.isRough = false;
       piece.ready = {
         end: Math.round(track.endOf(piece) * RATE), length: buffer.length,
         left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0),
       };
     })();
     // 通信がとぎれただけかもしれないので、少したったら、もう一度試せるようにする
-    const sound = piece.sound;
     sound.catch(() => setTimeout(() => { if (piece.sound === sound) piece.sound = null; }, 3000));
     return sound;
   }
@@ -100,8 +101,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
     decode(track, piece).catch(note).finally(() => { decodingNext = false; });
   }
 
-  // [from, from + count) の音をつないで返す。まだ届いていない所があれば null。
-  function read(track, from, count) {
+  // [from, from + count) の音をつないで返す。まだ届いていない所や、頭の音が乱れたままの所があれば null。急ぐときは、乱れていても使う。
+  function read(track, from, count, isUrgent = false) {
     const left = new Float32Array(count), right = new Float32Array(count), rate = RATE;
     for (let done = 0; done < count;) {
       const at = from + done;
@@ -113,7 +114,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
         done += Math.min(Math.max(Math.round(next.from * rate) - at, 1), count - done);
         continue;
       }
-      if (!piece.ready) return null;
+      if (!piece.ready || (piece.isRough && !isUrgent && at < (piece.from + 0.1) * rate)) return null;
       const { end, length, left: l, right: r } = piece.ready, skip = length - (end - at);
       const n = Math.min(Math.max(Math.round(piece.to * rate) - at, 1), count - done); // 後ろに余分に付けた分(endOf)は使わない
       const lead = Math.max(-skip, 0); // 頭の、戻しきれなかった分
@@ -156,14 +157,14 @@ function keyEngine({ current, trackOf, silence, tell }) {
   function extend(run) {
     const { sampleRate } = context, { chunk } = run, length = chunk / run.rate / sampleRate;
     while (run.startAt + run.made * length < context.currentTime + run.plan.ahead) {
-      const sound = read(run.track, run.readFrom, chunk);
+      const when = run.startAt + run.made * length, sound = read(run.track, run.readFrom, chunk, when - context.currentTime < run.plan.ahead / 3);
       if (!sound) return false;
       const buffer = new AudioBuffer({ length: chunk, numberOfChannels: 2, sampleRate });
       run.shifter.process(sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1), chunk);
       const source = new AudioBufferSourceNode(context, { buffer, playbackRate: run.rate });
       source.connect(run.gain);
       // 作るのに時間がかかって遅れたときは、その分だけ途中から鳴らす(次の音と重ならず、動画ともずれない)
-      const when = run.startAt + run.made * length, late = Math.max(soon() - when, 0);
+      const late = Math.max(soon() - when, 0);
       if (late < length) {
         source.start(when + late, late * run.rate);
         source.stop(when + length); // 鳴り始めが少し遅れても、次の音が始まる時刻で必ず止める

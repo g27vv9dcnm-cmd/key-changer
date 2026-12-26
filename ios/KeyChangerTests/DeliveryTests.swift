@@ -96,6 +96,19 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 途中から聴き始めて前へ戻っても、始めに用意した所とのつなぎ目で、音が乱れないこと
+    func testJoinsSmoothlyAfterGoingBack() async throws {
+        struct Result: Decodable { let started: Bool; let tries: Int; let wobble: Double?; let sizes: String? }
+        for (options, world) in [("src=/media/ts/index.m3u8", PageScript.apart), ("src=/media/mp3ts/index.m3u8", PageScript.apart),
+                                 ("tag=audio&src=/media/cbr.mp3", PageScript.apart), ("how=mse&late&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("rewind-check", in: world)
+            XCTAssertTrue(result.started, "\(options): 変えた音が鳴らない")
+            let wobble = try XCTUnwrap(result.wobble, "\(options): \(result.tries) 回測っても、続けて鳴っている所を測れない")
+            XCTAssertLessThan(wobble, 0.05, "\(options): つなぎ目で音が乱れている(0.02 秒ごとの大きさ: \(result.sizes ?? ""))")
+        }
+    }
+
     /// ほかのアプリへ移って戻ると、音の出口が止まったままになることがある。そのときは作り直して、また鳴らす
     func testSoundComesBackWhenOutputGetsStuck() async throws {
         struct Times: Decodable { let first, frozen, interrupted, silent: Double? }

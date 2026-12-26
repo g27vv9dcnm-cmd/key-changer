@@ -290,6 +290,8 @@ class HlsTrack extends FarPieces {
     piece.tail = sound.tail;
     piece.kind = sound.kind;
     const place = this.pieces.indexOf(piece), before = this.pieces[place - 1], tail = before?.kind === sound.kind ? before.tail : null;
+    piece.isBare = Boolean(before) && !tail;
+    this.redo(this.pieces[place + 1]);
     if (sound.margin) { // mp3 の終わりの無音になる所は、次の切れが頭に付けた余分のほうを使う
       if (tail) piece.from -= sound.margin;
       piece.extra = this.pieces[place + 1]?.group === piece.group ? sound.margin : 0;

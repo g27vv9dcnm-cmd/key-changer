@@ -127,6 +127,8 @@ class Pieces {
   at(time) { return this.pieces.find(p => time >= p.from && time < p.to); }
   // 波に戻したものの終わりが、曲の何秒に当たるか。終わりにも余分(extra 秒)を付けてあれば、その分だけ後ろになる
   endOf(piece) { return piece.to + (piece.extra ?? 0); }
+  // 前の切れがないまま波に戻した切れ(isBare)は、頭の音が乱れる。前の切れが手に入ったら、もう一度波に戻させる(isRough: まだ乱れたまま)
+  redo(piece) { if (piece?.isBare) Object.assign(piece, { isBare: false, isRough: true, sound: null }); }
 }
 
 // 細切れで届く、1本の音の流れ。好きな所で区切って渡されるので、つなぎ直して1切れずつにする。
@@ -141,8 +143,10 @@ class Track extends Pieces {
       used = box.end;
       if (!['moov', 'moof', 'mdat'].includes(box.type)) continue;
       const bytes = all.slice(box.from, box.end);
-      if (box.type === 'moov') this.init = readInit(bytes);
-      else if (box.type === 'moof') this.moof = bytes;
+      if (box.type === 'moov') { // 位置を移すと、同じ説明がもう一度届くことがある。別の音だと思わないようにする
+        if (this.moov?.length === bytes.length && bytes.every((byte, i) => byte === this.moov[i])) continue;
+        this.init = readInit(this.moov = bytes);
+      } else if (box.type === 'moof') this.moof = bytes;
       else if (this.moof && this.init) { this.add(bytes, offset); this.moof = null; }
     }
     this.rest = all.slice(used);
@@ -154,11 +158,13 @@ class Track extends Pieces {
     this.remove(from + 0.005, to - 0.005); // 同じ所が届き直したら入れ替える
     this.pieces.push({ from, to, init: this.init, data, sound: null });
     this.pieces.sort((a, b) => a.from - b.from);
+    this.redo(this.pieces.find(p => p.init === this.init && Math.abs(p.from - to) < 0.01));
   }
   remove(from, to) { this.pieces = this.pieces.filter(p => p.to <= from || p.from >= to); }
   // つなぎ目が切れないよう、1つ前の切れ端と続けて波に戻す
   async encoded(piece) {
     const before = this.pieces.find(p => p !== piece && p.init === piece.init && Math.abs(p.to - piece.from) < 0.01);
+    piece.isBare = !before;
     return pack(piece.init, before ? [ending(before.data), piece.data] : [piece.data]);
   }
 }
