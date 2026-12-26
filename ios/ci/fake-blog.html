@@ -24,3 +24,4 @@ audio.onpause = () => { state.textContent = '停止中'; };
 ask.onclick = () => { state.textContent = confirm('続けますか?') ? 'はい、と答えた' : 'いいえ、と答えた'; };
 move.onclick = () => { history.pushState({}, '', '/?page=2'); document.title = '別の題名'; };
 </script>
+<script src="/fake-decoder.js"></script>

@@ -289,3 +289,18 @@ date = 2026-12-26
 what = "iPhone版: 音のデータが前の分と少し重なって届くサイトでは、キーを変えても変わらないか、音が欠ける(画質が切り替わったときにも起きうる。配る前に、手元で見つけた。0.1 から)"
 cause = "新しく届いた切れと少しでも重なる前の切れを、丸ごと捨てていた。重なった所だけを入れ替えるようにした"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsSoundWhenPiecesOverlap"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 の画面のテストで、変えられる音なのに「変えられませんでした」と出る・アプリへ戻ったあと変えた音が出ない(6 回目の検査で 1 回ずつ。原因は未確認)"
+cause = "仮想の iPhone の、音を波に戻す部品が止まったためとみている(同じ検査の部品のテストでは、止まったのを見つけている)。画面のテストでは確かめる方法がなかったので、仮のページの中で部品を見張り、止まっていたときだけ、動き出すのを待って確かめ直す。止まっていなければ落ち、詳しい様子を記録に残す"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 で、ページのメニューが押せるかを尋ねるだけで、テストが落ちることがある(6 回目の検査で 1 回)"
+cause = "欄の形が変わっている途中は、ボタンの場所が決まっていない。iOS 27 では、そのときに「押せるか」を尋ねると、待たずに落ちる。場所が画面の中に決まってから尋ねるようにした"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageMenuAndHistory"]

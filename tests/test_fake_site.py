@@ -52,3 +52,10 @@ def test_answers_while_another_client_stays_silent(port):
         status, body = ask(port, "/media/split/master.m3u8")
     assert status == 200
     assert body.startswith(b"#EXTM3U")
+
+
+def test_pages_watch_the_decoder(port):
+    """動画のページとブログが、音を波に戻す部品の見張り(fake-decoder.js)を読み込める"""
+    assert ask(port, "/fake-decoder.js")[0] == 200
+    for name in ("fake-site.html", "fake-blog.html"):
+        assert 'src="/fake-decoder.js"' in (SITE.parent / name).read_text(encoding="utf-8")

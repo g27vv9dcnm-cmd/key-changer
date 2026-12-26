@@ -22,7 +22,7 @@ import wave
 CI = pathlib.Path(__file__).resolve().parent
 FIXTURES = CI.parent / "KeyChangerTests/Fixtures"
 KINDS = {".mp4": "video/mp4", ".m4s": "video/mp4", ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".ts": "video/mp2t", ".wav": "audio/wav",
-         ".m3u8": "application/vnd.apple.mpegurl", ".bin": "application/octet-stream"}
+         ".m3u8": "application/vnd.apple.mpegurl", ".bin": "application/octet-stream", ".js": "text/javascript; charset=utf-8"}
 # 本物と同じように、ページの外から来たプログラムを厳しく禁じる
 RULES = "script-src 'nonce-test'; worker-src 'self'; require-trusted-types-for 'script'"
 HTML = "text/html; charset=utf-8"
@@ -42,7 +42,7 @@ def make_wave():
 
 
 def load_files():
-    files = {"/picture.mp4": FIXTURES / "picture-fragmented.mp4", "/tone.mp4": FIXTURES / "tone-fragmented.mp4"}
+    files = {"/picture.mp4": FIXTURES / "picture-fragmented.mp4", "/tone.mp4": FIXTURES / "tone-fragmented.mp4", "/fake-decoder.js": CI / "fake-decoder.js"}
     files |= {"/" + path.relative_to(CI).as_posix(): path for path in (CI / "media").rglob("*") if path.is_file()}
     found = {name: (path.read_bytes(), KINDS[path.suffix]) for name, path in files.items()}
     found["/media/tone.wav"] = (make_wave(), KINDS[".wav"])

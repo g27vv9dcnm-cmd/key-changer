@@ -6,6 +6,7 @@ import XCTest
 final class OpenPageTests: XCTestCase {
     private let app = XCUIApplication()
     private var started = Date.now
+    private lazy var screen = app.frame  // 画面の大きさは変わらないので、読むのは 1 回だけ(遅い Mac では、1 回に数秒かかる)
 
     override func setUp() {
         continueAfterFailure = false
@@ -178,11 +179,11 @@ final class OpenPageTests: XCTestCase {
     /// ほかのアプリへ移って戻っても、変えた音がまた出ること
     func testSoundComesBackAfterLeavingApp() {
         openVideo("IIIIIIIIIII")
-        let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
+        let page = app.webViews.firstMatch
         press(page.buttons["再生する"])
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
         for _ in 0..<3 { app.buttons["半音上げる"].tap() }
-        XCTAssertTrue(heard.waitForExistence(timeout: 20), "キーを変えても、変えた音が出ていない")
+        checkHeard("キーを変えても、変えた音が出ていない")
         let trips: [(times: Int, away: UInt32)] = [(1, 3), (2, 12)]
         for (times, away) in trips {
             XCUIDevice.shared.press(.home)
@@ -194,7 +195,7 @@ final class OpenPageTests: XCTestCase {
             let play = app.buttons["再生"]
             if play.waitForExistence(timeout: 3) { play.tap() }
             XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 15), app.debugDescription)
-            XCTAssertTrue(heard.waitForExistence(timeout: 20), "\(times) 回目に戻ったあと、変えた音が出ない: \(app.debugDescription)")
+            checkHeard("\(times) 回目に戻ったあと、変えた音が出ない")
             XCTAssertEqual(label(startingWith: "今のキー"), "今のキー +3")
             checkNoError()
         }
@@ -329,11 +330,11 @@ final class OpenPageTests: XCTestCase {
     /// 聴いた曲は履歴に残り、そこから開けること
     func testPageMenuAndHistory() {
         openVideo("JJJJJJJJJJJ")
-        let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
+        let page = app.webViews.firstMatch
         press(page.buttons["再生する"])
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
         app.buttons["半音上げる"].tap()
-        XCTAssertTrue(heard.waitForExistence(timeout: 20), "キーを変えても、変えた音が出ていない")
+        checkHeard("キーを変えても、変えた音が出ていない")
 
         press(app.buttons["ページのメニュー"])
         press(app.buttons["歌詞を探す"])
@@ -344,7 +345,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 10), app.debugDescription)
         close.tap()
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 5), "歌詞を見ている間に、動画が止まった")
-        XCTAssertTrue(heard.waitForExistence(timeout: 5), "歌詞を見たあと、変えた音が出ない")
+        checkHeard("歌詞を見たあと、変えた音が出ない", within: 5)
 
         press(app.buttons["ページのメニュー"])
         press(app.buttons["映像と音のずれを直す"])
@@ -355,7 +356,7 @@ final class OpenPageTests: XCTestCase {
         app.buttons["直す前に戻す"].tap()
         XCTAssertTrue(app.staticTexts["直していません"].waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["完了"].tap()
-        XCTAssertTrue(heard.waitForExistence(timeout: 10), "ずれを直したあと、変えた音が出ない")
+        checkHeard("ずれを直したあと、変えた音が出ない", within: 10)
 
         press(app.buttons["ページのメニュー"])
         press(app.buttons["お気に入りに入れる"])
@@ -386,7 +387,7 @@ final class OpenPageTests: XCTestCase {
     /// 音の効果: 1 つの点でキーと速さを同時に動かし、いっしょにも変えられること。その間も、変えた音が出ていること
     func testSoundEffects() {
         openVideo("KKKKKKKKKKK")
-        let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
+        let page = app.webViews.firstMatch
         press(page.buttons["再生する"])
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
         app.buttons["操作を大きくする"].tap()
@@ -399,19 +400,19 @@ final class OpenPageTests: XCTestCase {
         center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 40, dy: -40)), withVelocity: .slow, thenHoldForDuration: 0.3)
         let moved = pad.value as? String ?? ""
         XCTAssertTrue(moved.hasPrefix("キー +") && !moved.hasSuffix("速さ 100%"), "右上へ動かしても、高く・速くならない: \(moved)")
-        XCTAssertTrue(heard.waitForExistence(timeout: 20), "点を動かしても、変えた音が出ていない")
+        checkHeard("点を動かしても、変えた音が出ていない")
         XCTAssertTrue(app.staticTexts["音の荒れやすさ: 低い"].exists, app.debugDescription)
         shoot("sound-pad")
 
         let voice = app.switches["声の感じを変えない"].firstMatch
         scroll(to: voice)
         turn("声の感じを変えない")
-        XCTAssertTrue(heard.waitForExistence(timeout: 20), "声の感じを変えないようにすると、変えた音が出ない")
+        checkHeard("声の感じを変えないようにすると、変えた音が出ない")
         turn("速さとキーをいっしょに変える")
         XCTAssertFalse(voice.isEnabled, "いっしょに変えるときは効かないのに、選べる")
         let linked = pad.value as? String ?? ""
         XCTAssertTrue(linked.hasPrefix("キー +") && linked != moved, "速さに合わせた高さにならない: \(linked)")
-        XCTAssertTrue(heard.waitForExistence(timeout: 20), "いっしょに変えると、変えた音が出ない")
+        checkHeard("いっしょに変えると、変えた音が出ない")
         shoot("sound-effects")
 
         // 残りは下にある
@@ -439,7 +440,7 @@ final class OpenPageTests: XCTestCase {
         shoot("sound-more")
         app.buttons["完了"].tap()
         XCTAssertTrue(isGone(pad), "音の効果の画面が閉じない")
-        XCTAssertTrue(heard.waitForExistence(timeout: 20), "効果を重ねると、変えた音が出ない")
+        checkHeard("効果を重ねると、変えた音が出ない")
         XCTAssertTrue(app.buttons["速さとキーを少し上げる"].exists, app.debugDescription)
     }
 
@@ -463,11 +464,41 @@ final class OpenPageTests: XCTestCase {
         XCTAssertNotEqual(row.value as? String, before, "「\(name)」が切り替わらない")
     }
 
-    /// 押せるようになるのを待ってから押す。ページの中の部品は、開いた直後や送っている途中だと、見えていてもまだ押せない
+    /// 押せるようになるのを待ってから押す。ページの中の部品は、開いた直後や送っている途中だと、見えていてもまだ押せない。
+    /// 画面の形が変わっている途中は、部品の場所が決まらず、iOS 27 では、押せるかを尋ねるだけで落ちる。先に、場所が画面の中にあるかを見る
     private func press(_ element: XCUIElement, line: UInt = #line) {
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isHittable == true"), object: element)
-        if XCTWaiter.wait(for: [ready], timeout: 10) != .completed { shoot("cannot-press-\(line)") }  // 原因を調べるための写真
+        let limit = Date.now + 10
+        var isReady = false
+        while !isReady, Date.now < limit {
+            if let place = try? element.snapshot().frame, !place.isEmpty, screen.contains(CGPoint(x: place.midX, y: place.midY)), element.isHittable {
+                isReady = true
+            } else {
+                usleep(300_000)
+            }
+        }
+        if !isReady { shoot("cannot-press-\(line)") }  // 原因を調べるための写真
         element.tap()  // 押せないままなら、ここで落ちる
+    }
+
+    /// アプリが変えた音が、本当に出るのを待つ。
+    /// 仮想の iPhone の、音を波に戻す部品が止まっていたせいで出ないときは、動き出すのを待って、もう一度だけ確かめる
+    private func checkHeard(_ problem: String, within seconds: TimeInterval = 20, line: UInt = #line) {
+        let heard = app.webViews.firstMatch.staticTexts["変えた音が出ている"]
+        if heard.waitForExistence(timeout: seconds) { return }
+        if waitForDecoder(), heard.waitForExistence(timeout: seconds) { return }
+        XCTFail("\(problem)。\(decoderNote.exists ? decoderNote.label : "音の部品は止まっていない")。\(soundNote.exists ? soundNote.label : "詳しい様子はない")", line: line)
+    }
+
+    /// 仮のページ(ci/fake-decoder.js)が、音を波に戻す部品を見張って書く文。一度も止まっていなければ、ない
+    private var decoderNote: XCUIElement { app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '音の部品が止ま'")).firstMatch }
+    private var soundNote: XCUIElement { app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '詳しい様子'")).firstMatch }
+
+    /// このページを開いてから、音を波に戻す部品が止まっていたら、動き出すのを待って true。止まっていなければ、すぐに false
+    private func waitForDecoder() -> Bool {
+        guard decoderNote.exists else { return false }
+        let isBack = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '音の部品が止まった回数'")).firstMatch.waitForExistence(timeout: 240)
+        print("** 仮想の iPhone の、音を波に戻す部品が止まっていた: \(isBack ? "動き出した" : "止まったまま")")
+        return isBack
     }
 
     private func openVideo(_ id: String) {
@@ -531,15 +562,18 @@ final class OpenPageTests: XCTestCase {
         return text == "原曲" ? 0 : Double(text.replacingOccurrences(of: "−", with: "-"))
     }
 
-    /// 5 秒以内に画面から消えたか(同じ働きの命令は、Xcode の版で書き方が違う)
-    private func isGone(_ element: XCUIElement) -> Bool {
+    /// 決めた秒数のうちに、画面から消えたか(同じ働きの命令は、Xcode の版で書き方が違う)
+    private func isGone(_ element: XCUIElement, within seconds: TimeInterval = 5) -> Bool {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        return XCTWaiter.wait(for: [gone], timeout: 5) == .completed
+        return XCTWaiter.wait(for: [gone], timeout: seconds) == .completed
     }
 
-    private func checkNoError() {
+    /// 「変えられませんでした」と出ていないか。部品が止まっていたせいで出たのなら、動き出したあとに、ひとりでに消えること
+    private func checkNoError(line: UInt = #line) {
         let error = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '変えられません'")).firstMatch
-        XCTAssertFalse(error.exists, "変えられる音なのに、変えられないと出ている")
+        guard error.exists else { return }
+        if waitForDecoder(), isGone(error, within: 15) { return }
+        XCTFail("変えられる音なのに、変えられないと出ている。\(decoderNote.exists ? decoderNote.label : "音の部品は止まっていない")", line: line)
     }
 
     private func label(startingWith text: String) -> String {
