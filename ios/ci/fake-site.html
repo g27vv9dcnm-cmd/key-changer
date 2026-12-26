@@ -24,7 +24,10 @@ const isEmbedded = location.pathname.startsWith('/embed/'); // ほかのペー�
 const failed = error => say('失敗: ' + error);
 const quietly = async action => { try { await action(); } catch (error) { console.log(String(error)); } };
 
-if (isEmbedded) document.querySelector('#banner').remove();
+if (isEmbedded) { // 埋め込みの枠の中だけが上下に動くと、iOS 18 では、テストが部品の場所を取り違える
+  document.querySelector('#banner').remove();
+  document.documentElement.style.overflow = 'hidden';
+}
 
 // おすすめの動画が並ぶ、長いページ
 for (let i = 1; i <= (isEmbedded ? 0 : 20); i++) {
@@ -48,9 +51,16 @@ for (let i = 1; i <= (isEmbedded ? 0 : 20); i++) {
   video.src = URL.createObjectURL(source);
   await once(source, 'sourceopen');
   const buffers = ['video/mp4; codecs="avc1.4d401f"', 'audio/mp4; codecs="mp4a.40.2"'].map(type => source.addSourceBuffer(type));
-  for (const [i, path] of ['/picture.mp4', '/tone.mp4'].entries()) {
-    buffers[i].appendBuffer(await (await fetch(path)).arrayBuffer());
-    await once(buffers[i], 'updateend');
+  // 12 秒の見本を何度も並べて、約 4 分の動画にする。遅い Mac で操作している間に、終わりまで進んでしまわないように
+  // (iOS 18 では、終わりまで行くと止まったままになり、くり返しの印を付けてあっても頭へ戻らない)
+  const files = await Promise.all(['/picture.mp4', '/tone.mp4'].map(async path => (await fetch(path)).arrayBuffer()));
+  for (let round = 0, length = 0; round < 20; round++) {
+    for (const [i, file] of files.entries()) {
+      buffers[i].timestampOffset = round * length;
+      buffers[i].appendBuffer(file);
+      await once(buffers[i], 'updateend');
+    }
+    if (round === 0) length = buffers[1].buffered.end(0);
   }
   source.endOfStream();
   video.loop = true;

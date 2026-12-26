@@ -73,7 +73,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 10), app.debugDescription)
 
         // くり返し
-        for _ in 0..<3 { app.buttons["5秒戻る"].tap() }  // 曲の頭まで戻す(見本の曲は 12 秒で頭に戻るため)
+        for _ in 0..<3 { app.buttons["5秒戻る"].tap() }
         app.buttons["ここから"].tap()
         sleep(2)
         app.buttons["ここまで"].tap()

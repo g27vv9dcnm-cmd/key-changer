@@ -235,3 +235,18 @@ date = 2026-12-26
 what = "iPhone版: 自分の曲を止めてまた流すと、約 0.1 秒先に飛ぶ(速さ 200% では約 0.16 秒。自動検査で見つけた。0.2 からあった)"
 cause = "キーと速さを変える部品は、いつも少し先まで曲を読み込んでいる。読み込んだ所を、いま聞こえている所として使っていた"
 tests = ["ios/KeyChangerTests/KeyChangeTests.swift::KeyChangeTests.testPositionFollowsSpeed"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 18 で、仮のサイトの動画が終わりで止まったままになり、アプリへ戻るテストや音の効果のテストが落ちる"
+cause = "仮の動画が 12 秒しかなく、遅い Mac で操作している間に終わりまで進んでいた。iOS 18 の仮想の iPhone では、細切れで届いた動画は、くり返しの印があっても頭へ戻らない。約 4 分の動画にした"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 18 で、ほかのページに埋め込んだ動画の「再生する」を押せずに落ちる"
+cause = "埋め込みの枠の中だけが少し上下に動き、その分(35)だけ、テストが見ている部品の場所がずれていた。枠を高くし、中が動かないようにした"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites"]
