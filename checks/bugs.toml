@@ -254,11 +254,13 @@ tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKe
 [[bug]]
 date = 2026-12-26
 what = "自動検査: iOS 27 の仮想の iPhone で、音を波に戻す部品が何分も返事をしなくなり、その間のテストがまとめて落ちる"
-cause = "仮想の iPhone の中の音の部品が止まり、アプリと関係のないページから頼んでも返事がなくなる(約 3 分で、ひとりでに直る)。別のページで見張り、返事をするようになるのを待ってから測る。測っている間に止まったら、測り直す"
+cause = "仮想の iPhone の中の音の部品が止まり、アプリと関係のないページから頼んでも返事がなくなる(約 3 分で、ひとりでに直る)。別のページで見張り、返事をするようになるのを待ってから測る。測っている間に止まったら、測り直す。ページを開くテストは見張っていなかったので、同じようにした"
 tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP4",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+  "ios/KeyChangerTests/BrowserPageTests.swift::BrowserPageTests.testKeepsKeyWhenOnlyAddressChanges",
+  "ios/KeyChangerTests/BrowserPageTests.swift::BrowserPageTests.testChangesKeyOfEmbeddedVideo",
 ]
 
 [[bug]]

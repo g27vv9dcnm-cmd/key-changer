@@ -15,6 +15,24 @@ final class TestPage {
           content="script-src 'self'; worker-src 'self'; require-trusted-types-for 'script'"><body><video playsinline></video>
         """
 
+    /// 誰も pause() を呼んでいないのに動画が止まったら、その所を <html data-paused-alone> に残す。落ちたときに原因を探すための記録で、合否には使わない
+    private static let notesPauseCalls = """
+        {
+          const { pause } = HTMLMediaElement.prototype;
+          HTMLMediaElement.prototype.pause = function () {
+            if (!this.paused) document.documentElement.dataset.pauseCalled = 1;
+            return pause.call(this);
+          };
+        }
+        """
+    private static let notesPauses = """
+        document.addEventListener("pause", ({ target }) => {
+          const notes = document.documentElement.dataset;
+          if (!notes.pauseCalled && !target.ended && target.readyState) notes.pausedAlone = `${target.currentTime.toFixed(2)} 秒(準備 ${target.readyState}、画面 ${document.visibilityState})`;
+          delete notes.pauseCalled;
+        }, true);
+        """
+
     init() throws {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
@@ -27,6 +45,9 @@ final class TestPage {
         config.userContentController.addUserScript(WKUserScript(source: """
             document.addEventListener("keychanger-test-speed", e => globalThis.pageControls?.speed(e.detail));
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: PageScript.apart))
+        for (script, world) in [(Self.notesPauseCalls, WKContentWorld.page), (Self.notesPauseCalls, PageScript.apart), (Self.notesPauses, PageScript.apart)] {
+            config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+        }
         view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
         PageScript.install(in: config.userContentController, loader: MediaLoader()) { [weak self] sound, frame in
             if frame.isMainFrame { self?.sounds.append(sound) }
@@ -78,7 +99,9 @@ final class TestPage {
                 problem = error
             }
             let wasStuck = await DecoderWatch.shared.stop()
-            print("MEASURE", text ?? "\(String(describing: problem))", sounds, playings.map { "\($0.isPlaying) \($0.song)" })
+            let pausedAlone = try? await view.callAsyncJavaScript("return document.documentElement.dataset.pausedAlone ?? ''", contentWorld: world) as? String
+            print("MEASURE", text ?? "\(String(describing: problem))", sounds, playings.map { "\($0.isPlaying) \($0.song)" },
+                  pausedAlone.map { $0.isEmpty ? "" : "誰も止めていないのに、動画が止まった: \($0)" } ?? "")
             if wasStuck, triesLeft > 0, let again = reopen {
                 triesLeft -= 1
                 print("MEASURE 測っている間に、音を波に戻す部品が止まっていたので、測り直す")
