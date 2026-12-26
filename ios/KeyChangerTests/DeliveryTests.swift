@@ -149,7 +149,8 @@ final class DeliveryTests: XCTestCase {
     func testStartsWithoutGapWhenDataIsSlow() async throws {
         struct Result: Decodable { let startTook, quietest, wobble: Double?; let gaps: Int? }
         for (options, world) in [("src=/media/ts/index.m3u8", PageScript.apart), ("tag=audio&src=/media/cbr.mp3", PageScript.apart),
-                                 ("src=/media/head.mp4", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+                                 ("src=/media/head.mp4", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page),
+                                 ("how=mse&short&src=/media/mixed.mp4", PageScript.page)] { // 続きが、鳴らし始めたすぐあとに届く
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("slow-start-check", in: world)
             XCTAssertNotNil(result.startTook, "\(options): 変えた音が鳴らない")

@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 音や動画を 1 つだけ鳴らすページ。/play?src=場所&tag=audio&how=mse&late&preload=none&autoplay -->
+<!-- 音や動画を 1 つだけ鳴らすページ。/play?src=場所&tag=audio&how=mse&late(または short)&preload=none&autoplay -->
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>テストの音</title>
 <body>
 <script>
@@ -22,13 +22,17 @@ async function feed(url) {
       await once(buffer, 'updateend');
     }
   };
-  if (options.has('late')) { // 途中から聴き始めたときのように、初めの細切れ(約 2 秒)は、そこへ戻ったときに届く
-    const view = new DataView(data.buffer), parts = [];
-    for (let at = 0; at < data.length; at += view.getUint32(at)) if (String.fromCharCode(...data.subarray(at + 4, at + 8)) === 'moof') parts.push(at);
+  const view = new DataView(data.buffer), parts = []; // 細切れ(約 2 秒ずつ)の始まりの場所
+  for (let at = 0; at < data.length; at += view.getUint32(at)) if (String.fromCharCode(...data.subarray(at + 4, at + 8)) === 'moof') parts.push(at);
+  if (options.has('late')) { // 途中から聴き始めたときのように、初めの細切れは、そこへ戻ったときに届く
     await put(0, parts[0]);
     await put(parts[1], data.length);
     while (!(media.seeking && media.currentTime < 2 && media.currentTime > 0)) await new Promise(r => setTimeout(r, 20));
     await put(0, parts[1]); // 位置を移すと、中身の説明(moov)も、もう一度届くことがある
+  } else if (options.has('short')) { // 通信が遅いときのように、初めの細切れだけがすぐに届き、続きは、1.2 秒まで再生したときに届く
+    await put(0, parts[1]);
+    for (const from = performance.now(); media.currentTime < 1.2 && performance.now() - from < 15000;) await new Promise(r => setTimeout(r, 20));
+    await put(parts[1], data.length);
   } else await put(0, data.length);
   source.endOfStream();
 }

@@ -11,7 +11,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 何秒先まで用意しておくか(ahead)と、1回に作る長さ(size。100 サンプル単位)。
   // 動かしている間は、高さの変化がすぐ聞こえるように、短く区切って直前に作る。
   const STEADY = { ahead: 1.2, size: 134, every: 100 }, SLIDING = { ahead: 0.25, size: 18, every: 40 };
-  const NEAR = 0.6;       // 何秒先の分まで波に戻せたら、鳴らし始めるか。1 つ用意するのにかかる時間(slowness)の分だけ、もっと先まで待つ
+  // 何秒先の分まで波に戻せたら、鳴らし始めるか。1 回に作る長さ(0.3 秒)に足りない端数は鳴らせず、作るのにも時間がかかるので、
+  // その分のゆとりを見る。1 つ用意するのにかかる時間(slowness)の分だけ、もっと先まで待つ
+  const NEAR = 0.8;
   const FADE = 0.02;      // 切り替えるときに音を重ねる長さ(秒)
   const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
   const RATE = 44100;     // 音を扱う細かさ(1秒あたりのサンプル数)
@@ -292,6 +294,13 @@ function keyEngine({ current, trackOf, silence, tell }) {
     run.offTimes = context.currentTime <= run.startAt || Math.abs(off) <= MAX_DRIFT ? 0 : isSame ? run.offTimes + 1 : 1;
     run.off = off;
   }
+  // 鳴らし始めるのに足りる分が、手元にあるか。細切れで届く動画では、続きがまだ届いていないことがある。
+  // 届いてから波に戻すのでは、すぐに音がなくなって途切れるので、少し待つ。いつまでも待たず、2 秒たったら、ある分だけで始める。
+  function hasEnough(track, video) {
+    const until = video.currentTime + (NEAR + slowness) * Math.max(video.playbackRate, 1);
+    return track.isAll() || track.pieces.some(p => p.to >= Math.min(until, video.duration - 0.1))
+      || (waitingSince !== null && performance.now() - waitingSince > 2000);
+  }
   const playedOut = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate < context.currentTime + 0.05;
 
   function rest() { // 元の音に戻す
@@ -362,7 +371,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       const next = track && context.state === 'running' && begin(video, track);
       if (next && (extend(next) || next.made > 0)) { end(run, fadeIn(next)); run = next; hush(video); }
       else rest();
-    } else if (!run && track && context.state === 'running' && isMoving()) {
+    } else if (!run && track && context.state === 'running' && isMoving() && hasEnough(track, video)) {
       const next = begin(video, track);
       if (next && (extend(next) || next.made > 0)) {
         run = next;
