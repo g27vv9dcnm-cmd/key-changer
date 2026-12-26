@@ -15,6 +15,7 @@ import pathlib
 import re
 import ssl
 import sys
+import time
 import urllib.parse
 import wave
 
@@ -58,7 +59,9 @@ class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition("?")
         host = self.headers.get("Host", "").split(":")[0]
-        if path in self.files:
+        if path == "/media/radio.mp3":
+            self.send_radio()
+        elif path in self.files:
             self.reply_file(*self.files[path])
         elif host == "media.test" and path in ("/play", "/empty"):
             self.reply(200, (CI / "fake-player.html").read_bytes(), HTML)
@@ -79,6 +82,23 @@ class Site(http.server.BaseHTTPRequestHandler):
             self.reply(200, b"<p>frame", "text/html")
         else:
             self.reply(404)
+
+    def send_radio(self):
+        """終わりのない、ラジオのような音。長さを伝えず、鳴る速さに合わせて送り続ける"""
+        data, second = self.files["/media/cbr.mp3"][0][512:], 12000  # 1 秒は 96kbps で 12000 バイト
+        self.send_response(200)
+        self.send_header("Content-Type", KINDS[".mp3"])
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            self.wfile.write(data[:second * 5])
+            for i in range(5, 120):
+                start = i * second % (len(data) - second)
+                self.wfile.write(data[start:start + second])
+                time.sleep(1)
+        except OSError:
+            pass  # 聴くのをやめた
 
     def reply_file(self, data, kind):
         """「何バイト目から何バイト目まで」と頼まれたら、そこだけを返す"""

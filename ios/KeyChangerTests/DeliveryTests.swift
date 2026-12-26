@@ -96,9 +96,18 @@ final class DeliveryTests: XCTestCase {
 
     /// 生放送は、変えられない理由を知らせて、元の音のままにする
     func testTellsThatLiveSoundCannotChange() async throws {
-        try await page.open("https://media.test/play?src=/media/ts/live.m3u8")
+        try await checkLive("src=/media/ts/live.m3u8")
+    }
+
+    /// 終わりのない mp3(ネットのラジオ)も同じ
+    func testTellsThatRadioCannotChange() async throws {
+        try await checkLive("tag=audio&src=/media/radio.mp3")
+    }
+
+    private func checkLive(_ options: String) async throws {
+        try await page.open("https://media.test/play?" + options)
         let muted = try await page.view.callAsyncJavaScript("""
-            const media = document.querySelector("video");
+            const media = document.querySelector("video, audio");
             await media.play();
             keyShift.set(3);
             for (let i = 0; i < 100 && keyShift.status.problem === null; i++) await new Promise(r => setTimeout(r, 100));

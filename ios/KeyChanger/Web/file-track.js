@@ -25,6 +25,7 @@ function cut(count, time) {
 }
 
 async function openTrack(url, media) {
+  if (media.duration === Infinity) throw new Refusal('live', '終わりがありません'); // ラジオなど。取りに行くと、いつまでも終わらない
   const file = new RemoteFile(url), head = await file.read(0, 65536);
   if (['ftyp', 'styp', 'moov', 'mdat', 'free', 'skip', 'wide'].includes(letters(head, 4, 4))) return openMp4(file);
   const text = new TextDecoder().decode(head.subarray(0, 64)).trimStart();
@@ -173,7 +174,6 @@ class VaryingMp3 extends Pieces {
 // ---- そのほか(wav・flac など)は、丸ごと波に戻す ----
 
 async function openWhole(file, media) {
-  if (!Number.isFinite(media.duration)) throw new Refusal('live', '長さが決まっていません');
   if (media.duration > 900) throw new Refusal('failed', `長すぎます(${Math.round(media.duration)} 秒)`);
   const data = await file.readAll(), track = new FarPieces([{ from: 0, to: media.duration, isWhole: true }]);
   track.encoded = async () => data.slice();
