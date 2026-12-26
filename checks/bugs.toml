@@ -177,3 +177,9 @@ date = 2026-12-26
 what = "iPhone版: 曲の終わりの直前だけ、元のキーに戻る(約 0.1 秒。Bluetooth のイヤホンでは約 0.4 秒)。1曲リピートでは、曲が終わるたびに聞こえる(配る前に見つけた。0.1 からあった)"
 cause = "少し先の分まで音を作っておくのに、曲の終わりより後ろの分は「まだ届いていない」と見なして、作れずに元の音へ戻していた"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsKeyUntilEnd"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 音を波に戻す部品の返事が遅いか来ないと、元の音も消えたまま、いつまでも無音になる。原曲キーに戻しても直らない(自動検査で見つけた。0.1 からあった)"
+cause = "部品の返事を、時間を決めずに待っていた。待っている間は、元の音へ戻す働きも止まっていた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testOriginalSoundReturnsWhenDecoderHangs"]

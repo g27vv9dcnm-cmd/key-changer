@@ -16,7 +16,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
   const RATE = 44100;     // 音を扱う細かさ(1秒あたりのサンプル数)
 
-  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, busy = false, starts = 0;
+  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, starts = 0;
   let isLoud = true;           // ページから見て、音が出ているはずか
   let offset = 0;              // 音を、映像より何秒早く出すか(本人が合わせた分。負の値なら遅く出す)
   const quiet = new Set();     // ここで元の音を消した相手
@@ -63,8 +63,14 @@ function keyEngine({ current, trackOf, silence, tell }) {
   let decoder = null;
   const toWave = async (track, piece) => {
     const data = await track.encoded(piece);
+    if (!data) return null;
     decoder ??= new OfflineAudioContext(2, 1, RATE);
-    return data && decoder.decodeAudioData(data.buffer);
+    const mine = decoder;
+    let limit;
+    const silent = new Promise((_, fail) => { limit = setTimeout(() => fail(new Error('音を波に戻す部品が、返事をしない')), 8000); });
+    try { return await Promise.race([mine.decodeAudioData(data.buffer), silent]); }
+    catch (error) { if (decoder === mine) decoder = null; throw error; } // 次は、新しい部品で試す
+    finally { clearTimeout(limit); }
   };
 
   // 波に戻す部品は、初めて使うときだけ起動に時間がかかる。再生が始まったら、キーを変える前に1度だけ動かしておく
@@ -240,12 +246,13 @@ function keyEngine({ current, trackOf, silence, tell }) {
     || (plan === STEADY && run.semitones !== semitones) || hasNewLead(run)
     || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run);
 
-  async function tick() {
+  const wantsOriginal = () => (semitones === 0 && plan === STEADY) || document.querySelector('.ad-showing') !== null;
+
+  async function tick(isCancelled) {
     const video = current();
     for (const other of [...quiet]) if (other !== video && !other.paused) unhush(other);
     if (video) measurePace(video);
-    const isOriginal = (semitones === 0 && plan === STEADY) || document.querySelector('.ad-showing');
-    if (isOriginal) {
+    if (wantsOriginal()) {
       if (run || quiet.size) rest();
       waitingSince = null;
       const track = video && trackOf(video, false);
@@ -259,6 +266,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const track = trackOf(video, true);
     if (track?.problem) { rest(); waitingSince = null; report(track.problem); return; }
     if (context && isStuck()) await dropContext();
+    if (isCancelled()) return;
     if (!context) prepareContext();
     if (context.state !== 'running') context.resume().catch(note);
     if (track) {
@@ -267,6 +275,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
         const now = video.currentTime; // 待っている間にも動画は進む
         if (piece.to <= now - 1 || piece.from >= now + 6) { piece.sound = null; piece.ready = null; } // 使わない所の波は捨てる
         else if (mustWait && piece.to > now - 0.2 && piece.from < now + NEAR * Math.max(video.playbackRate, 1)) await decode(track, piece);
+        if (isCancelled()) return;
       }
       decodeNext(track, video.currentTime);
     }
@@ -292,12 +301,23 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (performance.now() - waitingSince > patience) { unhush(video); report('failed'); }
   }
 
+  let turn = null; // いま進めている回。since: 変えた音が聞こえなくなってからの時刻
   async function safeTick() {
-    if (busy) return;
-    busy = true;
-    try { await tick(); }
-    catch (error) { note(error); if (context) rest(); report('failed'); }
-    busy = false;
+    if (turn) { watchOver(); return; }
+    const mine = turn = { since: performance.now() };
+    try { await tick(() => turn !== mine); }
+    catch (error) { note(error); if (turn === mine) { rest(); report('failed'); } }
+    if (turn === mine) turn = null;
+  }
+  // 音を波に戻す部品の返事が遅いときや来ないときに、無音のまま待ち続けない。待つのをやめて、元の音に戻す。
+  // 返事が来れば、次の回で、変えた音に移る。
+  function watchOver() {
+    const isUnwanted = wantsOriginal(), now = performance.now();
+    if (run && !playedOut(run)) turn.since = now;
+    if (!isUnwanted && now - turn.since < 4000) return;
+    turn = null;
+    rest();
+    if (!isUnwanted) report('failed');
   }
   function change(value, next) {
     semitones = value;

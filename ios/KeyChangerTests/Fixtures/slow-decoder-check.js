@@ -1,0 +1,39 @@
+// 音を波に戻す部品が、返事をしなくなったときのふるまいを測る。再生できる動画か音声が 1 つあるページで動かす。
+//   hidden   … 変えた音が鳴っている間、元の音を消しているか
+//   restored … 返事が来なくなってから、元の音が戻るまで(ミリ秒)
+//   original … 返事が来ない間に原曲キーに戻して、元の音が戻るまで
+//   again    … 部品が直ってから、変えた音がまた鳴るまで
+// どれも、戻らなければ null。
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const media = document.querySelector('video, audio'), result = {};
+const until = async (is, ms) => { for (const from = performance.now(); performance.now() - from < ms; await sleep(20)) if (is()) return Math.round(performance.now() - from); return null; };
+const clean = document.createElement('iframe');
+document.body.append(clean); // ページと同じ場所では muted を差し替えてあるので、まっさらなページから、本当の状態を読む道具を借りる
+const isMuted = Object.getOwnPropertyDescriptor(clean.contentWindow.HTMLMediaElement.prototype, 'muted');
+const isQuiet = () => isMuted.get.call(media), isRunning = () => keyShift.status.running;
+
+media.loop = true;
+await media.play();
+keyShift.set(3);
+result.started = await until(isRunning, 30000) !== null;
+await until(isQuiet, 2000);
+result.hidden = isQuiet();
+
+const decode = BaseAudioContext.prototype.decodeAudioData;
+const breakDecoder = () => { BaseAudioContext.prototype.decodeAudioData = () => new Promise(() => {}); };
+const repairDecoder = () => { BaseAudioContext.prototype.decodeAudioData = decode; };
+
+breakDecoder();
+media.currentTime = 10; // まだ波に戻していない所
+await sleep(100);
+result.restored = await until(() => !isQuiet(), 12000);
+repairDecoder();
+result.again = await until(() => isRunning() && isQuiet(), 20000);
+
+breakDecoder();
+media.currentTime = 1;
+await sleep(500);
+keyShift.set(0);
+result.original = await until(() => !isQuiet(), 5000);
+repairDecoder();
+return JSON.stringify(result);

@@ -122,6 +122,20 @@ final class DeliveryTests: XCTestCase {
         XCTAssertFalse(page.sounds.contains(.failed), "作り直している間に、変えられないと知らせた")
     }
 
+    /// 音を波に戻す部品が返事をしなくなっても、無音のままにせず、元の音に戻す。部品が直れば、また変えた音を鳴らす
+    func testOriginalSoundReturnsWhenDecoderHangs() async throws {
+        struct Result: Decodable { let started, hidden: Bool; let restored, again, original: Double? }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("slow-decoder-check", in: world)
+            XCTAssertTrue(result.started && result.hidden, "\(options): 変えた音が鳴らない")
+            XCTAssertLessThan(try XCTUnwrap(result.restored, "\(options): 部品が返事をしない間、ずっと無音のまま"), 6000)
+            XCTAssertNotNil(result.again, "\(options): 部品が直っても、変えた音が鳴らない")
+            XCTAssertLessThan(try XCTUnwrap(result.original, "\(options): 原曲キーに戻しても、元の音が戻らない"), 1000)
+        }
+        XCTAssertTrue(page.sounds.contains(.failed), "変えられなかったことを知らせていない")
+    }
+
     /// 5 秒戻る・進むのあと、動画の時計が動き出すまで待って、1 回だけ鳴らし始める(同じ所が二重に聞こえない)
     func testSoundStartsOnceAfterSkip() async throws {
         struct Frozen: Decodable { let starts: Int; let peakWhileFrozen, drift: Double; let waited: Double? }
