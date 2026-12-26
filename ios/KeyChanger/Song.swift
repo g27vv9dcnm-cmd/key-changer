@@ -11,6 +11,26 @@ struct Song: Equatable {
     var bookmark: Data?
 }
 
+/// 続けて流す曲。場所の控えだけを持ち、順番が来たら開く
+struct QueuedSong: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    let bookmark: Data
+
+    init(title: String, bookmark: Data) {
+        self.title = title
+        self.bookmark = bookmark
+    }
+
+    /// 場所の控えを作れないファイルなら nil
+    init?(_ source: URL) {
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        guard let bookmark = try? source.bookmarkData() else { return nil }
+        self.init(title: source.deletingPathExtension().lastPathComponent, bookmark: bookmark)
+    }
+}
+
 enum SongError: LocalizedError, Equatable {
     case unreadable
     case empty

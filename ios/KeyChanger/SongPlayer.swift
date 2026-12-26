@@ -33,10 +33,19 @@ final class SongPlayer: Playback {
         didSet {
             remember()
             guard repeatMode != oldValue, isPlaying else { return }
-            pause()
+            halt()
             play()
         }
     }
+
+    /// 続けて流す曲。1 曲だけ開いているときは空
+    private(set) var queue: [QueuedSong] = []
+    /// いまの曲が、続けて流す曲の何番目か(0 から)
+    private(set) var place: Int?
+    /// 最後の曲のあと、最初の曲へ戻るか
+    var repeatsQueue = false
+    /// 次の曲の用意ができたら、すぐ鳴らすか。用意している間に止めたら、鳴らさない
+    @ObservationIgnored private var isContinuing = false
 
     @ObservationIgnored private let graph = KeyChangeGraph()
     @ObservationIgnored private var file: AVAudioFile?
@@ -74,6 +83,8 @@ final class SongPlayer: Playback {
             // コピーに時間がかかっても画面が固まらないよう、裏で行う
             let newSong = try await Task.detached { try importSong() }.value
             try load(newSong)
+            queue = []
+            place = nil
         } catch {
             show(error)
         }
@@ -81,7 +92,7 @@ final class SongPlayer: Playback {
 
     func load(_ newSong: Song) throws {
         guard let newFile = try? AVAudioFile(forReading: newSong.url) else { throw SongError.unreadable }
-        pause()
+        halt()
         graph.engine.stop()
         if let old = song, old.url != newSong.url { try? FileManager.default.removeItem(at: old.url) }
         graph.connect(format: newFile.processingFormat)
@@ -108,6 +119,58 @@ final class SongPlayer: Playback {
         book?.remember(currentSong)
     }
 
+    // MARK: - 続けて流す
+
+    /// 選んだファイルを開く。何曲かあれば、名前の順に続けて流す
+    func open(_ sources: [URL]) async {
+        if sources.count == 1 { return await open(sources[0]) }
+        let sorted = sources.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        await change(to: sorted.compactMap { QueuedSong($0) }, at: 0, step: 1, plays: false)
+    }
+
+    func play(at place: Int) async { await change(to: queue, at: place, step: 1, plays: true) }
+    func next() async { await move(1, plays: isPlaying) }
+    func previous() async { await move(-1, plays: isPlaying) }
+
+    /// 次(step が 1)や前(-1)の曲があるか
+    func hasSong(_ step: Int) -> Bool {
+        guard let place else { return false }
+        return repeatsQueue || queue.indices.contains(place + step)
+    }
+
+    private func move(_ step: Int, plays: Bool) async {
+        if let place, hasSong(step) { await change(to: queue, at: place + step, step: step, plays: plays) }
+    }
+
+    /// 一覧の start 番目を開く。開けない曲は飛ばし、step の向きに次を試す。どれも開けなければ、いまの曲を残す。
+    private func change(to list: [QueuedSong], at start: Int, step: Int, plays: Bool) async {
+        guard !isLoading else { return }
+        isLoading = true
+        isContinuing = plays
+        errorMessage = nil
+        defer { isLoading = false }
+        var skipped = "", isOpen = false
+        for i in 0..<list.count where !isOpen {
+            var index = start + step * i
+            if repeatsQueue { index = (index + list.count) % list.count }
+            guard list.indices.contains(index) else { break }
+            let item = list[index]
+            do {
+                let newSong = try await Task.detached { try SongImporter.importSong(from: item.bookmark) }.value
+                try load(newSong)
+                queue = list
+                place = index
+                isOpen = true
+            } catch {
+                skipped += "「\(item.title)」"
+            }
+        }
+        if !skipped.isEmpty { errorMessage = skipped + "は開けなかったので、飛ばしました。" }
+        if list.isEmpty { show(SongError.unreadable) }
+        if isOpen && isContinuing { play() }
+        isContinuing = false
+    }
+
     // MARK: - 再生
 
     func togglePlay() { isPlaying ? pause() : play() }
@@ -130,6 +193,11 @@ final class SongPlayer: Playback {
     }
 
     func pause() {
+        isContinuing = false
+        halt()
+    }
+
+    private func halt() {
         guard isPlaying else { return }
         startFrame = currentFrame
         stopNode()
@@ -142,7 +210,8 @@ final class SongPlayer: Playback {
         if wasPlaying { stopNode() }
         let frame = AVAudioFramePosition(seconds * file.processingFormat.sampleRate)
         startFrame = min(max(frame, 0), file.length)
-        if wasPlaying && (startFrame < file.length || repeatMode != .off) { play() }
+        guard wasPlaying else { return }
+        if startFrame < file.length || repeatMode != .off { play() } else { finished() }
     }
 
     /// 5 秒戻る・進むなど、いまの位置から動かす
@@ -188,6 +257,7 @@ final class SongPlayer: Playback {
         stopNode()
         graph.engine.pause()
         startFrame = file.length
+        if hasSong(1) { Task { await move(1, plays: true) } }
     }
 
     // MARK: - 電話やイヤホンへの対応
@@ -206,9 +276,17 @@ final class SongPlayer: Playback {
         })
         // 音の出口が変わり、再生エンジンが自動で止まった
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: graph.engine, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pause() }
+            MainActor.assumeIsolated { self?.halt() }
         })
     }
+
+    #if DEBUG
+    /// 画面の確認に使う、名前だけの一覧
+    func showSampleQueue(_ titles: [String]) {
+        queue = titles.map { QueuedSong(title: $0, bookmark: Data()) }
+        place = 0
+    }
+    #endif
 
     deinit {
         observers.forEach(NotificationCenter.default.removeObserver)

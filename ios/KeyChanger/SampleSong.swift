@@ -37,6 +37,7 @@ enum SampleSong {
             player.key = KeyChange(3)
             player.speed = Speed(percent: 85)
             player.seek(to: 21)
+            player.showSampleQueue(["サンプル曲", "とても長い名前の曲(ピアノとバイオリンのための見本)フルサイズ", "3曲目"])
         } catch {
             player.show(error)
         }

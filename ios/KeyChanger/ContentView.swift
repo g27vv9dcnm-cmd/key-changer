@@ -71,19 +71,20 @@ private struct FileView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("iPhoneの中にある曲を、キー(音の高さ)と速さを変えて聴けます。")
+                    Text("iPhoneの中にある曲を、キー(音の高さ)と速さを変えて聴けます。何曲か選ぶと、名前の順に続けて流せます。")
                         .foregroundStyle(Theme.muted)
                     if let message = player.errorMessage { ErrorCard(message: message) }
                     pickButton
                     if let song = player.song { PositionCard(player: player, book: book, song: song) }
+                    if !player.queue.isEmpty { QueueCard(player: player) }
                 }
                 .padding()
             }
             if player.song != nil { ControlPanel(playback: player, place: .underSong) }
         }
-        .fileImporter(isPresented: $isPicking, allowedContentTypes: [.audio]) { result in
+        .fileImporter(isPresented: $isPicking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let url): Task { await player.open(url) }
+            case .success(let urls): Task { await player.open(urls) }
             case .failure(let error): player.show(error)
             }
         }
@@ -149,6 +150,60 @@ private struct PositionCard: View {
         }
         .padding()
         .background(Theme.card, in: .rect(cornerRadius: 14))
+    }
+}
+
+/// 続けて流す曲の一覧。押すと、その曲から流す
+private struct QueueCard: View {
+    let player: SongPlayer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("続けて流す曲(\((player.place ?? 0) + 1)/\(player.queue.count))")
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(Theme.text)
+            HStack(spacing: 8) {
+                button("前の曲", "backward.end.fill", isEnabled: player.hasSong(-1)) { Task { await player.previous() } }
+                button("次の曲", "forward.end.fill", isEnabled: player.hasSong(1)) { Task { await player.next() } }
+                button("全部くり返す", "repeat", isOn: player.repeatsQueue) { player.repeatsQueue.toggle() }
+            }
+            ForEach(Array(player.queue.enumerated()), id: \.element.id) { place, song in
+                Button { Task { await player.play(at: place) } } label: { row(song, isCurrent: place == player.place) }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(place == player.place ? .isSelected : [])
+            }
+        }
+        .padding()
+        .background(Theme.card, in: .rect(cornerRadius: 14))
+    }
+
+    private func row(_ song: QueuedSong, isCurrent: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: isCurrent ? "speaker.wave.2.fill" : "music.note")
+                .foregroundStyle(isCurrent ? Theme.accent : Theme.muted)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            Text(song.title)
+                .fontWeight(isCurrent ? .bold : .regular)
+                .foregroundStyle(Theme.text)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(.rect)
+    }
+
+    private func button(_ name: String, _ symbol: String, isEnabled: Bool = true, isOn: Bool = false,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(isOn ? Theme.accentText : isEnabled ? Theme.accent : Theme.muted.opacity(0.5))
+                .background(isOn ? Theme.accent : Theme.accentSoft, in: .rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
