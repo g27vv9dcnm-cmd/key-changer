@@ -423,3 +423,12 @@ date = 2026-12-27
 what = "自動検査: iOS 18 の画面のテストが、「写真を撮れない(Failed to get screenshot: Timed out)」と出て落ちる(9 回目の検査で 1 本)"
 cause = "遅い Mac で、画面の写真が 1 分以内に撮れなかった。直後に撮れた写真では、アプリはキー +3 で正しく鳴っていた。写真は、あとで人が見るためのもので、合格の条件ではない。撮れなかったときは記録に残して先へ進む。ほかの失敗と、写真の色で確かめるテスト(checkPageShowsThrough)は、これまでどおり落ちる"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 26 の画面のテストが 60 分の時間切れになり、どのテストで止まったのかも分からない(9 回目の検査)"
+cause = "原因は不明(再現待ち)。記録が GitHub に残らなかった。準備と組み立ては前の回と同じ速さで、画面の操作だけが 50 分たっても終わらず、そのあとの写真の片付け(ふつうは 7〜39 秒)も 4 分以上終わらなかったので、Mac そのものが固まったとみている。次に起きたら場所が分かるように、1 本のテストに 10 分の上限を付け、過ぎたらそのテストを落として次へ進ませる"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testTypeAddressAndChangeKey",
+  "ios/KeyChangerUITests/RandomTapsTests.swift::RandomTapsTests.testUsualOrder",
+]

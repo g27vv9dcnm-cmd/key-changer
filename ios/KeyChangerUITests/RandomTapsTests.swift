@@ -12,6 +12,7 @@ final class RandomTapsTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        TimeLimit.start(name)
     }
 
     /// 落ちたときの画面を残して、あとで原因を調べられるようにする
@@ -21,6 +22,7 @@ final class RandomTapsTests: XCTestCase {
     }
 
     override func tearDown() {
+        TimeLimit.stop()
         guard let testRun, testRun.totalFailureCount > 0 else { return }
         for line in history.suffix(20) { print("でたらめ操作 直前: \(line)") }
     }

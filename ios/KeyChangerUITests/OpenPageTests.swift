@@ -11,6 +11,7 @@ final class OpenPageTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         started = .now
+        TimeLimit.start(name)
         app.launch()
     }
 
@@ -18,6 +19,7 @@ final class OpenPageTests: XCTestCase {
     override func tearDown() {
         let smaller = app.buttons["操作を小さくする"]
         if app.state == .runningForeground, smaller.exists, smaller.isHittable { smaller.tap() }
+        TimeLimit.stop()
     }
 
     /// 落ちたときの画面を残して、あとで原因を調べられるようにする
@@ -677,6 +679,25 @@ final class OpenPageTests: XCTestCase {
         print("** \(name): \(Int(Date.now.timeIntervalSince(started))) 秒")
         savePicture(name)
     }
+}
+
+/// 1 本のテストが 10 分たっても終わらなければ、そこで落とし、次のテストへ進ませる(遅い Mac でも、いままでで長くて 8 分)。
+/// 上限がないと、どこか 1 か所で止まっただけで仕事ごと時間切れになり、どのテストで止まったのかも分からない(9 回目の検査の iOS 26)
+enum TimeLimit {
+    private static var alarm: DispatchWorkItem?
+
+    static func start(_ test: String) {
+        alarm?.cancel()
+        let bell = DispatchWorkItem {
+            print("** \(test) が、10 分たっても終わらない")
+            fflush(stdout)
+            fatalError("\(test) が、10 分たっても終わらない")
+        }
+        alarm = bell
+        DispatchQueue.global().asyncAfter(deadline: .now() + 600, execute: bell)
+    }
+
+    static func stop() { alarm?.cancel() }
 }
 
 /// 写真を撮れなかったときに、Xcode が出す文
