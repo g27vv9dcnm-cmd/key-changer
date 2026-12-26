@@ -66,6 +66,11 @@ enum PageScript {
     }
 }
 
+extension SoundEffects {
+    /// key-engine.js の effects に渡す書き方
+    var script: String { "{ isLinked: \(isLinked) }" }
+}
+
 extension Repeat {
     /// page-controls.js に渡す書き方
     var script: String {

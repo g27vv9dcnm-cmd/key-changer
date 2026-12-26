@@ -1,31 +1,37 @@
 import AVFoundation
 
-/// 「曲を鳴らす部品 → キーと速さを変える部品 → 出口」のつなぎ方。再生とテストで同じものを使う。
+/// 「曲を鳴らす部品 → テープのように速く回す部品 → キーと速さを変える部品 → 出口」のつなぎ方。再生とテストで同じものを使う。
 @MainActor
 final class KeyChangeGraph {
     let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
+    private let tape = AVAudioUnitVarispeed()
     private let pitch = AVAudioUnitTimePitch()
 
     init() {
-        engine.attach(player)
-        engine.attach(pitch)
+        for part: AVAudioNode in [player, tape, pitch] { engine.attach(part) }
+        update()
     }
 
     /// 曲の形式(サンプリング周波数とチャンネル数)に合わせてつなぐ
     func connect(format: AVAudioFormat) {
-        engine.connect(player, to: pitch, format: format)
+        engine.connect(player, to: tape, format: format)
+        engine.connect(tape, to: pitch, format: format)
         engine.connect(pitch, to: engine.mainMixerNode, format: format)
     }
 
-    /// 速さは変えず、高さだけを変える。再生中でも変えられる。
-    var key = KeyChange(0) {
-        didSet { pitch.pitch = key.cents }
-    }
+    // どれも、再生中でも変えられる
+    var key = KeyChange(0) { didSet { update() } }
+    var speed = Speed(percent: 100) { didSet { update() } }
+    var effects = SoundEffects() { didSet { update() } }
 
-    /// 高さは変えず、速さだけを変える。再生中でも変えられる。
-    var speed = Speed(percent: 100) {
-        didSet { pitch.rate = Float(speed.rate) }
+    private func update() {
+        // いっしょに変えるときは、テープのように回すだけにする。高さを作り直さないので、音が悪くならない。
+        tape.rate = effects.isLinked ? Float(speed.rate) : 1
+        tape.bypass = !effects.isLinked
+        // ふだんは、高さと速さを別々に変える
+        pitch.rate = effects.isLinked ? 1 : Float(speed.rate)
+        pitch.pitch = effects.isLinked ? 0 : key.cents
     }
 
     /// いまの再生。始めた位置と、くり返す範囲。

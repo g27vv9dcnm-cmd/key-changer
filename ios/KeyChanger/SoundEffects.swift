@@ -1,0 +1,65 @@
+import Foundation
+
+/// キーと速さのほかの、音の変え方。曲ごとに覚える。初めは、どれも使わない。
+struct SoundEffects: Codable, Equatable {
+    /// 速さとキーをいっしょに変える。テープを速く回したときのように、速さのとおりに高さも変わる
+    var isLinked = false
+
+    var isOff: Bool { self == SoundEffects() }
+
+    fileprivate enum CodingKeys: String, CodingKey {
+        case isLinked
+    }
+}
+
+extension SoundEffects {
+    /// 前の版が書いた記録も読めるように、どの項目も、なくてもよいことにする
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        isLinked = try saved.decodeIfPresent(Bool.self, forKey: .isLinked) ?? false
+    }
+}
+
+extension Speed {
+    /// テープをこの速さで回したときの、音の高さ
+    var tapeKey: KeyChange { KeyChange(position * 12) }
+
+    /// テープを回して、その高さにする速さ
+    init(tapeKey key: KeyChange) { self.init(position: key.semitones / 12) }
+}
+
+/// 操作部分から、キーと速さを選ぶ。いっしょに変えるときは、もう片方もそろえる。
+extension Playback {
+    func choose(_ key: KeyChange) {
+        if effects.isLinked { choose(Speed(tapeKey: key)) } else { self.key = key }
+    }
+
+    func choose(_ speed: Speed) {
+        self.speed = speed
+        if effects.isLinked { key = speed.tapeKey }
+    }
+
+    /// 次の半音(direction は +1 か -1)
+    func stepKey(_ direction: Double) {
+        let next = key.nextSemitone(direction)
+        // 速さは 1% ずつなので、遅いときは、次の半音がいまと同じ速さになることがある。そのときも、少しは動かす。
+        if effects.isLinked, Speed(tapeKey: next) == speed { fineTune(direction) } else { choose(next) }
+    }
+
+    /// 細かく合わせる。ふだんは半音の 0.1、いっしょに変えるときは速さの 1%
+    func fineTune(_ direction: Double) {
+        if effects.isLinked { choose(Speed(percent: speed.percent + Int(direction))) } else { key = key.fineTuned(direction) }
+    }
+
+    /// キーを動かす部品に、指が触れたか離れたか。触れたら、いまの高さのまま用意を始める。離したら、画面に出ている高さで止める。
+    func slide(_ isTouching: Bool) {
+        isSlidingKey = isTouching
+        if effects.isLinked { choose(speed) } else { key = isTouching ? key : key.rounded }
+    }
+
+    /// 速さとキーをいっしょに変えるかを選ぶ。速さを変えてあれば速さに、まだなら、いまのキーに合わせる。
+    func link(_ isLinked: Bool) {
+        effects.isLinked = isLinked
+        if !isLinked { key = key.rounded } else if speed == Speed(percent: 100) { choose(key) } else { choose(speed) }
+    }
+}

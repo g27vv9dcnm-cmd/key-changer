@@ -14,12 +14,13 @@ struct SavedSong: Codable, Identifiable, Equatable {
     var source: Source
     var key = KeyChange(0)
     var speed = Speed(percent: 100)
+    var effects = SoundEffects()
     var repeatMode = Repeat.off
     var lastUsed: Date
     var isFavorite = false
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case id, title, source, key, speed, repeatMode, lastUsed, isFavorite
+        case id, title, source, key, speed, effects, repeatMode, lastUsed, isFavorite
     }
 }
 
@@ -32,6 +33,7 @@ extension SavedSong {
         source = try saved.decode(Source.self, forKey: .source)
         key = try saved.decode(KeyChange.self, forKey: .key)
         speed = try saved.decode(Speed.self, forKey: .speed)
+        effects = try saved.decodeIfPresent(SoundEffects.self, forKey: .effects) ?? SoundEffects()
         repeatMode = try saved.decode(Repeat.self, forKey: .repeatMode)
         lastUsed = try saved.decode(Date.self, forKey: .lastUsed)
         isFavorite = try saved.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
@@ -81,7 +83,7 @@ final class SongBook {
 
     /// 曲の設定を覚える。何も変えていない曲は、新しくは足さない。お気に入りの印は、前のまま。
     func remember(_ song: SavedSong) {
-        let isAsItIs = song.key == KeyChange(0) && song.speed == Speed(percent: 100) && song.repeatMode == .off
+        let isAsItIs = song.key == KeyChange(0) && song.speed == Speed(percent: 100) && song.effects.isOff && song.repeatMode == .off
         let old = self.song(song.id)
         if isAsItIs && old == nil { return }
         var song = song

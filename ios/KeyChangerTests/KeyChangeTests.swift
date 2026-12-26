@@ -87,14 +87,33 @@ final class KeyChangeTests: XCTestCase {
         }
     }
 
+    /// 速さとキーをいっしょに変えると、テープを速く回したときのように、速さのとおりに高さも変わること
+    func testLinkedSpeedChangesPitchToo() async throws {
+        for percent in [50, 85, 137, 200] {
+            let rate = Double(percent) / 100, name = "\(percent)%"
+            let output = try await render([(440, 1), (660, 1), (440, 1)], seconds: 2.7 / rate) {
+                $0.effects.isLinked = true
+                $0.speed = Speed(percent: percent)
+                $0.key = KeyChange(5)  // いっしょに変えるときは、使わない
+            }
+            let changes = pitchChanges(in: output, between: 440 * rate, and: 660 * rate)
+            print("MEASURE いっしょに \(name): \(changes)")
+            guard changes.count == 2 else { XCTFail("\(name): 切り替わりが 2 回のはずが \(changes)"); continue }
+            XCTAssertEqual(changes[1] - changes[0], 1 / rate, accuracy: 0.03, name)
+            let middle = (changes[0] + changes[1]) / 2
+            assertPitch(output, from: middle - 0.1, to: middle + 0.1, near: 660 * rate, sampleRate: 44_100, name)
+        }
+    }
+
     /// 位置は、鳴らした時間 × 速さで進むこと
     func testPositionFollowsSpeed() async throws {
-        for percent in [50, 100, 200] {
+        for (percent, isLinked) in [(50, false), (100, false), (200, false), (50, true), (200, true)] {
             _ = try await render([(440, 4)], seconds: 1.5) {
+                $0.effects.isLinked = isLinked
                 $0.speed = Speed(percent: percent)
             } atEnd: { graph, seconds in
                 let position = Double(try XCTUnwrap(graph.position, "位置が分からない")) / 44_100
-                print("MEASURE 位置 \(percent)%: \(position)、鳴らした時間 \(seconds)")
+                print("MEASURE 位置 \(percent)% \(isLinked): \(position)、鳴らした時間 \(seconds)")
                 // 速さを変える部品が少し先まで読み込むので、そのぶん(約 0.1 秒)だけ先の位置になる
                 XCTAssertEqual(position, seconds * Double(percent) / 100, accuracy: 0.15, "\(percent)%")
             }

@@ -28,6 +28,13 @@ final class SongPlayer: Playback {
         }
     }
 
+    var effects = SoundEffects() {
+        didSet {
+            graph.effects = effects
+            remember()
+        }
+    }
+
     /// 再生中に変えたら、いまの位置から新しいくり返し方で鳴らし直す
     var repeatMode = Repeat.off {
         didSet {
@@ -110,7 +117,7 @@ final class SongPlayer: Playback {
     var currentSong: SavedSong? {
         guard let song, song.contentID != nil, let bookmark = song.bookmark, let songID else { return nil }
         return SavedSong(id: songID, title: song.title, source: .file(bookmark: bookmark),
-                         key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now)
+                         key: key, speed: speed, effects: effects, repeatMode: repeatMode, lastUsed: .now)
     }
 
     /// いまの曲の設定をマイキー帳に残す

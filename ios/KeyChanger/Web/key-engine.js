@@ -19,6 +19,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, starts = 0;
   let isLoud = true;           // ページから見て、音が出ているはずか
   let offset = 0;              // 音を、映像より何秒早く出すか(本人が合わせた分。負の値なら遅く出す)
+  let effects = {};            // キーのほかの変え方(下の effects() を参照)
   const quiet = new Set();     // ここで元の音を消した相手
   const watched = new WeakSet();
   let lastError = null;
@@ -136,14 +137,21 @@ function keyEngine({ current, trackOf, silence, tell }) {
     return { left, right };
   }
 
+  // いくつの半音ずらして作るか。再生速度を変えて鳴らすぶんの高さは、先に打ち消しておく。
+  // 速さとキーをいっしょに変えるときは、打ち消さない。作り直さずに速く(遅く)鳴らすだけなので、音が悪くならない。
+  function shiftFor(rate) {
+    const shift = effects.isLinked ? 0 : semitones - 12 * Math.log2(rate);
+    return Math.abs(shift) < 1e-6 ? 0 : shift;
+  }
+
   // 耳に届くまでに遅れる分(Bluetooth など。iOS 18.4 から分かる)と、本人が合わせた分だけ、先を鳴らす
   const early = () => (context.outputLatency || 0) + offset;
 
   // 動画のいまの位置に合わせて、音量 0 のまま鳴らし始める用意をする。聞こえるようにするのは fadeIn。
   function begin(video, track) {
     const sampleRate = context.sampleRate, rate = video.playbackRate, delay = 0.08;
-    const shifter = new PitchShifter(sampleRate);
-    shifter.setSemitones(semitones - 12 * Math.log2(rate)); // 再生速度を変えて鳴らすぶんの高さを、先に打ち消しておく
+    const shifter = new PitchShifter(sampleRate), shift = shiftFor(rate);
+    shifter.setSemitones(shift);
     shifter.reset();
     const latency = Math.round(shifter.latency), warm = shifter.N;
     const startAt = Math.ceil((context.currentTime + delay) * sampleRate) / sampleRate;
@@ -157,9 +165,21 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const gain = new GainNode(context, { gain: 0 });
     starts++;
     gain.connect(master);
-    // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
-    const chunk = Math.round(rate * 100) * plan.size;
-    return { video, track, semitones, plan, chunk, rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, sources: new Set() };
+    return { video, track, shift, effects, plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, sources: new Set() };
+  }
+  // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
+  const chunkFor = rate => Math.round(rate * 100) * plan.size;
+
+  // 指で動かしている間に速さが変わったら、鳴らし直さず、次に作る分から変える(鳴らし直しが続くと、音が細かく途切れる)
+  function followSlide(run) {
+    if (run.plan !== SLIDING) return;
+    const rate = run.video.playbackRate;
+    if (run.rate !== rate) {
+      run.startAt += run.made * run.chunk / run.rate / context.sampleRate;
+      run.first += run.made * run.chunk;
+      Object.assign(run, { made: 0, rate, chunk: chunkFor(rate) });
+    }
+    run.shifter.setSemitones(shiftFor(rate));
   }
 
   // いまから予約しても確実に間に合う、一番早い時刻(時計は baseLatency くらいずつ飛び飛びに進む)
@@ -167,6 +187,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   // 決めた長さ(ahead)になるまで作り足す。作れなければ false。
   function extend(run) {
+    followSlide(run);
     const { sampleRate } = context, { chunk } = run, length = chunk / run.rate / sampleRate;
     while (run.startAt + run.made * length < context.currentTime + run.plan.ahead) {
       const when = run.startAt + run.made * length, sound = read(run, run.readFrom, chunk, when - context.currentTime < run.plan.ahead / 3);
@@ -242,11 +263,12 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
 
   // いまの音を作り直す必要があるか
-  const isStale = (run, video, track) => run.video !== video || run.track !== track || run.plan !== plan || run.rate !== video.playbackRate
-    || (plan === STEADY && run.semitones !== semitones) || hasNewLead(run)
+  const isStale = (run, video, track) => run.video !== video || run.track !== track || run.plan !== plan || run.effects !== effects
+    || (plan === STEADY && (run.rate !== video.playbackRate || run.shift !== shiftFor(run.rate))) || hasNewLead(run)
     || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run);
 
-  const wantsOriginal = () => (semitones === 0 && plan === STEADY) || document.querySelector('.ad-showing') !== null;
+  const isAsItIs = () => plan === STEADY && (effects.isLinked ? (current()?.playbackRate ?? 1) === 1 : semitones === 0);
+  const wantsOriginal = () => isAsItIs() || document.querySelector('.ad-showing') !== null;
 
   async function tick(isCancelled) {
     const video = current();
@@ -326,8 +348,6 @@ function keyEngine({ current, trackOf, silence, tell }) {
       clearInterval(timer);
       timer = setInterval(safeTick, plan.every);
     }
-    // 動かしている間は、鳴っている音の高さをそのまま変える
-    if (plan === SLIDING && run?.plan === SLIDING) run.shifter.setSemitones(semitones - 12 * Math.log2(run.rate));
     safeTick();
   }
   change(0, STEADY);
@@ -340,6 +360,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
     renew() { reported = null; waitingSince = null; },
     // 音を映像より何秒早く出すか
     lead(value) { if (offset !== value) { offset = value; safeTick(); } },
+    // キーのほかの変え方。使わないものは書かなくてよい
+    //   isLinked … 速さとキーをいっしょに変える(テープを速く回したときのように、速さのとおりに高さも変わる。set の高さは使わない)
+    effects(value) { if (JSON.stringify(effects) !== JSON.stringify(value)) { effects = value; safeTick(); } },
     // ページの消音ボタンに合わせる
     loud(value) { isLoud = value; if (master) master.gain.value = value ? 1 : 0; },
     note,

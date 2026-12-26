@@ -40,6 +40,13 @@ final class BrowserPage: NSObject, Playback {
         }
     }
 
+    var effects = SoundEffects() {
+        didSet {
+            sendKey()
+            remember()
+        }
+    }
+
     var repeatMode = Repeat.off {
         didSet {
             sendRepeat()
@@ -189,7 +196,7 @@ final class BrowserPage: NSObject, Playback {
 
     var currentSong: SavedSong? {
         source.map { SavedSong(id: $0.id, title: songTitle ?? $0.fallbackTitle, source: $0,
-                               key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now) }
+                               key: key, speed: speed, effects: effects, repeatMode: repeatMode, lastUsed: .now) }
     }
 
     /// いまの曲の設定をマイキー帳に残す
@@ -268,6 +275,7 @@ final class BrowserPage: NSObject, Playback {
             guard let self, self.isOpen else { return }
             let script = """
                 globalThis.keyShift?.lead(\(self.lead.seconds));
+                globalThis.keyShift?.effects(\(self.effects.script));
                 globalThis.keyShift?.\(self.isSlidingKey ? "slide" : "set")(\(self.key.semitones))
                 """
             // 音の届き方によって、受け持つ場所が違う。どちらにも伝える。
@@ -286,7 +294,7 @@ final class BrowserPage: NSObject, Playback {
             キー変更 \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))
             iOS \(UIDevice.current.systemVersion)
             ページ \(webView.url?.host() ?? "なし")\(frame == nil ? "" : " の中の \(frame?.securityOrigin.host ?? "?")")
-            キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)
+            キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)、効果 \(effects.script)
             \(page ?? "音の情報なし")
             \(apart ?? "音の情報なし")
             """
