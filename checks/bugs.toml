@@ -189,3 +189,12 @@ date = 2026-12-26
 what = "自動検査: にせのサイトの返事が、ときどき何十秒も止まり、動画が始まらない・位置を移すと動かないなど、アプリと関係のない所で落ちる"
 cause = "暗号のあいさつを、受け付けの係が 1 人で待っていた。iPhone が先につないでおくだけで黙っている通信が 1 つあると、ほかのすべての返事が止まった。あいさつは、相手ごとの係で行うようにした"
 tests = ["tests/test_fake_site.py::test_answers_while_another_client_stays_silent"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 音のデータが届くのが遅いとき(通信が遅い、端末が忙しい)、キーを変えて鳴り始めた約 1 秒後に、音が途切れる(自動検査で見つけた。0.2 からあった)"
+cause = "0.6 秒先の分まで用意できたら、すぐ鳴らし始めていた。次の切れの用意にそれより長くかかると、間に合わなかった。用意にかかった時間を測り、その分だけ先まで用意してから鳴らし始めるようにした"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
+]

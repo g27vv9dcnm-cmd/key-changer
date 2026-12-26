@@ -136,6 +136,19 @@ final class DeliveryTests: XCTestCase {
         XCTAssertTrue(page.sounds.contains(.failed), "変えられなかったことを知らせていない")
     }
 
+    /// 音のデータが届くのが遅くても、キーを変えたあとの音が途切れない(足りるだけ用意ができてから鳴らし始める)
+    func testStartsWithoutGapWhenDataIsSlow() async throws {
+        struct Result: Decodable { let startTook, quietest, wobble: Double?; let gaps: Int? }
+        for (options, world) in [("src=/media/ts/index.m3u8", PageScript.apart), ("tag=audio&src=/media/cbr.mp3", PageScript.apart),
+                                 ("src=/media/head.mp4", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("slow-start-check", in: world)
+            XCTAssertNotNil(result.startTook, "\(options): 変えた音が鳴らない")
+            XCTAssertEqual(result.gaps, 0, "\(options): 鳴り始めたあと、変えた音が止まっている")
+            XCTAssertGreaterThan(try XCTUnwrap(result.quietest, options), 0.5, "\(options): 鳴り始めたあと、音が途切れている")
+        }
+    }
+
     /// 5 秒戻る・進むのあと、動画の時計が動き出すまで待って、1 回だけ鳴らし始める(同じ所が二重に聞こえない)
     func testSoundStartsOnceAfterSkip() async throws {
         struct Frozen: Decodable { let starts: Int; let peakWhileFrozen, drift: Double; let waited: Double? }

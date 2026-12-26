@@ -11,7 +11,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 何秒先まで用意しておくか(ahead)と、1回に作る長さ(size。100 サンプル単位)。
   // 動かしている間は、高さの変化がすぐ聞こえるように、短く区切って直前に作る。
   const STEADY = { ahead: 1.2, size: 134, every: 100 }, SLIDING = { ahead: 0.25, size: 18, every: 40 };
-  const NEAR = 0.6;       // 何秒先の分まで波に戻せたら、鳴らし始めるか
+  const NEAR = 0.6;       // 何秒先の分まで波に戻せたら、鳴らし始めるか。1 つ用意するのにかかる時間(slowness)の分だけ、もっと先まで待つ
   const FADE = 0.02;      // 切り替えるときに音を重ねる長さ(秒)
   const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
   const RATE = 44100;     // 音を扱う細かさ(1秒あたりのサンプル数)
@@ -81,11 +81,17 @@ function keyEngine({ current, trackOf, silence, tell }) {
     toWave(track, track.pieces[0]).catch(note).finally(() => { isWarm = true; });
   }
 
+  // 1 つの切れを用意するのに、最近かかった時間(秒)。通信が遅いときや端末が忙しいときに長くなる。
+  // 次の切れが間に合うだけの分を持ってから鳴らし始めないと、すぐに足りなくなって、音が途切れる。
+  let slowness = 0;
+
   // 1切れを音の波に戻す。前の切れの端が付いていてもよいように、終わりの位置でそろえる。
   function decode(track, piece) {
     if (piece.sound) return piece.sound;
+    const from = performance.now();
     const sound = piece.sound = (async () => {
       const buffer = await toWave(track, piece);
+      slowness = Math.max((performance.now() - from) / 1000, slowness / 2);
       if (!buffer || piece.sound !== sound) return; // 戻している間に、要らなくなったか、やり直すことになった
       if (piece.isWhole) piece.to = buffer.duration;
       piece.isRough = false;
@@ -274,7 +280,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       for (const piece of track.pieces) {
         const now = video.currentTime; // 待っている間にも動画は進む
         if (piece.to <= now - 1 || piece.from >= now + 6) { piece.sound = null; piece.ready = null; } // 使わない所の波は捨てる
-        else if (mustWait && piece.to > now - 0.2 && piece.from < now + NEAR * Math.max(video.playbackRate, 1)) await decode(track, piece);
+        else if (mustWait && piece.to > now - 0.2 && piece.from < now + (NEAR + slowness) * Math.max(video.playbackRate, 1)) await decode(track, piece);
         if (isCancelled()) return;
       }
       decodeNext(track, video.currentTime);
