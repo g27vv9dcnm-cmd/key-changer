@@ -133,9 +133,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
       if (at < 0) { done += Math.min(-at, count - done); continue; }
       const piece = track.at((at + 0.5) / rate);
       if (!piece) {
-        const next = track.pieces.find(p => p.from > at / rate); // 曲の頭や切れ目のごく短い隙間は、無音として扱う
+        // 曲の頭や切れ目のごく短い隙間は、無音として扱う。ただし、次の切れの正しい始まりは、波に戻すまで分からないことがあるので、それを待つ
+        const next = track.pieces.find(p => p.from > at / rate);
         if (!next && (track.isAll() || at / rate > video.duration - 0.1)) break;
-        if (!next || next.from - at / rate > 0.1) return null;
+        if (!next || next.from - at / rate > 0.1 || (!next.ready && !isUrgent)) return null;
         done += Math.min(Math.max(Math.round(next.from * rate) - at, 1), count - done);
         continue;
       }

@@ -105,6 +105,18 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 次の切れの正しい始まりが、データを読むまで分からないとき(mp3 の HLS)も、切れ目で音が途切れないこと
+    func testNoGapBeforeNextPieceIsRead() async throws {
+        struct Result: Decodable { let started: Bool; let wobble, quietest, seconds: Double? }
+        try await page.open("https://media.test/empty")
+        let library = ["pv-shifter", "sound-shaper", "key-engine"].map { PageScript.load($0) }.joined(separator: "\n")
+        let result: Result = try await page.measure("gap-check", after: library, in: PageScript.apart)
+        XCTAssertTrue(result.started, "変えた音が鳴らない")
+        XCTAssertGreaterThan(try XCTUnwrap(result.seconds), 1.5, "切れ目の先まで録れていない")
+        XCTAssertLessThan(try XCTUnwrap(result.wobble), 0.02, "切れ目で波が乱れている")
+        XCTAssertGreaterThan(try XCTUnwrap(result.quietest), 0.8, "切れ目で音が途切れている")
+    }
+
     /// 途中から聴き始めて前へ戻っても、始めに用意した所とのつなぎ目で、音が乱れないこと
     func testJoinsSmoothlyAfterGoingBack() async throws {
         struct Result: Decodable { let started: Bool; let tries: Int; let wobble: Double?; let sizes: String? }

@@ -220,3 +220,12 @@ date = 2026-12-26
 what = "iPhone版: 続きのデータがまだ届いていないときにキーを変えると、鳴り始めた約 1 秒後に、音が約 0.6 秒途切れる(自動検査で見つけた)"
 cause = "手元に届いている分を用意できたら、すぐ鳴らし始めていた。続きがまだ届いていないことは見ていなかった。足りる分が届くまで、長くて 2 秒待ってから鳴らし始めるようにした"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: mp3 が細切れで届く配信(HLS)で、約 10 回に 1 回、つなぎ目の音がごく短く抜ける(自動検査で見つけた)"
+cause = "mp3 の切れは、一覧に書かれた時刻より約 0.03 秒早く始まり、それはデータを読むまで分からない。読む前に、見かけのすき間を「もともと無音の所」として作ってしまうことがあった。次の切れを読み終えるのを待つようにした"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testNoGapBeforeNextPieceIsRead",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
+]
