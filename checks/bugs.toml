@@ -121,3 +121,9 @@ date = 2026-12-26
 what = "iPhone版: 曲のいちばん最後のつなぎ目で、音が一瞬ずれる(配る前に見つけた。iPhone だけで起きる)"
 cause = "最後の音には、余った無音を切るための短い長さが書いてある。iPhone はそれを使わずに丸ごと波に戻すので、終わりでそろえるとずれていた"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothly"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 操作が 1 行だけのとき、区間リピートが入っていると分からず、動画が勝手に 0:00 へ戻るように見える"
+cause = "くり返し中の表示と「やめる」が、操作を大きくしたときだけ出ていた。設定は曲ごとに覚えるので、開き直しても続いていた"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSmallPanelShowsAndStopsRepeat"]

@@ -29,6 +29,7 @@ struct ControlPanel<Model: Playback>: View {
         VStack(spacing: 8) {
             handle
             if isSmall {
+                if playback.repeatMode != .off { repeatStatus }
                 HStack(spacing: 12) {
                     playButton(size: 44)
                     keyRow
@@ -186,11 +187,8 @@ struct ControlPanel<Model: Playback>: View {
             }
             .accessibilityLabel("1曲をくり返す")
         } else {
-            softButton("やめる") {
-                picker.clear()
-                playback.repeatMode = .off
-            }
-            .accessibilityLabel("区間のくり返しをやめる")
+            softButton("やめる", action: stopRepeat)
+                .accessibilityLabel("区間のくり返しをやめる")
         }
         softButton(from.map { "\($0.clock)から" } ?? "ここから", isOn: from != nil) {
             mark { picker.markStart(at: $0, current: playback.repeatMode) }
@@ -200,6 +198,27 @@ struct ControlPanel<Model: Playback>: View {
             mark { picker.markEnd(at: $0, current: playback.repeatMode) }
         }
         .accessibilityLabel(part.map { "\($0.to.clock)まで。押すと、いまの位置に変える" } ?? "ここまで")
+    }
+
+    /// 1 行だけのときに、くり返し中だと知らせる。気づかないと、曲が勝手に戻るように見える
+    private var repeatStatus: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "repeat").foregroundStyle(Theme.accent).accessibilityHidden(true)
+            Text(part.map { "\($0.from.clock)〜\($0.to.clock)をくり返し中" } ?? "1曲をくり返し中")
+                .font(.subheadline.bold().monospacedDigit())
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            softButton("やめる", action: stopRepeat)
+                .frame(width: 88)
+                .accessibilityLabel("くり返しをやめる")
+        }
+    }
+
+    private func stopRepeat() {
+        picker.clear()
+        playback.repeatMode = .off
     }
 
     private func mark(_ choose: @escaping (TimeInterval) -> Repeat?) {

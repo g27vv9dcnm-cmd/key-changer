@@ -52,19 +52,18 @@ struct BrowserView: View {
                 iconButton("戻る", "chevron.left", isEnabled: page.canGoBack, action: page.goBack)
                 iconButton("進む", "chevron.right", isEnabled: page.canGoForward, action: page.goForward)
             }
-            TextField("URLか、探したい言葉", text: $text)
-                .textFieldStyle(.roundedBorder)
-                .keyboardType(.webSearch)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.go)
-                .focused($isTyping)
-                .onSubmit { open(text) }
-                // 触れたら全部を選び、そのまま打てば入れ替わるようにする
-                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
-                    let field = note.object as? UITextField
-                    DispatchQueue.main.async { field?.selectAll(nil) }
+            HStack(spacing: 0) {
+                addressField
+                if !text.isEmpty {
+                    Button(action: clearAddress) {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted).frame(width: 36, height: 40).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("入力を全部消す")
                 }
+            }
+            .background(Theme.card, in: .rect(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.track))
             PasteButton(payloadType: String.self) { strings in
                 guard let pasted = strings.first else { return }
                 Task { @MainActor in open(pasted) }
@@ -80,6 +79,30 @@ struct BrowserView: View {
         }
         .padding(.horizontal, page.isOpen && !isTyping ? 4 : 16)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private var addressField: some View {
+        TextField("URLか、探したい言葉", text: $text)
+            .textFieldStyle(.plain)
+            .padding(.leading, 8)
+            .frame(minHeight: 40)
+            .keyboardType(.webSearch)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.go)
+            .focused($isTyping)
+            .onSubmit { open(text) }
+            // 触れたら全部を選び、そのまま打てば入れ替わるようにする
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                let field = note.object as? UITextField
+                DispatchQueue.main.async { field?.selectAll(nil) }
+            }
+    }
+
+    /// 長い URL も 1 回で全部消し、そのまま次の URL を入れられるようにする
+    private func clearAddress() {
+        text = ""
+        isTyping = true
     }
 
     private var menu: some View {

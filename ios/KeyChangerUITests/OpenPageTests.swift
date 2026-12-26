@@ -147,6 +147,50 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(keySlider.waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    /// 操作が 1 行だけのときも、くり返し中だと分かり、その場で止められること。
+    /// 気づかないと、動画が勝手に最初へ戻るように見える
+    func testSmallPanelShowsAndStopsRepeat() {
+        openVideo("HHHHHHHHHHH")
+        app.webViews.buttons["再生する"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["操作を大きくする"].tap()
+        XCTAssertTrue(app.buttons["ここまで"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(2)
+        app.buttons["ここまで"].tap()  // これだけを押すと、曲の頭からここまでをくり返す
+        let stopInLarge = app.buttons["区間のくり返しをやめる"]
+        XCTAssertTrue(stopInLarge.waitForExistence(timeout: 5), app.debugDescription)
+
+        app.buttons["操作を小さくする"].tap()
+        let status = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'をくり返し中'")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "1 行のときに、くり返し中だと分からない")
+        XCTAssertTrue(status.label.hasPrefix("0:00〜"), status.label)
+        sleep(1)
+        shoot("small-repeating")
+        XCTAssertLessThan((app.frame.maxY - panelTop) / app.frame.height, 0.25, "操作が画面をふさぎすぎている")
+        app.buttons["くり返しをやめる"].tap()
+        XCTAssertTrue(isGone(status), "やめても、くり返し中と出ている")
+        app.buttons["操作を大きくする"].tap()
+        XCTAssertTrue(app.buttons["ここまで"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(stopInLarge.exists, "くり返しが止まっていない")
+    }
+
+    /// 上の欄は、「×」を 1 回押すだけで全部消え、そのまま新しい URL を入れられること
+    func testClearsWholeAddressAtOnce() {
+        open("https://blog.test/second?a=long-long-long-long-long-long-address", showing: "次の記事")
+        let field = app.textFields.firstMatch, clear = app.buttons["入力を全部消す"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5), "欄を空にするボタンがない")
+        shoot("address")
+        clear.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "消したあと、続けて打てない")
+        XCTAssertEqual(field.value as? String, field.placeholderValue, "全部は消えていない")
+        XCTAssertFalse(clear.exists, "空なのに、消すボタンが出ている")
+        shoot("address-cleared")
+        field.typeText("blog.test")
+        app.buttons["開く"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["テストのブログ"].waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertEqual(field.value as? String, "https://blog.test/")
+    }
+
     /// ページの検索の欄に文字を打つとき、キーの操作がキーボードの上へせり上がって、ページを隠さないこと
     func testPageStaysVisibleWhileTyping() {
         openVideo("FFFFFFFFFFF")
