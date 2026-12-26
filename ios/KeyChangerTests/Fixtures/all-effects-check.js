@@ -51,7 +51,7 @@ for (let tries = 1; tries <= 3; tries++) {
   result.quietest = Math.min(...sizes);
   result.usual = sizes.sort((a, b) => a - b)[sizes.length >> 1];
   result.restarts = keyShift.status.starts - starts;
-  result.drift = keyShift.drift;
+  result.drift = await steadyDrift();
   result.tries = tries;
   if (result.restarts === 0) break;
 }

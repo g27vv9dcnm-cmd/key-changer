@@ -26,15 +26,15 @@ keyShift.effects({ isLinked: true });
 await sleep(700);
 result.plain = !isRunning();
 for (const rate of [1.25, 0.8, 2, 0.5]) {
-  for (let tries = 1, isClean = false; tries <= 3 && !isClean; tries++) { // 測っている間に合わせ直した回は、測り直す
+  for (let tries = 1, isClean = false; tries <= 3 && !isClean; tries++) { // 測っている間に合わせ直した回と、音の時計が止まった回は、測り直す
     media.currentTime = 0.5;
     media.playbackRate = rate;
     await until(() => isRunning() && !media.seeking && media.currentTime > 0.6, 15000);
     await sleep(900);
-    const { starts } = keyShift.status;
+    const { starts } = keyShift.status, lag = watchClock();
     await sleep(600);
-    const step = { rate, tries, ...await measure(), drift: keyShift.drift, time: media.currentTime };
-    isClean = keyShift.status.starts === starts && media.currentTime < 5.8;
+    const step = { rate, tries, lag: lag(), ...await measure(), drift: keyShift.drift, time: media.currentTime };
+    isClean = keyShift.status.starts === starts && isSteady(step.lag) && media.currentTime < 5.8;
     if (isClean || tries === 3) result.steps.push(step);
   }
 }

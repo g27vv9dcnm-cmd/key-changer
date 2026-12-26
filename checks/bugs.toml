@@ -325,3 +325,13 @@ date = 2026-12-26
 what = "自動検査: 測っている途中で動画がひとりでに止まると、テストが永久に待ち続け、残りのテストが 1 つも動かないまま 40 分の時間切れになる(6 回目の検査、iOS 26 の部品のテスト)"
 cause = "「再生位置が決めた所に来るまで待つ」くり返しに、上限がなかった。180 秒で待つのをやめ、動画の様子(止まった所・届いているデータの範囲など)を書いて、そのテストだけを落とすようにした。動画が止まった原因は、まだ分からない(iOS 27 でも 1 回。アプリは止めていない)。次に起きたら、この記録で調べる"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testGivesUpWhenCheckNeverEnds"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 18 の部品のテストが、「映像とずれている」と出て、ときどき落ちる(5 回目に 1 本、7 回目に 2 本。毎回違うテスト)"
+cause = "遅い Mac で、音の出口の時計が 0.1〜0.2 秒止まることがある(7 回目の記録では、1.5 秒待つ間に 1.34 秒しか進んでいない)。その分だけ音が遅れ、アプリは 0.3 秒ほどで合わせ直すが、合わせ直す前を測っていた。測る間に時計が何秒遅れたかを記録に残し、0.03 秒より遅れたときだけ、3 回まで測り直す。毎回遅れるときや、時計が遅れていないのにずれるときは、今までどおり落ちる"
+tests = [
+  "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testM4A",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLS",
+]

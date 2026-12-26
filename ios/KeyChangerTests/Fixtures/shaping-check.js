@@ -10,12 +10,12 @@ await sleep(700);
 result.plain = !isRunning();
 keyShift.effects({ bass: 6 });
 result.starts = await until(isRunning, 15000);
-await sleep(900);
+await sleep(700);
 const { context } = keyShift.output, meter = new AnalyserNode(context, { fftSize: 8192 }), wave = new Float32Array(meter.fftSize);
 const quick = new AnalyserNode(context, { fftSize: 1024 }), short = new Float32Array(quick.fftSize); // 短い途切れも見つけられるように
 keyShift.output.connect(meter);
 keyShift.output.connect(quick);
-await sleep(400);
+result.drift = await steadyDrift();
 const loudness = () => { quick.getFloatTimeDomainData(short); return Math.sqrt(short.reduce((sum, v) => sum + v * v, 0) / short.length); };
 const pitch = () => {
   const zero = [];
@@ -25,7 +25,6 @@ const pitch = () => {
 };
 result.usual = loudness();
 result.hz = pitch();
-result.drift = keyShift.drift;
 
 // 忙しい Mac では、効果と関係なく、映像とのずれを合わせ直すことがある。そのときは、3 回まで測り直す
 for (let tries = 1; tries <= 3 && result.restarts !== 0; tries++) {

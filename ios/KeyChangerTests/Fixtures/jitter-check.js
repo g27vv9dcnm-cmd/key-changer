@@ -23,7 +23,8 @@ async function watch(change, clean) {
   if (media.currentTime > 6) { media.currentTime = 1; await until(() => !media.seeking && keyShift.status.running, 10000); await sleep(1500); } // 曲の終わりを通らないように
   const before = keyShift.status.starts;
   change();
-  await sleep(3000);
+  await sleep(2400);
+  await steadyDrift(); // 残りの 0.6 秒。音の時計が止まっていたら、アプリが合わせ直すまで待つ
   const starts = keyShift.status.starts - before;
   clean();
   return { starts, drift: keyShift.drift, running: keyShift.status.running };

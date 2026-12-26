@@ -141,7 +141,7 @@ final class TestPage {
     /// 測っている間に、仮想の iPhone の部品が止まっていたら(DecoderWatch)、ページを開き直して、初めから測り直す
     func measure<Result: Decodable>(_ check: String, after library: String = "", arguments: [String: Any] = [:],
                                     in world: WKContentWorld) async throws -> Result {
-        let source = try library + "\n" + String(contentsOf: Self.fixture(check, "js"), encoding: .utf8)
+        let source = try [library, Self.script("common"), Self.script(check)].joined(separator: "\n")
         var triesLeft = 2
         while true {
             DecoderWatch.shared.start()
@@ -168,6 +168,8 @@ final class TestPage {
             return try JSONDecoder().decode(Result.self, from: Data(try XCTUnwrap(text).utf8))
         }
     }
+
+    private static func script(_ name: String) throws -> String { try String(contentsOf: fixture(name, "js"), encoding: .utf8) }
 
     static func fixture(_ name: String, _ kind: String) throws -> URL {
         try XCTUnwrap(Bundle(for: TestPage.self).url(forResource: name, withExtension: kind), "\(name).\(kind)")

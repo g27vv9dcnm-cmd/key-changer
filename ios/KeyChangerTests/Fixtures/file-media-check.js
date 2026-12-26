@@ -36,7 +36,7 @@ const measure = () => {
 const listen = seconds => { const { context } = meter, from = context.currentTime; return until(() => context.currentTime - from >= seconds, 10000); };
 for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]]) {
   // 遅い Mac では、測っている 0.4 秒の間に、動画に合わせ直すこと、曲が終わること、音の高さが変わる 6 秒の所を通ることがある。
-  // そのときの乱れは調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
+  // 音の時計が止まることもある(common.js)。そのときの乱れは調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
   for (let tries = 1, isClean = false; tries <= 3 && !isClean; tries++) {
     media.playbackRate = rate;
     if (at !== null || tries > 1) { media.currentTime = at ?? 1; await until(() => !media.seeking, 10000); }
@@ -44,10 +44,10 @@ for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]])
     keyShift.set(semitones);
     await until(() => keyShift.status.running, 15000);
     await listen(0.9); // 測る波(0.37 秒)より前に始まった合わせ直しも、0.1 秒ほど遅れて波に入る。その分も含めて見張る
-    const { starts } = keyShift.status;
+    const { starts } = keyShift.status, lag = watchClock();
     await listen(0.6);
-    const step = { semitones, rate, tries, time: media.currentTime, ...measure(), drift: keyShift.drift, reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null };
-    isClean = keyShift.status.starts === starts && !media.ended && !(step.time > 6 && step.time < 6 + 0.5 * rate);
+    const step = { semitones, rate, tries, lag: lag(), time: media.currentTime, ...measure(), drift: keyShift.drift, reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null };
+    isClean = keyShift.status.starts === starts && isSteady(step.lag) && !media.ended && !(step.time > 6 && step.time < 6 + 0.5 * rate);
     if (isClean || tries === 3) result.steps.push(step);
   }
 }
@@ -56,15 +56,19 @@ for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]])
 media.playbackRate = 1;
 keyShift.set(12);
 meter.fftSize = 2048;
-for (let tries = 1; tries <= 3; tries++) { // 鳴り始めが遅くて、もう 6 秒の近くまで進んでいたら、やり直す
+result.changeAt = null;
+for (let tries = 1; tries <= 3; tries++) { // 鳴り始めが遅くて、もう 6 秒の近くまで進んでいたとき、音の時計が止まったときは、やり直す
   media.currentTime = 4.8;
   if (media.paused) await play();
   await until(() => !media.seeking, 10000);
   await until(() => media.currentTime >= 5.4 && keyShift.status.running, 15000);
-  if (media.currentTime < 5.8) break;
+  if (media.currentTime >= 5.8 && tries < 3) continue;
+  const lag = watchClock();
+  result.changeAt = null;
+  await until(() => { const now = media.currentTime; if (measure().hz > 1100) { result.changeAt = now; return true; } return now > 6.6; }, 10000);
+  result.changeLag = lag();
+  if (isSteady(result.changeLag)) break;
 }
-result.changeAt = null;
-await until(() => { const now = media.currentTime; if (measure().hz > 1100) { result.changeAt = now; return true; } return now > 6.6; }, 10000);
 
 media.pause();
 await listen(0.4);
