@@ -59,3 +59,10 @@ def test_pages_watch_the_decoder(port):
     assert ask(port, "/fake-decoder.js")[0] == 200
     for name in ("fake-site.html", "fake-blog.html"):
         assert 'src="/fake-decoder.js"' in (SITE.parent / name).read_text(encoding="utf-8")
+
+
+def test_sample_movie_is_light(port):
+    """仮の動画は、1 秒に 5 コマまで。コマが替わるたびに画面を描き直すので、多いと、遅い Mac では画面のテストが時間切れになる"""
+    movie = ask(port, "/picture.mp4")[1]
+    tables = [part[4:8] for part in movie.split(b"trun")[1:]]  # 細切れごとの表。4 バイト目からがコマの数
+    assert 0 < sum(int.from_bytes(count, "big") for count in tables) <= 12 * 5

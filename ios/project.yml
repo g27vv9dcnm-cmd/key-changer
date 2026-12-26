@@ -65,6 +65,7 @@ schemes:
         KeyChangerUITests: [test]
     test:
       config: Release
+      captureScreenshotsAutomatically: false  # テストの間ずっと動画を撮るのをやめる(遅い Mac では時間切れになる)。写真は、テストが自分で残す
       targets: [KeyChangerUITests]
   KeyChanger:
     build:

@@ -31,9 +31,12 @@ if (isEmbedded) { // 埋め込みの枠の中だけが上下に動くと、iOS 1
   document.documentElement.style.overflow = 'hidden';
 }
 
-// おすすめの動画が並ぶ、長いページ。いちばん下まで送るテスト(動画の番号が G)だけ、20 個にする。部品が多いほど、遅い Mac では読むのに時間がかかる
-for (let i = 1; i <= (isEmbedded ? 0 : location.search.includes('GGG') ? 20 : 8); i++) {
+// おすすめの動画が並ぶ、長いページ。いちばん下まで送るテスト(動画の番号が G)だけ、20 個にする。
+// 部品が多いほど、遅い Mac では画面を読むのに時間がかかる。ほかのテストは使わないので、読み上げの対象から外す(見た目は同じ)
+const usesRows = location.search.includes('GGG');
+for (let i = 1; i <= (isEmbedded ? 0 : usesRows ? 20 : 8); i++) {
   const row = document.createElement('p');
+  row.ariaHidden = String(!usesRows);
   row.textContent = 'おすすめ ' + i;
   row.style.cssText = 'margin:0;padding:24px 16px;background:#d22;color:#fff';
   row.onclick = () => { document.querySelector('#more').ariaLabel = row.textContent + 'を押した'; };

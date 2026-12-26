@@ -200,6 +200,13 @@ def test_failed_ui_tests_are_not_tried_again(tmp_path, result):
     assert code != 0 and tries == 1
 
 
+def test_ui_tests_do_not_film_the_screen():
+    """何も書かないと、XcodeGen は、画面のテストの間ずっと動画を撮る設定にする。遅い Mac では、それだけで時間切れになる。写真は、テストが自分で残す"""
+    text = (ROOT / "ios/project.yml").read_text("utf-8")
+    scheme = re.search(r"(?ms)^  KeyChangerUI:\n(.*?)(?=^  \S)", text)[1]
+    assert re.search(r"(?m)^      captureScreenshotsAutomatically: false\b", scheme)
+
+
 # ---------------------------------------------------------------- テストに使う iPhone
 def runtime(name, version, *phones, platform="iOS"):
     return {"identifier": name, "platform": platform, "version": version, "isAvailable": True,
