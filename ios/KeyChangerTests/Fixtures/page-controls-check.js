@@ -49,8 +49,17 @@ result.speedBack = speeds();
 pageControls.repeat({ from: 2, to: 4 });
 await go(5); await sleep(300);
 result.part = await watch(6000);
+// 区間より前へ動かしたときは、そこから聴ける。遅い Mac では 0.3 秒のつもりが 1 秒を越え、自然に 2 秒の所まで進むことがあるので、
+// 位置だけでなく、こちらが動かした 1 回のほかに位置が移っていないかを数える
+let moves = 0;
+const count = () => moves++;
+video.addEventListener('seeking', count);
+const left = performance.now();
 await go(1); await sleep(300);
-result.beforePart = video.currentTime; // 区間より前へ動かしたときは、そこから聴ける
+result.beforePart = video.currentTime;
+result.beforePartMoves = moves;
+result.beforePartTook = Math.round(performance.now() - left);
+video.removeEventListener('seeking', count);
 pageControls.repeat({ from: 10.8, to: 12 }); // 曲の終わりまでの区間
 await go(10.8);
 result.lastPart = await watch(5000);

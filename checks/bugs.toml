@@ -146,7 +146,7 @@ tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundStarts
 [[bug]]
 date = 2026-12-26
 what = "iPhone版: iOS 18 で、ページのメニューのボタンが右へ 12 ずれ、押しても開かない(配る前に見つけた)"
-cause = "上の欄に打ち終わると、「開く」の代わりにメニューのボタンを新しく作っていた。iOS 18 では、そのとき欄の左のすき間が変わる分(12)だけ、押せる場所が右へずれたまま残る。(行の左右のすき間が原因と考えた 1 回目の直しでは、直らなかった)"
+cause = "上の欄に打ち終わると、「開く」の代わりにメニューのボタンを新しく作っていた。iOS 18 では、そのとき欄の左のすき間が変わる分(12)だけ、押せる場所が右へずれたまま残る。(行の左右のすき間が原因と考えた 1 回目の直しでは、直らなかった。2 回目に、「開く」と同じ場所に重ねて隠しておくと、今度は「開く」が押せなくなった。3 回目に、メニューを同じ場所に出したままにした)"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSearchesAndClearsSiteData"]
 
 [[bug]]
@@ -183,3 +183,24 @@ date = 2026-12-26
 what = "iPhone版: 音を波に戻す部品の返事が遅いか来ないと、元の音も消えたまま、いつまでも無音になる。原曲キーに戻しても直らない(自動検査で見つけた。0.1 からあった)"
 cause = "部品の返事を、時間を決めずに待っていた。待っている間は、元の音へ戻す働きも止まっていた"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testOriginalSoundReturnsWhenDecoderHangs"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: にせのサイトの返事が、ときどき何十秒も止まり、動画が始まらない・位置を移すと動かないなど、アプリと関係のない所で落ちる"
+cause = "暗号のあいさつを、受け付けの係が 1 人で待っていた。iPhone が先につないでおくだけで黙っている通信が 1 つあると、ほかのすべての返事が止まった。あいさつは、相手ごとの係で行うようにした"
+tests = ["tests/test_fake_site.py::test_answers_while_another_client_stays_silent"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 音のデータが届くのが遅いとき(通信が遅い、端末が忙しい)、キーを変えて鳴り始めた約 1 秒後に、音が途切れる(自動検査で見つけた。0.2 からあった)"
+cause = "0.6 秒先の分まで用意できたら、すぐ鳴らし始めていた。次の切れの用意にそれより長くかかると、間に合わなかった。用意にかかった時間を測り、その分だけ先まで用意してから鳴らし始めるようにした"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 端末が忙しくて動画の時計が細かくゆれると、変えた音を 0.1 秒ごとに鳴らし直し、音がきざまれる(自動検査で見つけた。0.1 からあった)"
+cause = "動画の時計と 0.06 秒より長くずれたら、1 回見ただけで鳴らし直していた。同じだけずれたままなのを 3 回続けて確かめてから、合わせ直すようにした"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testDoesNotRestartForJitter"]

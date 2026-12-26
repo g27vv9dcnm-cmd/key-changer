@@ -21,7 +21,8 @@ final class PageControlsTests: XCTestCase {
         }
         let skips: [Double]
         let playing, pausedAgain: Bool
-        let time, pageSpeed, beforePart, lastPartTime: Double
+        let time, pageSpeed, beforePart, beforePartTook, lastPartTime: Double
+        let beforePartMoves: Int
         let speed, speedKept, speedBack: Speeds
         let part, lastPart, song, off: Watch
         let ad, afterAd: Ad
@@ -44,7 +45,8 @@ final class PageControlsTests: XCTestCase {
 
         XCTAssertLessThan(result.part.latest, 4.3, "区間の終わりを行きすぎた")
         XCTAssertGreaterThanOrEqual(result.part.wraps, 2)
-        XCTAssertLessThan(result.beforePart, 1.9, "区間より前へ動かしたのに、区間に戻された")
+        XCTAssertEqual(result.beforePartMoves, 1, "区間より前へ動かしたのに、区間に戻された")
+        XCTAssertLessThan(result.beforePart, 1.1 + result.beforePartTook / 1000, "区間より前へ動かしたのに、時間がたった分より先にいる")
         XCTAssertEqual(result.lastPart.ended, 0, "曲の終わりまでの区間で、曲が終わってしまった")
         XCTAssertGreaterThanOrEqual(result.lastPart.wraps, 2)
         XCTAssertGreaterThan(result.lastPartTime, 10.7)
