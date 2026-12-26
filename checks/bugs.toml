@@ -281,3 +281,9 @@ date = 2026-12-26
 what = "iPhone版: 続きの音が届くのが少し遅れただけで、変えた音が 1〜2 秒消える。その間にキーを動かしても、すぐに変わらない(自動検査の数字から見つけた。0.1 からあり、0.4 で途切れを減らしたときに長くなった)"
 cause = "続きを波に戻すのを待っている間は、いま鳴っている音の作り足しまで止まっていた。足りなくなったあとも、続きが届いているのに、その次の分まで待ってから鳴らしていた。鳴っている間は待たないようにし、途切れたときは、すぐ鳴らせる分がそろったら鳴らすようにした"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 音のデータが前の分と少し重なって届くサイトでは、キーを変えても変わらないか、音が欠ける(画質が切り替わったときにも起きうる。配る前に、手元で見つけた。0.1 から)"
+cause = "新しく届いた切れと少しでも重なる前の切れを、丸ごと捨てていた。重なった所だけを入れ替えるようにした"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsSoundWhenPiecesOverlap"]

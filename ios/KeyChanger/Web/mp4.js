@@ -157,10 +157,23 @@ class Track extends Pieces {
     const found = readFragment(this.moof, mdat, this.init);
     if (!found || found.length <= 0) return;
     const { start, length, ...data } = found, from = start + offset, to = from + length;
-    this.remove(from + 0.005, to - 0.005); // 同じ所が届き直したら入れ替える
+    this.clear(from, to);
     this.pieces.push({ from, to, init: this.init, data, sound: null });
     this.pieces.sort((a, b) => a.from - b.from);
     this.redo(this.pieces.find(p => p.init === this.init && Math.abs(p.from - to) < 0.01));
+  }
+  // 新しく届いた切れと重なる所だけを、前の切れから取り除く(同じ所が届き直したら、入れ替わる)。
+  // 画質が切り替わったときなどは、前の切れと少しだけ重なって届く。前の切れを丸ごと捨てると、その分の音がなくなってしまう。
+  // 波は終わりでそろえるので、終わりを縮めた分は、余分(extra)として覚えておく
+  clear(from, to) {
+    this.pieces = this.pieces.flatMap(piece => {
+      if (piece.to <= from + 0.005 || piece.from >= to - 0.005) return [piece];
+      const hasHead = piece.from < from - 0.005, hasTail = piece.to > to + 0.005;
+      const rest = hasTail ? [hasHead ? { ...piece, sound: null } : piece] : []; // まん中だけが入れ替わるときは、後ろの分を別の切れにする
+      if (hasTail) rest[0].from = to;
+      if (hasHead) rest.push(Object.assign(piece, { extra: this.endOf(piece) - from, to: from }));
+      return rest;
+    });
   }
   remove(from, to) { this.pieces = this.pieces.filter(p => p.to <= from || p.from >= to); }
   // つなぎ目が切れないよう、1つ前の切れ端と続けて波に戻す

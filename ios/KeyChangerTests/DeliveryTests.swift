@@ -175,6 +175,21 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 細切れの音が、前の切れと少し重なって届いても、重なった所だけが入れ替わり、音の欠ける所ができない
+    func testKeepsSoundWhenPiecesOverlap() async throws {
+        struct Seen: Decodable { let pieces: Int; let hole, overlap, length: Double }
+        struct Result: Decodable { let plain, slight, middle: Seen; let tone: Double? }
+        try await page.open("https://media.test/empty")
+        let result: Result = try await page.measure("overlap-check", after: PageScript.load("mp4"), in: PageScript.apart)
+        XCTAssertGreaterThan(result.plain.pieces, 4, "細切れを、切れに分けられていない")
+        for (name, seen) in [("重ならない", result.plain), ("少しずつ重なる", result.slight), ("2 つにまたがる", result.middle)] {
+            XCTAssertLessThan(seen.hole, 0.006, "\(name): 音の欠ける所がある")
+            XCTAssertLessThan(seen.overlap, 0.006, "\(name): 同じ所の切れが 2 つある")
+            XCTAssertEqual(seen.length, result.plain.length, accuracy: 0.2, "\(name): 音の長さが変わった")
+        }
+        XCTAssertLessThan(try XCTUnwrap(result.tone, "一部だけが入れ替わった切れが、なくなった"), 0.02, "残った所の音がずれた")
+    }
+
     /// 鳴っている途中で、続きが届くのが 1 回だけ遅れても、届いたらすぐに鳴らす。待っている間にキーを変えたら、待たずに変わる
     func testKeepsPlayingWhileWaitingForLatePiece() async throws {
         struct Result: Decodable { let started: Bool; let isWaiting: Bool?; let wasted, took: Double? }
