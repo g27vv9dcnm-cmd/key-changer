@@ -26,12 +26,20 @@ struct SoundSheet<Model: Playback>: View {
             SoundPad(playback: playback)
             choice("速さとキーをいっしょに変える", isOn: playback.effects.isLinked, set: { playback.link($0) },
                    note: "テープを速く回したときのように、速くすると高く、遅くすると低くなります。声や楽器の感じは変わりますが、音は荒れません。")
+            choice("声の感じを変えない", isOn: playback.effects.keepsVoice, set: { playback.effects.keepsVoice = $0 },
+                   isEnabled: playback.canKeepVoice && !playback.effects.isLinked, note: voiceNote)
             levels("低音を強くする", level: playback.effects.bass, set: { playback.effects.bass = $0 },
                    note: "音が割れないように、そのほかの音は少し小さくなります。")
             levels("ライブのような響き", level: playback.effects.echo, set: { playback.effects.echo = $0 },
                    note: "広い会場で聴いているような、音の残りを足します。")
             TurnList(playback: playback)
         }
+    }
+
+    private var voiceNote: String {
+        if !playback.canKeepVoice { return "音声ファイルでは使えません。開いたページの曲で使えます。" }
+        if playback.effects.isLinked { return "速さとキーをいっしょに変えている間は、効きません。" }
+        return "キーを上げると子どものような声に、下げると太い声になるのを、おさえます。伴奏の感じも少し変わります。"
     }
 
     /// 強さを選ぶ 1 項目と、その説明
@@ -57,12 +65,14 @@ struct SoundSheet<Model: Playback>: View {
     }
 
     /// 入れるか切るかの 1 項目と、その説明
-    private func choice(_ title: String, isOn: Bool, set: @escaping (Bool) -> Void, note: String) -> some View {
+    private func choice(_ title: String, isOn: Bool, set: @escaping (Bool) -> Void,
+                        isEnabled: Bool = true, note: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle(isOn: Binding(get: { isOn }, set: { set($0) })) {
                 Text(title).font(.subheadline.bold()).foregroundStyle(Theme.text)
             }
             .frame(minHeight: 44)
+            .disabled(!isEnabled)
             WholeText(note).font(.footnote).foregroundStyle(Theme.muted)
         }
     }

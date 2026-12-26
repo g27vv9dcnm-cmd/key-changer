@@ -181,9 +181,11 @@ final class SoundEffectsTests: XCTestCase {
         XCTAssertEqual(broken.bass, .middle)
         let unknown = try JSONDecoder().decode(SoundEffects.self, from: Data(#"{"isLinked":true,"bass":"strange","echo":9}"#.utf8))
         XCTAssertEqual(unknown.bass, .off, "知らない強さは、切ったことにする")
+        XCTAssertFalse(unknown.keepsVoice, "書いてなければ、使わない")
         XCTAssertTrue(unknown.isLinked, "ほかの項目まで捨てている")
         var all = SoundEffects()
         all.isLinked = true
+        all.keepsVoice = true
         all.bass = .high
         all.echo = .low
         all.addTurn(at: 12.5)
@@ -192,11 +194,12 @@ final class SoundEffectsTests: XCTestCase {
 
     func testWritesEffectsForPage() {
         var effects = SoundEffects()
-        XCTAssertEqual(effects.script, "{ isLinked: false, bass: 0.0, echo: 0.0, turns: [] }")
+        XCTAssertEqual(effects.script, "{ isLinked: false, keepsVoice: false, bass: 0.0, echo: 0.0, turns: [] }")
         effects.isLinked = true
+        effects.keepsVoice = true
         effects.bass = .middle
         effects.echo = .high
         effects.turns = [KeyTurn(time: 65.25, semitones: 1), KeyTurn(time: 90, semitones: -2)]
-        XCTAssertEqual(effects.script, "{ isLinked: true, bass: 5.5, echo: 0.5, turns: [{ from: 65.25, by: 1 }, { from: 90.0, by: -2 }] }")
+        XCTAssertEqual(effects.script, "{ isLinked: true, keepsVoice: true, bass: 5.5, echo: 0.5, turns: [{ from: 65.25, by: 1 }, { from: 90.0, by: -2 }] }")
     }
 }

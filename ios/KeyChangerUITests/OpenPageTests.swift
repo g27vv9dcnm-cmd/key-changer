@@ -400,7 +400,12 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["音の荒れやすさ: 低い"].exists, app.debugDescription)
         shoot("sound-pad")
 
+        let voice = app.switches["声の感じを変えない"].firstMatch
+        scroll(to: voice)
+        turn("声の感じを変えない")
+        XCTAssertTrue(heard.waitForExistence(timeout: 20), "声の感じを変えないようにすると、変えた音が出ない")
         turn("速さとキーをいっしょに変える")
+        XCTAssertFalse(voice.isEnabled, "いっしょに変えるときは効かないのに、選べる")
         let linked = pad.value as? String ?? ""
         XCTAssertTrue(linked.hasPrefix("キー +") && linked != moved, "速さに合わせた高さにならない: \(linked)")
         XCTAssertTrue(heard.waitForExistence(timeout: 20), "いっしょに変えると、変えた音が出ない")
@@ -433,9 +438,9 @@ final class OpenPageTests: XCTestCase {
 
     /// 音の効果の画面を、その部品が押せる所に来るまで上へ送る。部品のない左の端をなぞる
     private func scroll(to part: XCUIElement) {
-        for _ in 0..<6 where !part.isHittable {
+        for _ in 0..<10 where !part.isHittable {
             let place = { (y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: y)) }
-            place(0.85).press(forDuration: 0.05, thenDragTo: place(0.5))
+            place(0.85).press(forDuration: 0.05, thenDragTo: place(0.65))
         }
         XCTAssertTrue(part.isHittable, "押せる所に出てこない: \(app.debugDescription)")
     }

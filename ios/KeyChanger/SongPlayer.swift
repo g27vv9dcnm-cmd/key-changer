@@ -28,6 +28,8 @@ final class SongPlayer: Playback {
         }
     }
 
+    /// 音声ファイルの高さを変える Apple の部品には、声の感じを保つ設定がない
+    let canKeepVoice = false
     var effects = SoundEffects() {
         didSet {
             graph.effects = effects

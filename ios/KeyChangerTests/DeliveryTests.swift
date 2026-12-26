@@ -234,6 +234,20 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 声の感じを変えないようにすると、再生中の音でも、音色の山(1500Hz)が動かないこと。やめれば、いつもの音に戻ること
+    func testKeepsVoiceWhilePlaying() async throws {
+        struct Result: Decodable { let moved, kept, fast, linked, back: Double }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("voice-playing-check", in: world)
+            XCTAssertEqual(result.moved, 1500 * pow(2, -5 / 12.0), accuracy: 40, "\(options): 使わないときは、キーといっしょに動く")
+            XCTAssertEqual(result.back, result.moved, accuracy: 40, "\(options): やめても、戻らない")
+            XCTAssertEqual(result.kept, 1500, accuracy: 150, options)
+            XCTAssertEqual(result.fast, 1500, accuracy: 150, "\(options): 速さも変えると、声の感じが変わる")
+            XCTAssertEqual(result.linked, 1500 * 1.25, accuracy: 40, "\(options): 速さとキーをいっしょに変えるときまで、音を作り直している")
+        }
+    }
+
     /// 曲の途中で、決めた時刻にキーが変わること。変わり目で音が途切れず、前に戻せば、前のキーに戻ること
     func testChangesKeyInTheMiddleOfSong() async throws {
         struct Pass: Decodable { let rate, quietest: Double; let restarts: Int; let seen: [[Double]] }

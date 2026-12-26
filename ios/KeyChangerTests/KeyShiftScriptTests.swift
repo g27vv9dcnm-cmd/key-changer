@@ -46,6 +46,20 @@ final class KeyShiftScriptTests: XCTestCase {
         page = nil
     }
 
+    /// 声の感じ: キーを変えても、音色の山が元の場所に残ること。使わないときは、いままでの音と 1 つも違わないこと
+    func testKeepsVoice() async throws {
+        struct Voice: Decodable { let name: String; let semitones, plain, kept, hz: Double }
+        struct Result: Decodable { let voices: [Voice]; let same, lone: Double }
+        let result: Result = try await page.measure("voice-check", after: PageScript.load("pv-shifter"), in: PageScript.apart)
+        XCTAssertEqual(result.same, 0, "使わないのに、音が変わっている")
+        XCTAssertGreaterThan(result.lone, -3, "笛のような、1 つの高さだけの音が小さくなる")
+        for voice in result.voices {
+            let name = "「\(voice.name)」\(voice.semitones) 半音: 直さないと \(voice.plain)dB、直すと \(voice.kept)dB"
+            XCTAssertLessThan(voice.kept, voice.plain * 0.6, name)
+            XCTAssertLessThan(abs(1200 * log2(voice.hz)), 10, "\(name): 声の高さがずれる")
+        }
+    }
+
     /// 低音と響き: 使わないときは音がまったく変わらない。使うときも、割れず、切り替わりでプツッと鳴らないこと
     func testShapesSoundWithoutBreakingIt() async throws {
         struct Bass: Decodable { let level, low, middle, peak, distortion: Double }

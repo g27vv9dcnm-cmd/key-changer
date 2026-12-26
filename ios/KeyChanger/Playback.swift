@@ -14,6 +14,8 @@ protocol Playback: AnyObject, Observable {
     var isSlidingKey: Bool { get set }
     var speed: Speed { get set }
     var effects: SoundEffects { get set }
+    /// 「声の感じを変えない」を使えるか
+    var canKeepVoice: Bool { get }
     var repeatMode: Repeat { get set }
 
     func togglePlay()

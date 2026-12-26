@@ -4,6 +4,8 @@ import Foundation
 struct SoundEffects: Codable, Equatable {
     /// 速さとキーをいっしょに変える。テープを速く回したときのように、速さのとおりに高さも変わる
     var isLinked = false
+    /// キーを変えても、声の感じ(子どもや巨人のような声にならないか)は変えない。開いたページの音だけで使える
+    var keepsVoice = false
     /// 低音を強くする
     var bass = EffectLevel.off
     /// ライブ会場のような響きを付ける
@@ -14,7 +16,7 @@ struct SoundEffects: Codable, Equatable {
     var isOff: Bool { self == SoundEffects() }
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case isLinked, bass, echo, turns
+        case isLinked, keepsVoice, bass, echo, turns
     }
 }
 
@@ -73,6 +75,7 @@ extension SoundEffects {
     init(from decoder: Decoder) throws {
         let saved = try decoder.container(keyedBy: CodingKeys.self)
         isLinked = try saved.decodeIfPresent(Bool.self, forKey: .isLinked) ?? false
+        keepsVoice = (try? saved.decode(Bool.self, forKey: .keepsVoice)) ?? false
         bass = (try? saved.decode(EffectLevel.self, forKey: .bass)) ?? .off
         echo = (try? saved.decode(EffectLevel.self, forKey: .echo)) ?? .off
         turns = (try? saved.decode([KeyTurn].self, forKey: .turns)) ?? []
