@@ -18,7 +18,9 @@
 <script nonce="test">
 // 本物の YouTube と同じように、細切れの映像と音を受け取り、再生ボタンが押されたら再生する。別のページやアプリも開こうとする
 const [video, play, full, next, list, state] = ['video', '#play', '#full', '#next', '#list', '#state'].map(name => document.querySelector(name));
-const say = text => { state.textContent = text; };
+// 画面を読み上げる仕組み(テストもこれを使う)は、書き換えのたびにページを読み直す。遅い Mac では時間がかかるので、変わったときだけ書く
+const write = (place, text) => { if (place.textContent !== text) place.textContent = text; };
+const say = text => write(state, text);
 const once = (target, name) => new Promise(r => target.addEventListener(name, r, { once: true }));
 const isEmbedded = location.pathname.startsWith('/embed/'); // ほかのページに埋め込まれているか
 const failed = error => say('失敗: ' + error);
@@ -29,8 +31,8 @@ if (isEmbedded) { // 埋め込みの枠の中だけが上下に動くと、iOS 1
   document.documentElement.style.overflow = 'hidden';
 }
 
-// おすすめの動画が並ぶ、長いページ
-for (let i = 1; i <= (isEmbedded ? 0 : 20); i++) {
+// おすすめの動画が並ぶ、長いページ。いちばん下まで送るテスト(動画の番号が G)だけ、20 個にする。部品が多いほど、遅い Mac では読むのに時間がかかる
+for (let i = 1; i <= (isEmbedded ? 0 : location.search.includes('GGG') ? 20 : 8); i++) {
   const row = document.createElement('p');
   row.textContent = 'おすすめ ' + i;
   row.style.cssText = 'margin:0;padding:24px 16px;background:#d22;color:#fff';
@@ -55,10 +57,15 @@ for (let i = 1; i <= (isEmbedded ? 0 : 20); i++) {
   // (iOS 18 では、終わりまで行くと止まったままになり、くり返しの印を付けてあっても頭へ戻らない)
   const files = await Promise.all(['/picture.mp4', '/tone.mp4'].map(async path => (await fetch(path)).arrayBuffer()));
   for (let round = 0, length = 0; round < 20; round++) {
-    for (const [i, file] of files.entries()) {
-      buffers[i].timestampOffset = round * length;
-      buffers[i].appendBuffer(file);
-      await once(buffers[i], 'updateend');
+    try {
+      for (const [i, file] of files.entries()) {
+        buffers[i].timestampOffset = round * length;
+        buffers[i].appendBuffer(file);
+        await once(buffers[i], 'updateend');
+      }
+    } catch (error) { // 端末が、これ以上は受け取れないと言ったら、そこまでの長さにする
+      if (round === 0) throw error;
+      break;
     }
     if (round === 0) length = buffers[1].buffered.end(0);
   }
@@ -97,7 +104,7 @@ setInterval(() => {
   if (output) seen.meter.getFloatTimeDomainData(wave);
   const isHeard = clock !== seen.clock && Math.max(...wave) > 0.05;
   seen.clock = clock;
-  document.querySelector('#sound').textContent = isHeard ? '変えた音が出ている' : '変えた音は出ていない';
+  write(document.querySelector('#sound'), isHeard ? '変えた音が出ている' : '変えた音は出ていない');
 }, 300);
 // 本物の YouTube と同じように、ページを読み直さずに場所と題名だけを変える
 next.onclick = () => { history.pushState({}, '', '/watch?v=BBBBBBBBBBB&app=m'); document.title = '次の曲 - YouTube'; };

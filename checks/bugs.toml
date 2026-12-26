@@ -260,3 +260,12 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP4",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 26 の画面のテストが、全部通っているのに、60 分の時間切れで「中止」になる"
+cause = "遅い Mac では、画面を 1 回読み取るのに 6 秒ほどかかる。同じ場所を何度も読むテストや、0.3 秒ごとに文を書き換える仮のページで、時間を使っていた。読む回数と、書き換えと、並べる部品を減らした"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects",
+]

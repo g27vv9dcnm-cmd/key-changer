@@ -44,17 +44,16 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
 
         // キー(1 行だけのまま): 指を動かした分だけ動き、離すと、半音の間でもそこで止まる
-        slideKey(to: -5.5)
-        slideKey(to: 3.5)
-        slideKey(to: -2.5)
+        var stopped = slideKey(from: 0, to: -5.5)
+        stopped = slideKey(from: stopped, to: 3.5)
+        stopped = slideKey(from: stopped, to: -2.5)
         shoot("slid")
 
         // 微調整は 0.1 ずつ。半音のボタンは、次の半音ぴったりに合わせる
         app.buttons["操作を大きくする"].tap()
         XCTAssertTrue(app.buttons["キーを0.1上げる"].waitForExistence(timeout: 5), app.debugDescription)
-        let released = try XCTUnwrap(currentKey)
         for _ in 0..<2 { app.buttons["キーを0.1上げる"].tap() }
-        XCTAssertEqual(try XCTUnwrap(currentKey), released + 0.2, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(currentKey), stopped + 0.2, accuracy: 0.01)
         app.buttons["半音下げる"].tap()
         XCTAssertEqual(label(startingWith: "今のキー"), "今のキー −3")
         app.buttons["キーを0.1下げる"].tap()
@@ -231,11 +230,13 @@ final class OpenPageTests: XCTestCase {
         app.typeText("abc")
         sleep(1)
         shoot("typing-in-page")
-        XCTAssertGreaterThan(panelTop, keyboard.frame.minY, "操作がキーボードの上へせり上がっている")
-        let visible = min(page.frame.maxY, panelTop, keyboard.frame.minY) - page.frame.minY
+        // 遅い Mac では、場所を 1 つ読むのに 6 秒ほどかかるので、1 回ずつだけ読む
+        let panel = panelTop, keys = keyboard.frame.minY, whole = page.frame, typed = search.frame
+        XCTAssertGreaterThan(panel, keys, "操作がキーボードの上へせり上がっている")
+        let visible = min(whole.maxY, panel, keys) - whole.minY
         XCTAssertGreaterThan(visible, 100, "ページがほとんど見えない(高さ \(visible))")
-        XCTAssertGreaterThan(search.frame.minY, page.frame.minY - 1, "打っている欄が見えない")
-        XCTAssertLessThan(search.frame.maxY, keyboard.frame.minY, "打っている欄がキーボードに隠れている")
+        XCTAssertGreaterThan(typed.minY, whole.minY - 1, "打っている欄が見えない")
+        XCTAssertLessThan(typed.maxY, keys, "打っている欄がキーボードに隠れている")
         XCTAssertEqual(search.value as? String, "abc")
     }
 
@@ -444,7 +445,8 @@ final class OpenPageTests: XCTestCase {
 
     /// 音の効果の画面を、その部品が押せる所に来るまで上へ送る。部品のない左の端をなぞる
     private func scroll(to part: XCUIElement) {
-        for _ in 0..<10 where !part.isHittable {
+        for _ in 0..<10 {
+            if part.isHittable { return }
             let place = { (y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: y)) }
             place(0.85).press(forDuration: 0.05, thenDragTo: place(0.65))
         }
@@ -483,18 +485,20 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts[text].waitForExistence(timeout: 60), app.debugDescription)
     }
 
-    /// キーのスライダーのつまみを持って、その高さの所まで動かす。指の位置の細かさの分(0.3)だけ、ずれてもよい
-    private func slideKey(to target: Double) {
+    /// キーのスライダーのつまみを、いまの高さ(now)の所で持って、target の所まで動かし、止まった高さを返す。
+    /// 指の位置の細かさの分(0.3)だけ、ずれてもよい
+    private func slideKey(from now: Double, to target: Double) -> Double {
         let slider = keySlider
-        XCTAssertTrue(slider.exists, app.debugDescription)
         let half = (slider.frame.width - 28) / 2  // つまみの幅(28)の分だけ、動ける範囲は狭い
         let place = { (semitones: Double) in
             slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
                 .withOffset(CGVector(dx: half * CGFloat(semitones) / 12, dy: 0))
         }
-        place(currentKey ?? 0).press(forDuration: 0.3, thenDragTo: place(target), withVelocity: .slow, thenHoldForDuration: 0.5)
+        place(now).press(forDuration: 0.3, thenDragTo: place(target), withVelocity: .slow, thenHoldForDuration: 0.5)
         sleep(1)
-        XCTAssertEqual(currentKey ?? .nan, target, accuracy: 0.3, "指を離した所で止まっていない: \(label(startingWith: "今のキー"))")
+        let stopped = currentKey ?? .nan
+        XCTAssertEqual(stopped, target, accuracy: 0.3, "指を離した所で止まっていない: \(label(startingWith: "今のキー"))")
+        return stopped
     }
 
     /// 操作の上の端。出ていなければ、画面の下の端。
