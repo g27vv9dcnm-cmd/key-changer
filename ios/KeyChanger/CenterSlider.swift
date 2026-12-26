@@ -6,6 +6,7 @@ struct CenterSlider: View {
     let name: String
     let position: Double
     let valueText: String
+    let roughness: Roughness
     /// 指が触れたとき true、離れたとき false
     let onTouch: (Bool) -> Void
     let onMove: (Double) -> Void
@@ -22,7 +23,7 @@ struct CenterSlider: View {
             let half = max((geometry.size.width - thumb) / 2, 1)
             ZStack {
                 Capsule().fill(Theme.track).frame(height: 6)
-                Capsule().fill(Theme.accent)
+                Capsule().fill(roughness.color)
                     .frame(width: half * abs(position), height: 6)
                     .offset(x: half * position / 2)
                 Capsule().fill(Theme.muted).frame(width: 2, height: 16)
@@ -52,7 +53,7 @@ struct CenterSlider: View {
         .accessibilityElement()
         .accessibilityLabel(name)
         .accessibilityIdentifier("\(name)のスライダー")  // テストが、同じ名前の文字と取り違えないように
-        .accessibilityValue(valueText)
+        .accessibilityValue(roughness == .low ? valueText : "\(valueText)、音の荒れやすさは\(roughness.label)")
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: onStep(1)

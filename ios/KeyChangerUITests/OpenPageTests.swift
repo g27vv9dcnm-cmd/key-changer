@@ -397,6 +397,7 @@ final class OpenPageTests: XCTestCase {
         let moved = pad.value as? String ?? ""
         XCTAssertTrue(moved.hasPrefix("キー +") && !moved.hasSuffix("速さ 100%"), "右上へ動かしても、高く・速くならない: \(moved)")
         XCTAssertTrue(heard.waitForExistence(timeout: 20), "点を動かしても、変えた音が出ていない")
+        XCTAssertTrue(app.staticTexts["音の荒れやすさ: 低い"].exists, app.debugDescription)
         shoot("sound-pad")
 
         turn("速さとキーをいっしょに変える")

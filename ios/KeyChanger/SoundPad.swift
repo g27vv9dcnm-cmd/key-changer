@@ -43,13 +43,17 @@ struct SoundPad<Model: Playback>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(value).font(.subheadline.bold().monospacedDigit()).foregroundStyle(Theme.text).accessibilityHidden(true)
+            HStack(spacing: 6) {
+                Circle().fill(playback.roughness.color).frame(width: 10, height: 10).accessibilityHidden(true)
+                Text("音の荒れやすさ: \(playback.roughness.label)").font(.footnote).foregroundStyle(Theme.muted)
+            }
             GeometryReader { geometry in
                 let half = CGSize(width: max((geometry.size.width - thumb) / 2, 1), height: max((geometry.size.height - thumb) / 2, 1))
                 ZStack {
                     RoundedRectangle(cornerRadius: 14).fill(Theme.accentSoft)
                     lines(half)
                     names
-                    Circle().fill(Theme.accent)
+                    Circle().fill(playback.roughness.color)
                         .overlay(Circle().strokeBorder(.white, lineWidth: 3))
                         .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                         .frame(width: thumb, height: thumb)

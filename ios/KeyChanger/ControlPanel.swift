@@ -107,7 +107,8 @@ struct ControlPanel<Model: Playback>: View {
     private var keyRow: some View {
         SliderRow(
             title: "キー", value: playback.key.label, valueLabel: "今のキー \(playback.key.label)",
-            position: playback.key.semitones / 12, layout: isSmall ? .narrow : textSize.isAccessibilitySize ? .twoLines : .oneLine,
+            roughness: playback.roughness, position: playback.key.semitones / 12,
+            layout: isSmall ? .narrow : textSize.isAccessibilitySize ? .twoLines : .oneLine,
             lower: ("半音下げる", playback.key.semitones > KeyChange.range.lowerBound),
             raise: ("半音上げる", playback.key.semitones < KeyChange.range.upperBound)
         ) { isTouching in
@@ -137,7 +138,7 @@ struct ControlPanel<Model: Playback>: View {
     private var speedRow: some View {
         SliderRow(
             title: "速さ", value: playback.speed.label, valueLabel: "今の速さ \(playback.speed.label)",
-            position: playback.speed.position, layout: textSize.isAccessibilitySize ? .twoLines : .oneLine,
+            roughness: playback.roughness, position: playback.speed.position, layout: textSize.isAccessibilitySize ? .twoLines : .oneLine,
             lower: ("少し遅くする", playback.speed.percent > Speed.range.lowerBound),
             raise: ("少し速くする", playback.speed.percent < Speed.range.upperBound)
         ) { isTouching in
@@ -280,6 +281,7 @@ private struct SliderRow: View {
     }
 
     let title: String, value: String, valueLabel: String
+    let roughness: Roughness
     let position: Double
     let layout: Layout
     let lower: (name: String, isEnabled: Bool), raise: (name: String, isEnabled: Bool)
@@ -334,7 +336,8 @@ private struct SliderRow: View {
 
     @ViewBuilder private var slider: some View {
         stepButton("minus", lower, by: -1)
-        CenterSlider(name: title, position: position, valueText: value, onTouch: onTouch, onMove: onMove, onStep: onStep)
+        CenterSlider(name: title, position: position, valueText: value, roughness: roughness,
+                     onTouch: onTouch, onMove: onMove, onStep: onStep)
         stepButton("plus", raise, by: 1)
     }
 

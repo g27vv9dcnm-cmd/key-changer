@@ -10,6 +10,8 @@ enum Theme {
     static let accentText = color(light: 0xFFFFFF, dark: 0x0E1420)
     static let accentSoft = color(light: 0xE6EEFC, dark: 0x24324A)
     static let track = color(light: 0xDAD8D2, dark: 0x3B3A37)
+    static let caution = color(light: 0xB25E00, dark: 0xF2A541)
+    static let danger = color(light: 0xC22F1E, dark: 0xFF7B68)
     static let errorBackground = color(light: 0xFDECEA, dark: 0x3D1F1B)
     static let errorText = color(light: 0xA12A1F, dark: 0xFFB4AA)
 

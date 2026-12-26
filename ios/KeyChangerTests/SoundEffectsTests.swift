@@ -90,6 +90,22 @@ final class SoundEffectsTests: XCTestCase {
         }
     }
 
+    /// 音の荒れやすさ: 高さをどれだけ作り直すかで決まる。速さを変えたときに打ち消す分も数える
+    func testShowsHowRoughSoundGets() {
+        let player = SongPlayer()
+        let cases: [(key: Double, percent: Int, Roughness)] = [
+            (0, 100, .low), (5, 100, .low), (-5, 100, .low), (5.5, 100, .middle), (12, 100, .middle), (-12, 100, .middle),
+            (0, 80, .low), (0, 50, .middle), (0, 200, .middle), (3, 80, .middle), (-4, 80, .low), (12, 50, .high), (-6, 160, .high),
+        ]
+        for (key, percent, expected) in cases {
+            player.key = KeyChange(key)
+            player.speed = Speed(percent: percent)
+            XCTAssertEqual(player.roughness, expected, "キー \(key)、速さ \(percent)%")
+        }
+        player.link(true)
+        XCTAssertEqual(player.roughness, .low, "いっしょに変えるときは、作り直さないので荒れない")
+    }
+
     /// 曲ごとに覚え、次の曲には引きずらない
     func testEachSongKeepsItsOwnEffects() {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/songbook.json")
