@@ -41,7 +41,7 @@ final class BrowserPageTests: XCTestCase {
 
     /// 音楽のページのキーを変え、別のページへ移ると元に戻り、また開くと、前に選んだキーになる
     func testRemembersKeyOfMusicPage() async throws {
-        page.open(Self.song)
+        page.open(Self.song + "&token=abc")  // 合言葉は、覚えるときに取り除く
         try await wait("再生が始まる") { page.isPlaying }
         XCTAssertEqual(page.songID, "page:" + Self.song)
         try await changeKey(to: 2)

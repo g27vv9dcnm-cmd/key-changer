@@ -157,8 +157,11 @@ final class BrowserPage: NSObject, Playback {
     private func startedSong() {
         clearError()
         guard let url, YouTubeLink.videoID(of: url) == nil, !YouTubeLink.isYouTube(url) else { return }
-        show(.page(url: url))
+        show(Self.source(of: url))
     }
+
+    /// 覚えるときの、ページの場所
+    private static func source(of url: URL) -> SavedSong.Source { .page(url: Address.withoutSecrets(url)) }
 
     /// 別の曲へ移ったら、その曲で覚えた設定(初めての曲なら元のまま)に変える
     func show(_ source: SavedSong.Source?) {
@@ -182,7 +185,7 @@ final class BrowserPage: NSObject, Playback {
     /// いまのページの題名。いまの曲のページでなければ nil(聴いたまま別のページへ移ったとき、曲の名前が変わらないように)
     private var currentTitle: String? {
         switch source {
-        case .page(let page) where SavedSong.Source.page(url: page).id != url.map({ SavedSong.Source.page(url: $0).id }): nil
+        case .page where songID != url.map({ Self.source(of: $0).id }): nil
         case .page: Self.songTitle(isOpen ? webView.title : nil)
         default: nil  // YouTube は、場所のほうが先に変わるので、少し待ってから読む(checkTitleSoon)
         }
