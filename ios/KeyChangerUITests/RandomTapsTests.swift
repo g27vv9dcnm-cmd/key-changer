@@ -14,6 +14,12 @@ final class RandomTapsTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// 落ちたときの画面を残して、あとで原因を調べられるようにする
+    override func record(_ issue: XCTIssue) {
+        savePictureOfFailure()
+        super.record(issue)
+    }
+
     override func tearDown() {
         guard let testRun, testRun.totalFailureCount > 0 else { return }
         for line in history.suffix(20) { print("でたらめ操作 直前: \(line)") }
@@ -83,13 +89,25 @@ final class RandomTapsTests: XCTestCase {
             point(center).press(forDuration: 0.05, thenDragTo: point(CGPoint(x: frame.minX + 5, y: center.y)))
         case .textField, .searchField:
             let text = Self.texts.randomElement(using: &dice)!
-            note("文字を入れる \(text)")
+            note("文字を入れる「\(part.name)」 \(text)")
             point(center).tap()
-            if app.keyboards.firstMatch.waitForExistence(timeout: 3) { app.typeText(text + "\n") }
+            if keyboardStays() { app.typeText(text + "\n") }
         default:
             note("押す「\(part.name)」")
             point(center).tap()
         }
+    }
+
+    /// キーボードが出て、そのまま残るか。欄を押したすぐあとにページが切り替わると、欄から外れて、キーボードが閉じていく。
+    /// 閉じていく途中でも「ある」と見えるので、少し間をあけてもう一度見る。閉じていたら、文字は入れずに次の操作へ進む
+    /// (欄に文字を入れられることは、OpenPageTests が確かめている)
+    private func keyboardStays() -> Bool {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 3) else { return false }
+        usleep(700_000)
+        if keyboard.exists { return true }
+        print("でたらめ操作 \(history.count) 回目: 文字を入れる前に、キーボードが閉じた")
+        return false
     }
 
     private static let texts = ["https://youtu.be/BBBBBBBBBBB", "https://m.youtube.com/watch?v=AAAAAAAAAAA&list=x",

@@ -22,8 +22,7 @@ final class OpenPageTests: XCTestCase {
 
     /// 落ちたときの画面を残して、あとで原因を調べられるようにする
     override func record(_ issue: XCTIssue) {
-        let test = name.split(separator: " ").last.map { String($0.dropLast()) } ?? name  // 「-[部品の名前 テストの名前]」から、テストの名前だけ
-        shoot("failed-\(test)")
+        savePictureOfFailure()
         super.record(issue)
     }
 
@@ -629,9 +628,22 @@ final class OpenPageTests: XCTestCase {
     /// 時間切れになったときに遅い所が分かるように、テストを始めてからの秒数も記録に出す。
     private func shoot(_ name: String) {
         print("** \(name): \(Int(Date.now.timeIntervalSince(started))) 秒")
+        savePicture(name)
+    }
+}
+
+extension XCTestCase {
+    /// いまの画面を写真にする。GitHub では、仕事の記録に「IMAGE 名前 …」として残る
+    func savePicture(_ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["SHOTS"] else { return }
         let url = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url)
+    }
+
+    /// 落ちたときの画面を、「failed-テストの名前」という写真にする
+    func savePictureOfFailure() {
+        let test = name.split(separator: " ").last.map { String($0.dropLast()) } ?? name  // 「-[部品の名前 テストの名前]」から、テストの名前だけ
+        savePicture("failed-\(test)")
     }
 }
 

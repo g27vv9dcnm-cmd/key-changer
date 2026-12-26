@@ -335,3 +335,12 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testM4A",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLS",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 のでたらめ操作が、文字を入れる所で「入れる欄が選ばれていない」と出て落ちる(7 回目の検査で 1 回。種 40。原因は記録からの見立て)"
+cause = "欄を押すとキーボードが出たのに、文字を入れるときには、欄から外れていた。押したすぐあとにページが切り替わり、閉じていく途中のキーボードを「ある」と見たためとみている。少し間をあけて、まだあるときだけ文字を入れる。閉じていたら、記録に残して次の操作へ進む。それでも落ちたら原因が分かるように、押した欄の名前と、落ちたときの写真を残す"
+tests = [
+  "ios/KeyChangerUITests/RandomTapsTests.swift::RandomTapsTests.testNewOrderEveryTime",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping",
+]
