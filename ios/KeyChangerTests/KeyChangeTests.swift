@@ -174,8 +174,7 @@ final class KeyChangeTests: XCTestCase {
             } atEnd: { graph, seconds in
                 let position = Double(try XCTUnwrap(graph.position, "位置が分からない")) / 44_100
                 print("MEASURE 位置 \(percent)% \(isLinked): \(position)、鳴らした時間 \(seconds)")
-                // 速さを変える部品が少し先まで読み込むので、そのぶん(約 0.1 秒)だけ先の位置になる
-                XCTAssertEqual(position, seconds * Double(percent) / 100, accuracy: 0.15, "\(percent)%")
+                XCTAssertEqual(position, seconds * Double(percent) / 100, accuracy: 0.03, "\(percent)%\(isLinked ? "(いっしょに変える)" : "")")
             }
         }
     }

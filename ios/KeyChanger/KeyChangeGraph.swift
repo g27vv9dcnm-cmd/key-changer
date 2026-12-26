@@ -64,9 +64,10 @@ final class KeyChangeGraph {
         limiter.bypass = tone.bypass && room.bypass
     }
 
-    /// 曲の途中でキーが変わる所を通ったら、高さを変える
+    /// 曲の途中でキーが変わる所を通ったら、高さを変える。
+    /// 高さは、部品がこれから読み込む音から変わるので、いま聞こえている位置ではなく、読み込んだ位置で決める
     func follow() {
-        let time = Double(position ?? 0) / (playing?.sampleRate ?? 1)
+        let time = Double(place(ahead: 0) ?? 0) / (playing?.sampleRate ?? 1)
         let turn = effects.turns.isEmpty ? 0 : effects.turn(at: time)
         let cents = effects.isLinked ? Float(turn * 100) : KeyChange(key.semitones + Double(turn)).cents
         if pitch.pitch != cents { pitch.pitch = cents }
@@ -138,12 +139,19 @@ final class KeyChangeGraph {
     }
 
     /// いま鳴らしている、曲の中の位置(コマ数)。鳴らしていなければ nil。
+    /// キーと速さを変える部品は、いつも決まった長さだけ先まで読み込んでいるので、その分を引く
+    /// (iOS 18・26・27 で、どの速さでも、下の式と同じ長さだった。2026-12-26 に測った)
     var position: AVAudioFramePosition? {
+        place(ahead: (2048 + 1536 * Double(pitch.rate)) * Double(tape.rate))
+    }
+
+    /// 部品が読み込んだ所から、ahead コマだけ手前の位置
+    private func place(ahead: Double) -> AVAudioFramePosition? {
         guard let playing else { return nil }
         guard let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid,
               let time = player.playerTime(forNodeTime: nodeTime) else { return playing.start }
         // 曲と再生装置でサンプリング周波数が違うことがあるので、秒を経由して直す
-        let played = AVAudioFramePosition(Double(time.sampleTime) / time.sampleRate * playing.sampleRate)
+        let played = AVAudioFramePosition(Double(time.sampleTime) / time.sampleRate * playing.sampleRate - ahead)
         return Self.frame(start: playing.start, played: played, loop: playing.loop)
     }
 

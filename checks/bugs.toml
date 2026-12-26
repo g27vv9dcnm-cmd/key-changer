@@ -229,3 +229,9 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testNoGapBeforeNextPieceIsRead",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 自分の曲を止めてまた流すと、約 0.1 秒先に飛ぶ(速さ 200% では約 0.16 秒。自動検査で見つけた。0.2 からあった)"
+cause = "キーと速さを変える部品は、いつも少し先まで曲を読み込んでいる。読み込んだ所を、いま聞こえている所として使っていた"
+tests = ["ios/KeyChangerTests/KeyChangeTests.swift::KeyChangeTests.testPositionFollowsSpeed"]
