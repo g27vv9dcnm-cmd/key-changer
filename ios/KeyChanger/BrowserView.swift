@@ -75,16 +75,17 @@ struct BrowserView: View {
                 Task { @MainActor in open(pasted) }
             }
             .labelStyle(.iconOnly)
-            if showsPageButtons {
-                menu
-            } else {
+            // どちらか片方だけを見せる。場所は、いつも両方の分を取っておく。
+            // 打ち終わったときにメニューのボタンを作り直すと、iOS 18 では、押せる場所だけが右へずれたまま残る
+            ZStack {
                 Button("開く") { open(text) }
                     .frame(minWidth: 44, minHeight: 44)
-                    .padding(.trailing, 12)
                     .disabled(text.isEmpty)
+                    .shown(!showsPageButtons)
+                menu.shown(showsPageButtons)
             }
         }
-        .padding(.horizontal, 4) // 打つ前後で変えない。変えると、iOS 18 でメニューのボタンが、変わる前の位置に残る
+        .padding(.horizontal, 4)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
@@ -168,6 +169,13 @@ struct BrowserView: View {
         isTyping = false
         // 出ている場所をそのまま開こうとしたときは、読み直す
         if page.isOpen, text == Address.label(of: page.url) { page.reload() } else { page.open(text) }
+    }
+}
+
+private extension View {
+    /// 場所を取ったまま、見せたり隠したりする。隠している間は、押せず、読み上げもしない
+    func shown(_ isShown: Bool) -> some View {
+        opacity(isShown ? 1 : 0).allowsHitTesting(isShown).accessibilityHidden(!isShown)
     }
 }
 

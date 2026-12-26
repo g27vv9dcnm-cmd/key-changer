@@ -20,7 +20,7 @@ final class OpenPageTests: XCTestCase {
     func testTypeAddressAndChangeKey() {
         openVideo("CCCCCCCCCCC")
         checkPagePlaysAndKeyChanges("typed")
-        app.webViews.buttons["全画面"].tap()
+        press(app.webViews.buttons["全画面"])
         sleep(5)
         shoot("full-screen")
         XCTAssertEqual(app.state, .runningForeground)
@@ -38,7 +38,7 @@ final class OpenPageTests: XCTestCase {
     /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前の設定で開けること
     func testSlideSpeedRepeatAndReopenFromBook() throws {
         openVideo("AAAAAAAAAAA")
-        app.webViews.buttons["再生する"].tap()
+        press(app.webViews.buttons["再生する"])
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
 
         // キー(1 行だけのまま): 指を動かした分だけ動き、離すと、半音の間でもそこで止まる
@@ -82,7 +82,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["再生中"].exists, app.debugDescription)
 
         // 別の動画へ移ったら、元のまま。
-        app.webViews.buttons["次の動画"].tap()
+        press(app.webViews.buttons["次の動画"])
         XCTAssertTrue(app.staticTexts["今のキー 原曲"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 100%")
         XCTAssertFalse(stop.exists)
@@ -140,10 +140,10 @@ final class OpenPageTests: XCTestCase {
         app.buttons["操作を小さくする"].tap()
         XCTAssertTrue(isGone(all), app.debugDescription)
 
-        page.buttons["検索結果"].tap()
+        press(page.buttons["検索結果"])
         XCTAssertTrue(isGone(keySlider), "動画のないページにも操作が出ている")
         shoot("panel-hidden")
-        page.buttons["次の動画"].tap()
+        press(page.buttons["次の動画"])
         XCTAssertTrue(keySlider.waitForExistence(timeout: 5), app.debugDescription)
     }
 
@@ -151,7 +151,7 @@ final class OpenPageTests: XCTestCase {
     /// 気づかないと、動画が勝手に最初へ戻るように見える
     func testSmallPanelShowsAndStopsRepeat() {
         openVideo("HHHHHHHHHHH")
-        app.webViews.buttons["再生する"].tap()
+        press(app.webViews.buttons["再生する"])
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
         app.buttons["操作を大きくする"].tap()
         XCTAssertTrue(app.buttons["ここまで"].waitForExistence(timeout: 5), app.debugDescription)
@@ -178,7 +178,7 @@ final class OpenPageTests: XCTestCase {
     func testSoundComesBackAfterLeavingApp() {
         openVideo("IIIIIIIIIII")
         let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
-        page.buttons["再生する"].tap()
+        press(page.buttons["再生する"])
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
         for _ in 0..<3 { app.buttons["半音上げる"].tap() }
         XCTAssertTrue(heard.waitForExistence(timeout: 20), "キーを変えても、変えた音が出ていない")
@@ -258,7 +258,7 @@ final class OpenPageTests: XCTestCase {
         open("blog.test", showing: "テストのブログ")
         let page = app.webViews.firstMatch
         XCTAssertFalse(keySlider.exists, "音が鳴る前から操作が出ている")
-        page.buttons["音声を再生する"].tap()
+        press(page.buttons["音声を再生する"])
         XCTAssertTrue(page.staticTexts["音声を再生中"].waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertTrue(keySlider.waitForExistence(timeout: 10), "音が鳴っているのに操作が出ない")
         for _ in 0..<3 { app.buttons["半音上げる"].tap() }
@@ -268,7 +268,7 @@ final class OpenPageTests: XCTestCase {
         checkNoError()
 
         // ページが出す確認の窓
-        page.buttons["確認の窓を出す"].tap()
+        press(page.buttons["確認の窓を出す"])
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "確認の窓が出ない")
         shoot("blog-confirm")
@@ -277,7 +277,7 @@ final class OpenPageTests: XCTestCase {
 
         // 埋め込みの動画。同じページなので、選んだキーのまま
         page.swipeUp()
-        page.buttons["再生する"].tap()
+        press(page.buttons["再生する"])
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
         sleep(6)
         shoot("blog-embedded")
@@ -288,8 +288,8 @@ final class OpenPageTests: XCTestCase {
 
         // ほかのアプリを開こうとするリンクは受けず、YouTube へのリンクは、このアプリの中で開く
         page.swipeDown()
-        page.links["ほかのアプリで開く"].tap()
-        page.links["動画のページへ"].tap()
+        press(page.links["ほかのアプリで開く"])
+        press(page.links["動画のページへ"])
         XCTAssertTrue(page.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertEqual(label(startingWith: "今のキー"), "今のキー 原曲", "前のページのキーが残っている")
@@ -305,10 +305,10 @@ final class OpenPageTests: XCTestCase {
         open("abc def", showing: "「abc def」の検索結果")
         shoot("search")
         let page = app.webViews.firstMatch, field = app.textFields.firstMatch
-        page.links["テストのブログへ"].tap()
+        press(page.links["テストのブログへ"])
         XCTAssertTrue(page.staticTexts["テストのブログ"].waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertEqual(field.value as? String, "https://blog.test/", "上の欄に、いまの場所が出ていない")
-        app.buttons["ページのメニュー"].tap()
+        press(app.buttons["ページのメニュー"])
         shoot("menu")
         app.buttons["サイトのデータを消す"].tap()
         let clear = app.buttons["消す"]
@@ -327,12 +327,12 @@ final class OpenPageTests: XCTestCase {
     func testPageMenuAndHistory() {
         openVideo("JJJJJJJJJJJ")
         let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
-        page.buttons["再生する"].tap()
+        press(page.buttons["再生する"])
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
         app.buttons["半音上げる"].tap()
         XCTAssertTrue(heard.waitForExistence(timeout: 20), "キーを変えても、変えた音が出ていない")
 
-        app.buttons["ページのメニュー"].tap()
+        press(app.buttons["ページのメニュー"])
         app.buttons["歌詞を探す"].tap()
         let found = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'テストの曲 歌詞'")).firstMatch
         XCTAssertTrue(found.waitForExistence(timeout: 60), "歌詞を探すページが開かない: \(app.debugDescription)")
@@ -343,7 +343,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 5), "歌詞を見ている間に、動画が止まった")
         XCTAssertTrue(heard.waitForExistence(timeout: 5), "歌詞を見たあと、変えた音が出ない")
 
-        app.buttons["ページのメニュー"].tap()
+        press(app.buttons["ページのメニュー"])
         app.buttons["映像と音のずれを直す"].tap()
         XCTAssertTrue(app.buttons["音を早く"].waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<2 { app.buttons["音を早く"].tap() }
@@ -354,7 +354,7 @@ final class OpenPageTests: XCTestCase {
         app.buttons["完了"].tap()
         XCTAssertTrue(heard.waitForExistence(timeout: 10), "ずれを直したあと、変えた音が出ない")
 
-        app.buttons["ページのメニュー"].tap()
+        press(app.buttons["ページのメニュー"])
         app.buttons["お気に入りに入れる"].tap()
         sleep(1)
 
@@ -384,7 +384,7 @@ final class OpenPageTests: XCTestCase {
     func testSoundEffects() {
         openVideo("KKKKKKKKKKK")
         let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
-        page.buttons["再生する"].tap()
+        press(page.buttons["再生する"])
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
         app.buttons["操作を大きくする"].tap()
         app.buttons["音の効果"].tap()
@@ -448,6 +448,13 @@ final class OpenPageTests: XCTestCase {
         row.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -25, dy: 0)).tap()
         sleep(1)
         XCTAssertNotEqual(row.value as? String, before, "「\(name)」が切り替わらない")
+    }
+
+    /// 押せるようになるのを待ってから押す。ページの中の部品は、開いた直後や送っている途中だと、見えていてもまだ押せない
+    private func press(_ element: XCUIElement, line: UInt = #line) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isHittable == true"), object: element)
+        if XCTWaiter.wait(for: [ready], timeout: 10) != .completed { shoot("cannot-press-\(line)") }  // 原因を調べるための写真
+        element.tap()  // 押せないままなら、ここで落ちる
     }
 
     private func openVideo(_ id: String) {
@@ -527,7 +534,7 @@ final class OpenPageTests: XCTestCase {
     private func checkPagePlaysAndKeyChanges(_ name: String) {
         XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
         shoot("\(name)-opened")
-        app.webViews.buttons["再生する"].tap()
+        press(app.webViews.buttons["再生する"])
         let playing = app.webViews.staticTexts["再生中"]
         let isPlaying = playing.waitForExistence(timeout: 30)
         shoot("\(name)-playing")
