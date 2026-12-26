@@ -2,6 +2,7 @@ import XCTest
 
 /// 配る形のアプリを指で操作するのと同じように動かし、動画を再生し、キーを変えても落ちないことを確かめる。
 /// つなぐ先は Mac の中の「にせの YouTube」(ci/fake-site.py)。
+/// アプリは曲ごとに設定を覚えるので、テストごとに違う動画を開く。
 final class OpenPageTests: XCTestCase {
     private let app = XCUIApplication()
 
@@ -10,11 +11,17 @@ final class OpenPageTests: XCTestCase {
         app.launch()
     }
 
+    /// 操作の大きさは覚えられるので、次のテストのために 1 行に戻しておく
+    override func tearDown() {
+        let smaller = app.buttons["操作を小さくする"]
+        if app.state == .runningForeground, smaller.exists { smaller.tap() }
+    }
+
     func testTypeAddressAndChangeKey() {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
-        field.typeText("https://youtu.be/AAAAAAAAAAA")
+        field.typeText("https://youtu.be/CCCCCCCCCCC")
         app.buttons["開く"].tap()
         checkPagePlaysAndKeyChanges("typed")
         app.webViews.buttons["全画面"].tap()
@@ -24,12 +31,228 @@ final class OpenPageTests: XCTestCase {
     }
 
     func testPasteAddressAndChangeKey() {
-        UIPasteboard.general.string = "https://www.youtube.com/watch?v=AAAAAAAAAAA&feature=share"
+        UIPasteboard.general.string = "https://www.youtube.com/watch?v=DDDDDDDDDDD&feature=share"
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 30))
         let paste = app.buttons.matching(NSPredicate(format: "label IN %@", ["Paste", "ペースト"])).firstMatch
         XCTAssertTrue(paste.waitForExistence(timeout: 10), app.debugDescription)
         paste.tap()
         checkPagePlaysAndKeyChanges("pasted")
+    }
+
+    /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前の設定で開けること
+    func testSlideSpeedRepeatAndReopenFromBook() throws {
+        openVideo("AAAAAAAAAAA")
+        app.webViews.buttons["再生する"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
+
+        // キー(1 行だけのまま): 指を動かした分だけ動き、離すと、半音の間でもそこで止まる
+        slideKey(to: -5.5)
+        slideKey(to: 3.5)
+        slideKey(to: -2.5)
+        shoot("slid")
+
+        // 微調整は 0.1 ずつ。半音のボタンは、次の半音ぴったりに合わせる
+        app.buttons["操作を大きくする"].tap()
+        XCTAssertTrue(app.buttons["キーを0.1上げる"].waitForExistence(timeout: 5), app.debugDescription)
+        let released = try XCTUnwrap(currentKey)
+        for _ in 0..<2 { app.buttons["キーを0.1上げる"].tap() }
+        XCTAssertEqual(try XCTUnwrap(currentKey), released + 0.2, accuracy: 0.01)
+        app.buttons["半音下げる"].tap()
+        XCTAssertEqual(label(startingWith: "今のキー"), "今のキー −3")
+        app.buttons["キーを0.1下げる"].tap()
+        let key = label(startingWith: "今のキー")
+        XCTAssertEqual(key, "今のキー −3.1")
+
+        // 速さ
+        for _ in 0..<5 { app.buttons["少し遅くする"].tap() }
+        XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 95%")
+
+        // 再生と一時停止、5 秒
+        app.buttons["5秒進む"].tap()
+        app.buttons["一時停止"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["停止中"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["再生"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 10), app.debugDescription)
+
+        // くり返し
+        for _ in 0..<3 { app.buttons["5秒戻る"].tap() }  // 曲の頭まで戻す(見本の曲は 12 秒で頭に戻るため)
+        app.buttons["ここから"].tap()
+        sleep(2)
+        app.buttons["ここまで"].tap()
+        let stop = app.buttons["区間のくり返しをやめる"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(4)
+        shoot("repeating")
+        XCTAssertTrue(app.webViews.staticTexts["再生中"].exists, app.debugDescription)
+
+        // 別の動画へ移ったら、元のまま。
+        app.webViews.buttons["次の動画"].tap()
+        XCTAssertTrue(app.staticTexts["今のキー 原曲"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 100%")
+        XCTAssertFalse(stop.exists)
+        sleep(2)
+
+        // 開き直して、マイキー帳から
+        app.terminate()
+        app.launch()
+        app.buttons["マイキー帳"].tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'テストの曲'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 10), app.debugDescription)
+        shoot("book")
+        saved.tap()
+        XCTAssertTrue(app.staticTexts[key].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 95%")
+        XCTAssertTrue(stop.exists)  // 広げた操作は、広がったまま
+        XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+        sleep(1)
+        shoot("reopened")
+        checkNoError()  // 再生する前からキーが決まっていても、失敗と出さない
+    }
+
+    /// ページを見るじゃまにならないこと: ふだんは 1 行だけで、押すと広がる。動画のないページでは出ない
+    func testPanelStaysOutOfTheWay() {
+        openVideo("GGGGGGGGGGG")
+        let page = app.webViews.firstMatch, all = app.buttons["ここから"]
+        XCTAssertTrue(keySlider.exists, app.debugDescription)
+        XCTAssertFalse(all.exists, "初めから全部の操作が出ている")
+        XCTAssertLessThan((app.frame.maxY - panelTop) / app.frame.height, 0.2, "操作が画面をふさぎすぎている")
+
+        // ページの下の端に固定された部品と、ページのいちばん下の行が、操作の下に隠れないこと
+        XCTAssertLessThan(page.staticTexts["次の動画の案内"].frame.maxY, panelTop + 1, "固定された部品が隠れている")
+        checkPageShowsThrough()
+        page.swipeUp()
+        sleep(1)
+        shoot("panel-small")
+        checkPageShowsThrough()
+        // 操作のすき間を押しても、後ろのページは押されない。操作の上に見えているページは押せる
+        let gap = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: keySlider.frame.midX, dy: keySlider.frame.maxY + 4))
+        gap.tap()
+        let pressed = page.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH 'を押した'")).firstMatch
+        sleep(1)
+        XCTAssertFalse(pressed.exists, "操作のすき間から、後ろのページが押された")
+        page.staticTexts["おすすめ 6"].tap()
+        XCTAssertTrue(pressed.waitForExistence(timeout: 5), "操作の上に見えているページが押せない")
+        for _ in 0..<4 { page.swipeUp() }
+        sleep(1)
+        shoot("page-end")
+        XCTAssertLessThan(page.staticTexts["おすすめ 20"].frame.maxY, panelTop + 1, "ページの終わりが隠れている")
+        for _ in 0..<5 { page.swipeDown() }
+
+        app.buttons["操作を大きくする"].tap()
+        XCTAssertTrue(all.waitForExistence(timeout: 5), app.debugDescription)
+        shoot("panel-large")
+        app.buttons["操作を小さくする"].tap()
+        XCTAssertTrue(isGone(all), app.debugDescription)
+
+        page.buttons["検索結果"].tap()
+        XCTAssertTrue(isGone(keySlider), "動画のないページにも操作が出ている")
+        shoot("panel-hidden")
+        page.buttons["次の動画"].tap()
+        XCTAssertTrue(keySlider.waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    /// ページの検索の欄に文字を打つとき、キーの操作がキーボードの上へせり上がって、ページを隠さないこと
+    func testPageStaysVisibleWhileTyping() {
+        openVideo("FFFFFFFFFFF")
+        let page = app.webViews.firstMatch
+        let search = page.descendants(matching: .any).matching(NSPredicate(format: "label == 'ページの検索'")).firstMatch
+        XCTAssertTrue(search.exists, app.debugDescription)
+        search.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "キーボードが出ない: \(app.debugDescription)")
+        app.typeText("abc")
+        sleep(1)
+        shoot("typing-in-page")
+        XCTAssertGreaterThan(panelTop, keyboard.frame.minY, "操作がキーボードの上へせり上がっている")
+        let visible = min(page.frame.maxY, panelTop, keyboard.frame.minY) - page.frame.minY
+        XCTAssertGreaterThan(visible, 100, "ページがほとんど見えない(高さ \(visible))")
+        XCTAssertGreaterThan(search.frame.minY, page.frame.minY - 1, "打っている欄が見えない")
+        XCTAssertLessThan(search.frame.maxY, keyboard.frame.minY, "打っている欄がキーボードに隠れている")
+        XCTAssertEqual(search.value as? String, "abc")
+    }
+
+    /// 画面が狭くても、操作の下に出る案内の文が「…」で切れないこと
+    func testNoticeIsNotCutOff() throws {
+        openVideo("EEEEEEEEEEE")
+        app.buttons["操作を大きくする"].tap()
+        XCTAssertTrue(app.buttons["ここまで"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["ここまで"].tap()  // 曲の頭なので、「あとで押してください」と案内が出る
+        let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '「ここまで」は'")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), app.debugDescription)
+        let seen = try notice.snapshot()  // 案内は 4 秒で消えるので、文と大きさを一度に読んでおく
+        shoot("notice")
+        let needed = (seen.label as NSString).boundingRect(
+            with: CGSize(width: app.frame.width - 32, height: 1000), options: .usesLineFragmentOrigin,
+            attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)], context: nil).height
+        XCTAssertGreaterThan(seen.frame.height, needed * 0.8, "案内の文が途中で切れている")
+    }
+
+    private func openVideo(_ id: String) {
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
+        field.tap()
+        field.typeText("https://youtu.be/\(id)")
+        app.buttons["開く"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+    }
+
+    /// キーのスライダーのつまみを持って、その高さの所まで動かす。指の位置の細かさの分(0.3)だけ、ずれてもよい
+    private func slideKey(to target: Double) {
+        let slider = keySlider
+        XCTAssertTrue(slider.exists, app.debugDescription)
+        let half = (slider.frame.width - 28) / 2  // つまみの幅(28)の分だけ、動ける範囲は狭い
+        let place = { (semitones: Double) in
+            slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .withOffset(CGVector(dx: half * CGFloat(semitones) / 12, dy: 0))
+        }
+        place(currentKey ?? 0).press(forDuration: 0.3, thenDragTo: place(target), withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(1)
+        XCTAssertEqual(currentKey ?? .nan, target, accuracy: 0.3, "指を離した所で止まっていない: \(label(startingWith: "今のキー"))")
+    }
+
+    /// 操作の上の端。出ていなければ、画面の下の端。
+    private var panelTop: CGFloat {
+        let handle = app.buttons.matching(NSPredicate(format: "label IN %@", ["操作を大きくする", "操作を小さくする"])).firstMatch
+        return handle.exists ? handle.frame.minY : app.frame.maxY
+    }
+
+    /// 操作の後ろに、ページの色(赤)が透けて見えること。ページの下に固定された部品があっても、その色で塗りつぶされない。
+    /// iOS 26 より前は、重ねずに並べる。
+    private func checkPageShowsThrough() {
+        guard #available(iOS 26, *) else { return }
+        let handle = app.buttons["操作を大きくする"].frame
+        let place = CGPoint(x: handle.minX + handle.width / 4, y: handle.midY)  // 取っ手の左の、何も描いていない所
+        let image = XCUIScreen.main.screenshot().image, scale = image.scale
+        let dot = image.cgImage!.cropping(to: CGRect(x: place.x * scale, y: place.y * scale, width: 1, height: 1))!
+        var pixel = [UInt8](repeating: 0, count: 4)  // 赤・緑・青・濃さ
+        pixel.withUnsafeMutableBytes {
+            CGContext(data: $0.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(dot, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        XCTAssertGreaterThan(Int(pixel[0]) - Int(pixel[2]), 25, "後ろのページが透けて見えない: \(pixel)")
+    }
+
+    private var keySlider: XCUIElement { app.descendants(matching: .any)["キーのスライダー"].firstMatch }
+
+    /// 画面に出ているキー
+    private var currentKey: Double? {
+        let text = label(startingWith: "今のキー").dropFirst("今のキー ".count)
+        return text == "原曲" ? 0 : Double(text.replacingOccurrences(of: "−", with: "-"))
+    }
+
+    /// 5 秒以内に画面から消えたか(同じ働きの命令は、Xcode の版で書き方が違う)
+    private func isGone(_ element: XCUIElement) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter.wait(for: [gone], timeout: 5) == .completed
+    }
+
+    private func checkNoError() {
+        let error = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'この動画の音は'")).firstMatch
+        XCTAssertFalse(error.exists, "音を変えられる動画なのに、変えられないと出ている")
+    }
+
+    private func label(startingWith text: String) -> String {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.label
     }
 
     private func checkPagePlaysAndKeyChanges(_ name: String) {
@@ -46,6 +269,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertTrue(app.staticTexts["今のキー +3"].exists, app.debugDescription)
         XCTAssertTrue(playing.exists, app.debugDescription)
+        checkNoError()
     }
 
     /// 画面の画像を、Mac 側のフォルダに残す(シミュレーターからは Mac のフォルダに書ける)

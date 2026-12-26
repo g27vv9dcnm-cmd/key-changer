@@ -1,15 +1,21 @@
 import AVFoundation
+import CryptoKit
 
 struct Song: Equatable {
     let title: String
     let url: URL
     let duration: TimeInterval
+    /// 中身から作る番号。名前や場所が変わっても、同じ曲だと分かる。
+    var contentID: String?
+    /// 元のファイルの場所の控え。マイキー帳から開き直すときに使う。
+    var bookmark: Data?
 }
 
 enum SongError: LocalizedError, Equatable {
     case unreadable
     case empty
     case tooLong(TimeInterval)
+    case missing
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +25,8 @@ enum SongError: LocalizedError, Equatable {
             "このファイルには音が入っていません。別のファイルを選んでください。"
         case .tooLong(let seconds):
             "長すぎます(\(Int(seconds) / 60)分\(String(format: "%02d", Int(seconds) % 60))秒)。20分以内の音声にしてください。"
+        case .missing:
+            "元のファイルが見つかりませんでした。移動したか、消したようです。「ファイル」から、もう一度選んでください。"
         }
     }
 }
@@ -41,11 +49,31 @@ enum SongImporter {
         }
         do {
             let duration = try playableDuration(of: copy)
-            return Song(title: source.deletingPathExtension().lastPathComponent, url: copy, duration: duration)
+            return Song(title: source.deletingPathExtension().lastPathComponent, url: copy, duration: duration,
+                        contentID: try contentID(of: copy), bookmark: try? source.bookmarkData())
         } catch {
             try? FileManager.default.removeItem(at: copy)
             throw error
         }
+    }
+
+    /// 前に開いたファイルを、場所の控えから開き直す
+    static func importSong(from bookmark: Data, into folder: URL = defaultFolder) throws -> Song {
+        var isStale = false
+        guard let source = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &isStale) else { throw SongError.missing }
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        guard (try? source.checkResourceIsReachable()) == true else { throw SongError.missing }
+        return try importSong(from: source, into: folder)
+    }
+
+    /// 中身の指紋(SHA-256)。大きなファイルでもメモリを使いすぎないよう、少しずつ読む。
+    private static func contentID(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while let part = try handle.read(upToCount: 1 << 20), !part.isEmpty { hash.update(data: part) }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private static func playableDuration(of url: URL) throws -> TimeInterval {

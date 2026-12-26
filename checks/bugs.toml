@@ -1,0 +1,108 @@
+# 不具合の台帳
+#
+# 起きた不具合を 1 件ずつ書き、同じことが起きたら必ず落ちるテストを結び付ける。
+# 新しい不具合を見つけたら、①落ちるテストを書く ②ここに足す ③直す、の順に進める。行は消さない。
+#
+#   date   見つけた日
+#   what   起きたこと(使う人から見た言葉で)
+#   cause  原因
+#   tests  見張るテスト。「ファイル::名前」。iPhone 版の名前は「クラス.テスト」
+
+[[bug]]
+date = 2026-11-20
+what = "PC版: start.bat を開くと 'hon' is not recognized と出て、起動しない"
+cause = "バッチファイルに日本語と chcp 65001 が一緒にあると、cmd.exe が読む位置を見失う"
+tests = [
+  "tests/test_startup.py::test_batch_file_is_plain_ascii",
+  "tests/test_startup.py::test_batch_file_does_not_switch_the_code_page",
+]
+
+[[bug]]
+date = 2026-11-20
+what = "PC版: 別のアプリが 8000 番を使っていると、起動しない"
+cause = "使う番号を 8000 番に決め打ちしていた"
+tests = ["tests/test_startup.py::test_main_moves_to_a_free_port_when_the_default_is_busy"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: YouTube の動画のページで再生ボタンを押すと、アプリが落ちる(0.1.0)"
+cause = "ページを表示する部品(WKWebView)を、アプリの窓ができる前に作っていた"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testTypeAddressAndChangeKey",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPasteAddressAndChangeKey",
+]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 音のデータを波に戻せず、キーが変わらない"
+cause = "iPhone の decodeAudioData は、先頭に ftyp の箱がないデータを受け付けない"
+tests = ["ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 最初にキーを変えたときだけ、音が変わるまで何秒もかかる(iOS 27)"
+cause = "decodeAudioData の最初の 1 回だけ起動に時間がかかるうえ、何秒も先の分まで波に戻してから鳴らし始めていた"
+tests = ["ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 動画の位置を動かしたあと、前の位置の音が少しの間鳴り続ける"
+cause = "先回りで予約した音を、位置が動いたときに取り消していなかった"
+tests = ["ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 区間リピート中に、区間より前へ戻して聴こうとすると、区間の頭へ引き戻される"
+cause = "曲の終わりから頭へ戻ったときと、自分で前へ動かしたときを区別していなかった"
+tests = ["ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 題名がまだ空のページで、マイキー帳の曲名が「- YouTube」になる"
+cause = "「 - YouTube」を除く前に、前後の空白を取っていた"
+tests = ["ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testReadsSongTitleFromPage"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 再生する前にキーが決まっていると(マイキー帳から開いたときなど)、「この動画の音は変えられませんでした」と出る"
+cause = "音の出口をまだ作っていないのに、その時計を読もうとしていた(key-shift.js の end)"
+tests = [
+  "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSlideSpeedRepeatAndReopenFromBook",
+]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: 画面が狭いと、失敗の案内の文が「…」で途中から切れる"
+cause = "文の高さを、残りの広さに合わせて縮めていた"
+tests = ["ios/KeyChangerTests/ErrorCardTests.swift::ErrorCardTests.testShowsWholeMessageEvenWhenSpaceIsTight"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: YouTube のページの中で検索しようとすると、キーの操作とキーボードで画面が埋まり、ページが見えない"
+cause = "キーボードが出ると、キーの操作がその上へ押し上げられ、ページの高さがなくなっていた"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping"]
+
+[[bug]]
+date = 2026-12-25
+what = "iPhone版: ページを見ている間も、キーの操作が画面の約 3 分の 1 をふさいでじゃまになる"
+cause = "操作をいつも全部出し、動画のないページでも出していた"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: ページの下に「次の動画」などの札があると、半透明の操作の後ろが 1 色に塗りつぶされ、ページが透けて見えない(配る前に見つけた)"
+cause = "iOS 26 から、WebKit が、固定された部品の色の板を、操作に覆われた所に敷く"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 仮想の iPhone の準備が間に合わず、画面のテストが 1 つも始まらなかったのに、もう一度始めずに不合格になる"
+cause = "始まらなかったという文は標準エラー出力に出るのに、標準出力の記録だけを探していた(ios.yml の「画面から操作する」)"
+tests = ["tests/test_checks.py::test_ui_tests_start_again_when_none_could_start"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 のテストはすべて合格したのに、画面の画像を撮る所で不合格になることがある"
+cause = "GitHub の Mac によっては、画面が 2 つある折りたたみの iPhone が選ばれ、画像を撮る命令がどちらの画面か選べずに止まっていた"
+tests = ["tests/test_checks.py::test_tests_use_an_ordinary_iphone"]

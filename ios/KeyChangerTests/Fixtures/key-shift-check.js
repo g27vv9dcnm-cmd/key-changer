@@ -14,6 +14,17 @@ for (let at = 0; at < bytes.length; at += 7001) {
   buffer.appendBuffer(bytes.subarray(at, at + 7001));
   await new Promise(r => buffer.addEventListener('updateend', r, { once: true }));
 }
+// 起動したばかりのシミュレーターは、音を波に戻すのに実時間の半分以上かかるほど遅いことがある。落ち着くまで待ってから測る
+for (const from = performance.now(); performance.now() - from < 90000;) {
+  const start = performance.now();
+  await new OfflineAudioContext(2, 1, 44100).decodeAudioData(bytes.slice().buffer);
+  if (performance.now() - start < 300) break;
+  await sleep(1000);
+}
+// 再生する前からキーが決まっていることもある(マイキー帳から開いたとき)。そのときに、失敗と知らせないか
+keyShift.set(5);
+await sleep(300);
+keyShift.set(0);
 await video.play();
 const reallyMuted = () => { const f = document.createElement('iframe'); document.body.append(f);
   const get = Object.getOwnPropertyDescriptor(f.contentWindow.HTMLMediaElement.prototype, 'muted').get; f.remove(); return get.call(video); };
@@ -29,7 +40,30 @@ const measure = () => {
   // 音が途切れたり、つなぎ目で雑音が出たりすると、波の間隔が乱れる
   return { hz: rate / mean, wobble: Math.max(...gaps.map(g => Math.abs(g / mean - 1))), peak };
 };
-for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1.5]]) {
+// 遅い端末では、測るまでに元の音が 6 秒の所で変わることがある。変わり目を避けて、測った位置と一緒に残す。
+const measureAwayFromChange = async () => {
+  while (video.currentTime > 5.8 && video.currentTime < 6.5) await sleep(20);
+  return { time: video.currentTime, ...measure() };
+};
+// 初めて音を波に戻すときは、部品の起動に時間がかかる(iOS 27 のシミュレーターで 0.1〜1.8 秒)。
+// 再生が始まったら、キーを変える前に済ませておくか。
+for (const from = performance.now(); !keyShift.status.warm && performance.now() - from < 8000;) await sleep(50);
+result.warm = keyShift.status.warm;
+result.quietBeforeChange = keyShift.output === null; // まだ音の出口は作らない
+// 最初にキーを変えたとき、すぐ要る所だけを波に戻して鳴らし始めるか。
+// 何秒も先の分まで待つと、波に戻すのが遅い端末では、キーを変えても音がなかなか変わらない。
+{
+  const decode = BaseAudioContext.prototype.decodeAudioData, from = performance.now();
+  let decoded = 0;
+  BaseAudioContext.prototype.decodeAudioData = function (...args) { return decode.apply(this, args).finally(() => decoded++); };
+  keyShift.set(12);
+  while (!keyShift.status.running && performance.now() - from < 15000) await sleep(5);
+  result.decodedAtStart = decoded;
+  result.startTook = Math.round(performance.now() - from);
+  BaseAudioContext.prototype.decodeAudioData = decode;
+}
+for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1.5],
+  [-5, 1, 0.7], [4.4, 2, 0.85], [-2, 1, 1.37], [12, 1, 0.5], [-12, 7, 2]]) {
   video.playbackRate = rate;
   if (Math.abs(video.currentTime - at) > 1.5) video.currentTime = at;
   keyShift.set(semitones);
@@ -37,6 +71,41 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   measure();
   await sleep(900);
   result.steps.push({ semitones, rate, time: video.currentTime, ...measure(), drift: keyShift.drift, muted: video.muted, reallyMuted: reallyMuted(), status: keyShift.status });
+}
+// スライダーを動かしている間、音が途切れずに高さだけが変わるか
+{
+  const watch = new AnalyserNode(keyShift.output.context, { fftSize: 1024 }), x = new Float32Array(1024);
+  keyShift.output.connect(watch);
+  const loudness = () => { watch.getFloatTimeDomainData(x); return Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length); };
+  video.playbackRate = 1; video.currentTime = 0.5; keyShift.set(0); await sleep(300);
+  keyShift.slide?.(0); // 指が触れた(まだ原曲キーのまま)
+  const from = performance.now();
+  while (!keyShift.status.running && performance.now() - from < 5000) await sleep(5);
+  await sleep(300);
+  const usual = loudness(), slide = result.slide = { usual, quietest: usual, readyAfterTouch: keyShift.status.running };
+  const watching = async (ms, f = () => {}) => {
+    for (const start = performance.now(); performance.now() - start < ms;) {
+      f((performance.now() - start) / ms);
+      await sleep(16);
+      slide.quietest = Math.min(slide.quietest, loudness());
+    }
+  };
+  await watching(1000, t => keyShift.slide?.(7 * t));
+  await watching(1000, t => keyShift.slide?.(7 - 12 * t));
+  keyShift.slide?.(-5);
+  await watching(700);
+  slide.held = await measureAwayFromChange();
+  keyShift.set(-4.6); // 指を離した(半音の間で止める)
+  await watching(900);
+  slide.released = await measureAwayFromChange();
+  slide.drift = keyShift.drift;
+  // 広告の間は、元の音のままにする
+  const ad = document.createElement('div');
+  ad.className = 'ad-showing';
+  document.body.append(ad); await sleep(500);
+  result.ad = { runningDuring: keyShift.status.running, mutedDuring: reallyMuted() };
+  ad.remove(); await sleep(1000);
+  result.ad.runningAfter = keyShift.status.running;
 }
 // 処理の遅い端末のように、鳴らし始めの音を作るのに時間がかかっても、音が二重に鳴らないか(元の音の大きさは 0.36 ほど)
 {
@@ -54,13 +123,19 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   PitchShifter.prototype.process = process;
 }
 // 440Hz から 660Hz へ変わる瞬間が、動画の 6 秒の所に来るか
-video.playbackRate = 1; video.currentTime = 4.8; keyShift.set(12);
+// (位置を移した瞬間に、前の位置の音が止まるかも、ここで見る)
+const stopped = new Promise(r => video.addEventListener('seeking', () => r(!keyShift.status.running), { once: true }));
+result.runningBeforeSeek = keyShift.status.running;
+video.playbackRate = 1; video.currentTime = 4.8;
+result.stopsWhenSeeking = await stopped;
+keyShift.set(12);
 meter.fftSize = 2048;
 while (video.currentTime < 5.5) await sleep(20);
 result.changeAt = null;
 while (video.currentTime < 6.6) { if (measure().hz > 1100) { result.changeAt = video.currentTime; break; } await sleep(5); }
-video.pause(); await sleep(400);
-result.peakWhenPaused = measure().peak || 0;
+video.pause();
+result.runningWhenPaused = await new Promise(r => setTimeout(() => r(keyShift.status.running), 50));
+for (const from = performance.now(); performance.now() - from < 1500;) { await sleep(100); result.peakWhenPaused = measure().peak || 0; if (result.peakWhenPaused < 0.001) break; }
 await video.play(); keyShift.set(0); await sleep(600);
 result.after = { muted: video.muted, reallyMuted: reallyMuted(), peak: measure().peak || 0 };
 return JSON.stringify(result);

@@ -1,0 +1,77 @@
+// ページの中の動画を、アプリから操作できるか確かめる(引数: tone。12 秒の音)。
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const video = document.querySelector('video');
+video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(tone), c => c.charCodeAt(0))], { type: 'video/mp4' }));
+await new Promise(r => video.addEventListener('loadeddata', r, { once: true }));
+const result = {};
+let ended = 0;
+video.addEventListener('ended', () => ended++);
+const go = async time => { video.currentTime = time; await new Promise(r => video.addEventListener('seeked', r, { once: true })); };
+// ms の間、位置を記録する。戻った回数と、いちばん後ろの位置を返す。
+const watch = async ms => {
+  let last = video.currentTime, latest = 0, wraps = 0;
+  for (const start = performance.now(); performance.now() - start < ms;) {
+    await sleep(10);
+    const now = video.currentTime;
+    if (now < last - 0.5) wraps++;
+    latest = Math.max(latest, now);
+    last = now;
+  }
+  return { latest, wraps, last, ended, paused: video.paused };
+};
+
+// 5 秒戻る・進む(曲の外には出ない)
+result.skips = [];
+for (const [from, seconds] of [[3, 5], [10, 5], [2, -5]]) { await go(from); pageControls.skip(seconds); await sleep(200); result.skips.push(video.currentTime); }
+await go(1);
+ended = 0;
+
+// 再生と一時停止
+pageControls.toggle(); await sleep(500);
+result.playing = !video.paused;
+pageControls.toggle(); await sleep(500);
+result.pausedAgain = video.paused;
+result.time = Math.abs(pageControls.time - video.currentTime);
+
+// 速さ。ページが元に戻しても、選んだ速さを保つ。100%に戻したら、ページの好きにさせる
+const speeds = () => [video.playbackRate, video.defaultPlaybackRate, video.preservesPitch];
+pageControls.toggle();
+video.playbackRate = 1.25; await sleep(400);
+result.pageSpeed = video.playbackRate;
+pageControls.speed(0.7); await sleep(50);
+result.speed = speeds();
+video.playbackRate = 1; await sleep(500);
+result.speedKept = speeds();
+pageControls.speed(1); await sleep(50);
+result.speedBack = speeds();
+
+// 区間のくり返し
+pageControls.repeat({ from: 2, to: 4 });
+await go(5); await sleep(300);
+result.part = await watch(6000);
+await go(1); await sleep(300);
+result.beforePart = video.currentTime; // 区間より前へ動かしたときは、そこから聴ける
+pageControls.repeat({ from: 10.8, to: 12 }); // 曲の終わりまでの区間
+await go(10.8);
+result.lastPart = await watch(5000);
+result.lastPartTime = video.currentTime;
+
+// 1 曲のくり返し
+pageControls.repeat('song');
+await go(11);
+result.song = await watch(2000);
+
+// 広告の間は、速さもくり返しも効かせず、飛ばしもしない
+pageControls.repeat({ from: 2, to: 4 }); pageControls.speed(0.7); await go(2);
+const ad = document.createElement('div');
+ad.className = 'ad-showing';
+document.body.append(ad); await sleep(400);
+await go(6); pageControls.skip(5); await sleep(400);
+result.ad = { time: video.currentTime, rate: video.playbackRate, loop: video.loop, hidesTime: pageControls.time === null };
+ad.remove(); await sleep(500);
+result.afterAd = { time: video.currentTime, rate: video.playbackRate };
+
+// くり返しをやめたら、終わりで止まる
+pageControls.repeat(null); pageControls.speed(1); await go(11.2);
+result.off = await watch(2000);
+return JSON.stringify(result);

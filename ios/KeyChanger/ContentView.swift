@@ -2,36 +2,55 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
-    enum Source: String, CaseIterable {
-        case youTube = "YouTube", file = "ファイル"
+    enum Tab: String, CaseIterable {
+        case youTube = "YouTube", file = "ファイル", book = "マイキー帳"
     }
 
     let player: SongPlayer
     let page: YouTubePage
-    #if DEBUG
-    @State private var source = SampleSong.isRequested ? Source.file : .youTube
-    #else
-    @State private var source = Source.youTube
-    #endif
+    let book: SongBook
+    @State var tab = Tab.youTube
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("曲の選び方", selection: $source) {
-                ForEach(Source.allCases, id: \.self) { Text($0.rawValue) }
+            Picker("画面", selection: $tab) {
+                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) }
             }
             .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.vertical, 8)
-            switch source {
+            switch tab {
             case .youTube: YouTubeView(page: page)
             case .file: FileView(player: player)
+            case .book: SongBookView(book: book, open: open)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
         .tint(Theme.accent)
-        .onChange(of: source) {
+        .onChange(of: tab) {
             player.pause()
             page.pause()
+        }
+        // 聴いている間は、画面が自動で暗くならないようにする
+        .onChange(of: player.isPlaying || page.isPlaying) { _, isPlaying in
+            UIApplication.shared.isIdleTimerDisabled = isPlaying
+        }
+        .onChange(of: scenePhase) {
+            if scenePhase != .active { book.save() }
+        }
+    }
+
+    /// マイキー帳の曲を開く
+    private func open(_ song: SavedSong) {
+        switch song.source {
+        case .youTube(let id):
+            tab = .youTube
+            page.open("https://youtu.be/\(id)")
+        case .file(let bookmark):
+            tab = .file
+            Task { await player.open(bookmark: bookmark) }
         }
     }
 }
@@ -41,18 +60,18 @@ private struct FileView: View {
     @State private var isPicking = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("iPhoneの中にある曲を、速さはそのままで、キー(音の高さ)だけ変えて聴けます。")
-                    .foregroundStyle(Theme.muted)
-                if let message = player.errorMessage { ErrorCard(message: message) }
-                pickButton
-                if let song = player.song {
-                    PlaybackCard(player: player, song: song)
-                    KeyCard(key: Bindable(player).key)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("iPhoneの中にある曲を、キー(音の高さ)と速さを変えて聴けます。")
+                        .foregroundStyle(Theme.muted)
+                    if let message = player.errorMessage { ErrorCard(message: message) }
+                    pickButton
+                    if let song = player.song { PositionCard(player: player, song: song) }
                 }
+                .padding()
             }
-            .padding()
+            if player.song != nil { ControlPanel(playback: player, place: .underSong) }
         }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.audio]) { result in
             switch result {
@@ -79,7 +98,8 @@ private struct FileView: View {
     }
 }
 
-private struct PlaybackCard: View {
+/// 曲の名前と、いまの位置
+private struct PositionCard: View {
     let player: SongPlayer
     let song: Song
     /// つまみを動かしている間の位置。離したときに頭出しする。
@@ -101,90 +121,39 @@ private struct PlaybackCard: View {
                         }
                     }
                     .accessibilityLabel("再生位置")
-                    .accessibilityValue(clock(time))
+                    .accessibilityValue(time.clock)
                     HStack {
-                        Text(clock(time))
+                        Text(time.clock)
                         Spacer()
-                        Text(clock(song.duration))
+                        Text(song.duration.clock)
                     }
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(Theme.muted)
                 }
             }
-            Button {
-                player.isPlaying ? player.pause() : player.play()
-            } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title)
-                    .frame(width: 68, height: 68)
-                    .foregroundStyle(Theme.accentText)
-                    .background(Theme.accent, in: .circle)
-            }
-            .accessibilityLabel(player.isPlaying ? "一時停止" : "再生")
-            .frame(maxWidth: .infinity)
         }
-        .cardStyle()
+        .padding()
+        .background(Theme.card, in: .rect(cornerRadius: 14))
     }
+}
 
-    private func clock(_ seconds: TimeInterval) -> String {
-        "\(Int(seconds) / 60):" + String(format: "%02d", Int(seconds) % 60)
-    }
+/// 画面が狭くても、「…」で途中から切れない文
+struct WholeText: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View { Text(text).fixedSize(horizontal: false, vertical: true) }
 }
 
 struct ErrorCard: View {
     let message: String
 
     var body: some View {
-        Text(message)
+        WholeText(message)
             .foregroundStyle(Theme.errorText)
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.errorBackground, in: .rect(cornerRadius: 14))
-    }
-}
-
-struct KeyCard: View {
-    @Binding var key: KeyChange
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Text("キー")
-                .font(.headline)
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack {
-                stepButton("minus", name: "半音下げる", by: -1)
-                Text(key.label)
-                    .font(.title.bold().monospacedDigit())
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("今のキー \(key.label)")
-                stepButton("plus", name: "半音上げる", by: 1)
-            }
-            Button("原曲キーに戻す") { key = KeyChange(0) }
-                .frame(minHeight: 44)
-                .disabled(key == KeyChange(0))
-        }
-        .cardStyle()
-    }
-
-    private func stepButton(_ symbol: String, name: String, by step: Int) -> some View {
-        let next = KeyChange(key.semitones + step)
-        return Button {
-            key = next
-        } label: {
-            Image(systemName: symbol)
-                .font(.title2.bold())
-                .frame(width: 64, height: 56)
-                .background(Theme.accentSoft, in: .rect(cornerRadius: 14))
-        }
-        .accessibilityLabel(name)
-        .disabled(next == key)
-    }
-}
-
-private extension View {
-    func cardStyle() -> some View {
-        padding().background(Theme.card, in: .rect(cornerRadius: 14))
     }
 }

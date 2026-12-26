@@ -16,10 +16,26 @@ final class KeyShiftScriptTests: XCTestCase {
             let hz, wobble, drift: Double?
             let muted, reallyMuted: Bool
         }
+        struct Slide: Decodable {
+            struct Sound: Decodable {
+                let time: Double
+                let hz: Double?
+            }
+            let usual, quietest: Double
+            let drift: Double?
+            let readyAfterTouch: Bool
+            let held, released: Sound
+        }
+        struct Ad: Decodable { let runningDuring, mutedDuring, runningAfter: Bool }
         let before, after: Mute
+        let slide: Slide
+        let ad: Ad
         let steps: [Step]
         let changeAt: Double?
         let peakWhenPaused, loudestWhenSlow: Double
+        let decodedAtStart: Int
+        let runningBeforeSeek, stopsWhenSeeking, runningWhenPaused: Bool
+        let warm, quietBeforeChange: Bool
     }
 
     override func setUp() async throws {
@@ -71,6 +87,9 @@ final class KeyShiftScriptTests: XCTestCase {
         print("MEASURE", json, states)
         let result = try JSONDecoder().decode(Result.self, from: Data(json.utf8))
 
+        XCTAssertTrue(result.warm, "再生が始まっても、音を波に戻す準備をしていない")
+        XCTAssertTrue(result.quietBeforeChange, "キーを変える前から、音の出口を作っている")
+        XCTAssertLessThan(result.decodedAtStart, 5, "何秒も先の分まで波に戻してから鳴らし始めている(1つが1秒ぶん)")
         for step in result.steps {
             let name = "\(step.semitones) 半音、速さ \(step.rate)"
             let expected = (step.time < 6 ? 440 : 660) * pow(2, step.semitones / 12)
@@ -84,14 +103,28 @@ final class KeyShiftScriptTests: XCTestCase {
             XCTAssertTrue(step.reallyMuted, "\(name): 元の音が重なっている")
             XCTAssertFalse(step.muted, "\(name): ページに消音と見えている")
         }
+        let slide = result.slide
+        XCTAssertTrue(slide.readyAfterTouch, "指が触れても、変えた音の用意が始まらない")
+        XCTAssertGreaterThan(slide.quietest, slide.usual / 2, "スライダーを動かしている間に音が途切れる")
+        for (sound, semitones, name) in [(slide.held, -5.0, "動かしている間"), (slide.released, -4.6, "離したあと")] {
+            let expected = (sound.time < 6 ? 440 : 660) * pow(2, semitones / 12)
+            XCTAssertLessThan(abs(1200 * log2(try XCTUnwrap(sound.hz, name) / expected)), 10, "\(name)の高さ")
+        }
+        XCTAssertLessThan(abs(try XCTUnwrap(slide.drift)), 0.08, "離したあとも動画とずれている")
+        XCTAssertFalse(result.ad.runningDuring, "広告の音まで変えている")
+        XCTAssertFalse(result.ad.mutedDuring, "広告の音を消している")
+        XCTAssertTrue(result.ad.runningAfter, "広告のあと、キーが戻らない")
         XCTAssertEqual(try XCTUnwrap(result.changeAt), 6, accuracy: 0.15, "音の変わり目が動画とずれている")
         XCTAssertLessThan(result.loudestWhenSlow, 0.45, "処理が遅いと音が二重に鳴る(元の大きさは 0.36)")
+        XCTAssertTrue(result.runningBeforeSeek)
+        XCTAssertTrue(result.stopsWhenSeeking, "位置を移しても、前の位置の音が鳴り続けている")
+        XCTAssertFalse(result.runningWhenPaused, "止めたのに、すぐには止まらない")
         XCTAssertLessThan(result.peakWhenPaused, 0.001, "止めても音が残っている")
         XCTAssertFalse(result.after.reallyMuted, "原曲キーに戻したら元の音に戻る")
         XCTAssertLessThan(try XCTUnwrap(result.after.peak), 0.001, "原曲キーに戻しても変えた音が残っている")
         XCTAssertEqual(states.first, .ready)
         XCTAssertTrue(states.contains(.active))
-        XCTAssertFalse(states.contains(.failed))
+        XCTAssertFalse(states.contains(.failed), "音を変えられる動画なのに、変えられないと知らせた")
     }
 
     /// 音を写し取れない動画では、変えられないと知らせて、元の音を鳴らしたままにする

@@ -2,7 +2,10 @@
 name: iPhoneアプリ
 on:
   pull_request:
-    paths: ["ios/**", ".github/workflows/ios.yml", ".github/workflows/testflight.yml"]
+    paths: ["ios/**", "checks/**", ".github/workflows/ios.yml", ".github/workflows/testflight.yml"]
+  push:
+    branches: [main]
+    paths: ["ios/**", "checks/**", ".github/workflows/ios.yml", ".github/workflows/testflight.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,11 +14,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    # 新旧 2 つの iOS で確かめる。Apple 製チップの Mac は混んで始まらないことが多いので、古い iOS は Intel の Mac で動かす。
+    # iOS 18・26・27 で確かめる。Apple 製チップの Mac は混んで始まらないことが多いので、古い iOS は Intel の Mac で動かす。
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15-intel]
+        os: [macos-26, xcode-27, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -24,11 +27,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}  # 配る版そのものを検査する
           persist-credentials: false
+      # Intel の Mac では XcodeGen の組み立てから始まり、毎回 6〜12 分かかるので、できあがりを取っておく
+      - uses: actions/cache@v6
+        if: endsWith(matrix.os, '-intel')
+        with:
+          path: /usr/local/Cellar/xcodegen
+          key: xcodegen-${{ matrix.os }}
       - name: Xcode のプロジェクトを作る
         run: |
-          brew install xcodegen
-          xcodegen generate
+          KEPT="$(brew --prefix)/Cellar/xcodegen"
+          ls "$KEPT"/*/bin/xcodegen || brew install xcodegen
+          "$KEPT"/*/bin/xcodegen generate
       - name: iPhone のシミュレーターを起動する
         run: ci/boot-simulator.sh
       - name: 組み立ててテストする
@@ -36,7 +47,9 @@ jobs:
           set -o pipefail
           xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChanger \
             -destination "id=$UDID" -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-            -parallel-testing-enabled NO | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|MEASURE|\*\*" 
+            -parallel-testing-enabled NO | tee build.log | grep --line-buffered -E "error:|warning: .*swift|Test Case|Executed|MEASURE|\*\*" 
+      - name: 台帳の不具合を見張るテストが、合格しているか確かめる
+        run: python3 ../checks/check_bugs.py --passed build.log --in ios/KeyChangerTests
       - name: 配る形でも組み立てられるか確かめる
         if: matrix.os == 'macos-26'
         run: |
@@ -53,11 +66,15 @@ jobs:
           xcrun simctl install "$UDID" "$APP"
           shoot() { xcrun simctl launch --terminate-running-process "$UDID" "$ID" "${@:2}"; sleep 6; xcrun simctl io "$UDID" screenshot "shots/$1.png"; }
           xcrun simctl ui "$UDID" appearance light
-          shoot start; shoot page-light -samplePage; shoot song-light -sampleSong
+          shoot start; shoot page-light -samplePage; shoot page-open-light -samplePage -overPagePanelIsSmall '<false/>'; shoot song-light -sampleSong; shoot book-light -sampleBook
           xcrun simctl ui "$UDID" appearance dark
-          shoot song-dark -sampleSong; shoot page-dark -samplePage
+          shoot song-dark -sampleSong; shoot page-dark -samplePage; shoot page-open-dark -samplePage -overPagePanelIsSmall '<false/>'; shoot book-dark -sampleBook
           xcrun simctl ui "$UDID" content_size accessibility-large
-          shoot song-large-text -sampleSong; shoot page-large-text -samplePage
+          shoot song-large-text -sampleSong; shoot page-large-text -samplePage; shoot page-open-large-text -samplePage -overPagePanelIsSmall '<false/>'; shoot book-large-text -sampleBook
+          cd shots && for f in *.png; do
+            sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out "$RUNNER_TEMP/shot.jpg" > /dev/null
+            echo "IMAGE ${f%.png} $(base64 -i "$RUNNER_TEMP/shot.jpg" | tr -d '\n')"
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -71,22 +88,36 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, xcode-27, macos-15-intel]
+        os: [macos-26-intel, xcode-27, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: ios
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}  # 配る版そのものを検査する
           persist-credentials: false
+      # Intel の Mac では XcodeGen の組み立てから始まり、毎回 6〜12 分かかるので、できあがりを取っておく
+      - uses: actions/cache@v6
+        if: endsWith(matrix.os, '-intel')
+        with:
+          path: /usr/local/Cellar/xcodegen
+          key: xcodegen-${{ matrix.os }}
       - name: Xcode のプロジェクトを作る
         run: |
-          brew install xcodegen
-          xcodegen generate
+          KEPT="$(brew --prefix)/Cellar/xcodegen"
+          ls "$KEPT"/*/bin/xcodegen || brew install xcodegen
+          "$KEPT"/*/bin/xcodegen generate
       - name: iPhone のシミュレーターを起動する
         run: ci/boot-simulator.sh
+      # 押す前に組み立てを済ませておく。時間切れになったとき、組み立てと操作のどちらで止まったか分かる。
+      - name: 組み立てる
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project KeyChanger.xcodeproj -scheme KeyChangerUI -destination "id=$UDID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tee build.log | grep --line-buffered -E "error:|warning: .*swift|\*\*"
       # この Mac の中だけで、YouTube の名前を自分自身に向ける。証明書も、このシミュレーターだけに信じさせる。
       - name: にせの YouTube を動かす
         run: |
@@ -99,21 +130,34 @@ jobs:
           echo "127.0.0.1 m.youtube.com www.youtube.com accounts.google.com" | sudo tee -a /etc/hosts
           xcrun simctl keychain "$UDID" add-root-cert ca.pem
           sudo nohup python3 "$GITHUB_WORKSPACE/ios/ci/fake-site.py" "$PWD/site.pem" "$PWD/site.key" > site.log 2>&1 &
-          sleep 3
-          curl -s --cacert ca.pem -o /dev/null -w "%{http_code} %{remote_ip}\n" "https://m.youtube.com/watch?v=AAAAAAAAAAA"
+          curl -s --retry 60 --retry-delay 1 --retry-connrefused --cacert ca.pem -o /dev/null -w "%{http_code} %{remote_ip}\n" "https://m.youtube.com/watch?v=AAAAAAAAAAA"
       - name: 画面から操作する
         env:
           TEST_RUNNER_SHOTS: ${{ runner.temp }}/shots
+          TEST_RUNNER_SEED: ${{ github.run_number }}  # でたらめ操作の順番を決める数。毎回変わる。
         run: |
           mkdir -p "$TEST_RUNNER_SHOTS"
           set -o pipefail
-          xcodebuild test -project KeyChanger.xcodeproj -scheme KeyChangerUI -destination "id=$UDID" \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
-            | tee build.log | grep -E "error:|warning: .*swift|Test Case|Executed|crash|\*\*"
+          operate() {
+            xcodebuild test-without-building -project KeyChanger.xcodeproj -scheme KeyChangerUI -destination "id=$UDID" \
+              -derivedDataPath build CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO 2> errors.log \
+              | tee build.log | grep --line-buffered -E "error|warning: .*swift|Test Case|Executed|crash|でたらめ操作|\*\*"
+          }
+          operate || {
+            cat errors.log
+            # 仮想の iPhone の準備が間に合わず、テストが 1 つも始まらなかったときだけ、もう一度始める。テストに落ちたときは、やり直さない。
+            # 始まらなかったという文は、ふつうの記録ではなく、失敗を知らせるほうの記録(errors.log)に出る。
+            if ! grep -q "failed to initialize for UI testing" errors.log || grep -q "Test Case" build.log; then exit 1; fi
+            echo "テストが始まらなかったので、もう一度始める"
+            operate || { cat errors.log; exit 1; }
+          }
+      - name: 台帳の不具合を見張るテストが、合格しているか確かめる
+        run: python3 ../checks/check_bugs.py --passed build.log --in ios/KeyChangerUITests
       - name: 落ちた記録と画面を見る
         if: always()
         run: |
           python3 ci/print-crashes.py
+          tail -n 5 build.log errors.log | cut -c1-300 || true
           tail -30 "$RUNNER_TEMP/site.log" || true
           cd "$RUNNER_TEMP/shots" && for f in *.png; do
             sips -Z 640 -s format jpeg -s formatOptions 45 "$f" --out "${f%.png}.jpg" > /dev/null
