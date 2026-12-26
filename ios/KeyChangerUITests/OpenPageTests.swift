@@ -182,7 +182,8 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
         for _ in 0..<3 { app.buttons["半音上げる"].tap() }
         XCTAssertTrue(heard.waitForExistence(timeout: 20), "キーを変えても、変えた音が出ていない")
-        for (times, away) in [(1, UInt32(3)), (2, 12)] {
+        let trips: [(times: Int, away: UInt32)] = [(1, 3), (2, 12)]
+        for (times, away) in trips {
             XCUIDevice.shared.press(.home)
             sleep(away)
             app.activate()

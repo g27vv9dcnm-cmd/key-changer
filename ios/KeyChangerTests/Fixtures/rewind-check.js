@@ -6,11 +6,17 @@ const until = async (is, ms) => { for (const from = performance.now(); performan
 const seek = async time => { const done = new Promise(r => media.addEventListener('seeked', r, { once: true })); media.currentTime = time; await Promise.race([done, sleep(8000)]); };
 const isRunning = () => keyShift.status.running;
 
-await until(() => media.seekable.length > 0 && media.seekable.end(0) > 2.5, 10000); // 届いていない所へは移れない
+const canSeek = () => media.seekable.length > 0 && media.seekable.end(0) > 2.5; // 届いていない所へは移れない
+const play = () => Promise.race([media.play(), sleep(20000).then(() => { throw new Error(`再生が始まらない: readyState=${media.readyState} error=${media.error?.message}`); })]);
+if (!await until(canSeek, 3000)) { // iPhone は、再生するまで読み始めないことがある
+  media.play().catch(() => {});
+  await until(canSeek, 10000);
+}
 await seek(2.5);
-await media.play();
+await play();
 keyShift.set(3);
 result.started = await until(isRunning, 30000);
+if (!result.started) return JSON.stringify(result);
 await sleep(300);
 const { context } = keyShift.output, size = 32768, wave = new Float32Array(size), step = 882; // 0.74 秒分を、0.02 秒ずつ
 const meter = new AnalyserNode(context, { fftSize: size });
