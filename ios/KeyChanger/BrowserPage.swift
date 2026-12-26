@@ -46,6 +46,7 @@ final class BrowserPage: NSObject, Playback {
     }
 
     @ObservationIgnored private let book: SongBook?
+    @ObservationIgnored private let history: History?
     /// 覚えておいた設定を当てている間は、覚え直さない
     @ObservationIgnored private var isApplying = false
     @ObservationIgnored private var title: String?
@@ -58,8 +59,9 @@ final class BrowserPage: NSObject, Playback {
     /// そこで最後に始まった曲の番号
     @ObservationIgnored private var songNumber = 0
 
-    init(book: SongBook? = nil) {
+    init(book: SongBook? = nil, history: History? = nil) {
         self.book = book
+        self.history = history
     }
 
     /// ページを表示する部品。動画を開くときに初めて作る。
@@ -175,11 +177,20 @@ final class BrowserPage: NSObject, Playback {
         remember()
     }
 
+    var currentSong: SavedSong? {
+        source.map { SavedSong(id: $0.id, title: title ?? $0.fallbackTitle, source: $0,
+                               key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now) }
+    }
+
     /// いまの曲の設定をマイキー帳に残す
     private func remember() {
-        guard !isApplying, !isSlidingKey, let source else { return }
-        book?.remember(SavedSong(id: source.id, title: title ?? source.fallbackTitle, source: source,
-                                 key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now))
+        guard !isApplying, !isSlidingKey, let currentSong else { return }
+        book?.remember(currentSong)
+    }
+
+    /// 音が鳴っている間だけ、いまの曲を履歴に残す
+    private func noteHeard() {
+        if isPlaying, let currentSong { history?.heard(currentSong) }
     }
 
     /// いまのページの題名。いまの曲のページでなければ nil(聴いたまま別のページへ移ったとき、曲の名前が変わらないように)
@@ -202,6 +213,7 @@ final class BrowserPage: NSObject, Playback {
             guard let title else { return }
             self.title = title
             self.remember()
+            self.noteHeard()
         }
     }
 
@@ -312,6 +324,7 @@ final class BrowserPage: NSObject, Playback {
         }
         guard isCurrent(other) else { return }
         isPlaying = isHeard
+        noteHeard()
         // ページが読み直されても、選んだ設定を保つ
         sendKey()
         sendSpeed()

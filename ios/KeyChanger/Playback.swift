@@ -6,6 +6,8 @@ import Observation
 protocol Playback: AnyObject, Observable {
     /// いまの曲を見分ける番号。曲を開いていなければ nil。
     var songID: String? { get }
+    /// いまの曲と、いまの設定。覚えておけない曲(曲を開いていないときなど)は nil。
+    var currentSong: SavedSong? { get }
     var isPlaying: Bool { get }
     var key: KeyChange { get set }
     /// キーのスライダーに指が触れているか

@@ -3,6 +3,7 @@ import WebKit
 
 struct BrowserView: View {
     let page: BrowserPage
+    let book: SongBook
     @State private var text = ""
     @State private var isCopied = false
     @State private var isAskingToClear = false
@@ -39,7 +40,7 @@ struct BrowserView: View {
             Button("消す", role: .destructive) { Task { await page.clearSiteData() } }
             Button("キャンセル", role: .cancel) {}
         } message: {
-            Text("開いたサイトがこのiPhoneに残した記録(ログインの状態など)を、すべて消します。マイキー帳は消えません。")
+            Text("開いたサイトがこのiPhoneに残した記録(ログインの状態など)を、すべて消します。マイキー帳・お気に入り・履歴は消えません。")
         }
     }
 
@@ -110,7 +111,12 @@ struct BrowserView: View {
     }
 
     private var menu: some View {
-        Menu {
+        let isFavorite = page.songID.map { book.isFavorite($0) } ?? false
+        return Menu {
+            Button(FavoriteButton.name(isFavorite), systemImage: isFavorite ? "star.slash" : "star") {
+                if let song = page.currentSong { book.setFavorite(!isFavorite, for: song) }
+            }
+            .disabled(page.songID == nil)
             Button("ページを読み直す", systemImage: "arrow.clockwise", action: page.reload)
             Button("サイトのデータを消す", systemImage: "trash", role: .destructive) { isAskingToClear = true }
         } label: {

@@ -322,6 +322,38 @@ final class OpenPageTests: XCTestCase {
         open("blog.test/second", showing: "次の記事")
     }
 
+    /// 開いている曲をお気に入りに入れたり外したりでき、聴いた曲は履歴に残って、そこから開けること
+    func testFavoritesAndHistory() {
+        openVideo("JJJJJJJJJJJ")
+        let page = app.webViews.firstMatch
+        page.buttons["再生する"].tap()
+        XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["ページのメニュー"].tap()
+        app.buttons["お気に入りに入れる"].tap()
+        sleep(1)
+
+        app.buttons["マイキー帳"].tap()
+        app.buttons["お気に入り"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'テストの曲'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "お気に入りに入れた曲が、一覧にない")
+        shoot("favorites")
+        app.buttons["お気に入りから外す"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["お気に入りはまだありません"].waitForExistence(timeout: 5), "星を押しても、お気に入りから外れない")
+
+        app.buttons["履歴"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "聴いた曲が、履歴にない")
+        shoot("history")
+        row.tap()
+        XCTAssertTrue(page.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+
+        app.buttons["マイキー帳"].tap()
+        app.buttons["履歴を全部消す"].tap()
+        let clear = app.buttons["消す"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 10), "確かめずに消そうとしている")
+        clear.tap()
+        XCTAssertTrue(app.staticTexts["聴いた曲はまだありません"].waitForExistence(timeout: 5), "履歴が消えない")
+    }
+
     private func openVideo(_ id: String) {
         open("https://youtu.be/\(id)", showing: "再生できます")
     }

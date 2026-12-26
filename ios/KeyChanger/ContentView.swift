@@ -9,7 +9,9 @@ struct ContentView: View {
     let player: SongPlayer
     let page: BrowserPage
     let book: SongBook
+    let history: History
     @State var tab = Tab.browser
+    @State var bookKind = SongBookView.Kind.all
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -21,9 +23,9 @@ struct ContentView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
             switch tab {
-            case .browser: BrowserView(page: page)
-            case .file: FileView(player: player)
-            case .book: SongBookView(book: book, open: open)
+            case .browser: BrowserView(page: page, book: book)
+            case .file: FileView(player: player, book: book)
+            case .book: SongBookView(book: book, history: history, kind: $bookKind, open: open)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -38,7 +40,9 @@ struct ContentView: View {
             UIApplication.shared.isIdleTimerDisabled = isPlaying
         }
         .onChange(of: scenePhase) {
-            if scenePhase != .active { book.save() }
+            guard scenePhase != .active else { return }
+            book.save()
+            history.save()
         }
     }
 
@@ -60,6 +64,7 @@ struct ContentView: View {
 
 private struct FileView: View {
     let player: SongPlayer
+    let book: SongBook
     @State private var isPicking = false
 
     var body: some View {
@@ -70,7 +75,7 @@ private struct FileView: View {
                         .foregroundStyle(Theme.muted)
                     if let message = player.errorMessage { ErrorCard(message: message) }
                     pickButton
-                    if let song = player.song { PositionCard(player: player, song: song) }
+                    if let song = player.song { PositionCard(player: player, book: book, song: song) }
                 }
                 .padding()
             }
@@ -104,16 +109,21 @@ private struct FileView: View {
 /// 曲の名前と、いまの位置
 private struct PositionCard: View {
     let player: SongPlayer
+    let book: SongBook
     let song: Song
     /// つまみを動かしている間の位置。離したときに頭出しする。
     @State private var draggedTime: TimeInterval?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(song.title)
-                .font(.headline)
-                .foregroundStyle(Theme.text)
-                .lineLimit(2)
+            HStack(alignment: .top, spacing: 8) {
+                Text(song.title)
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                if let current = player.currentSong { FavoriteButton(book: book, song: current) }
+            }
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                 let time = draggedTime ?? player.currentTime
                 VStack(spacing: 4) {

@@ -6,11 +6,13 @@ import XCTest
 final class RememberingTests: XCTestCase {
     private var folder: URL!
     private var book: SongBook!
+    private var history: History!
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         book = SongBook(file: folder.appendingPathComponent("songbook.json"))
+        history = History(file: folder.appendingPathComponent("history.json"))
     }
 
     override func tearDown() async throws {
@@ -68,6 +70,36 @@ final class RememberingTests: XCTestCase {
         XCTAssertNil(BrowserPage.songTitle("YouTube"))
         XCTAssertNil(BrowserPage.songTitle(" - YouTube"))
         XCTAssertNil(BrowserPage.songTitle(nil))
+    }
+
+    /// お気に入りに入れるのは、いま開いている曲。名前と設定も一緒に残る
+    func testMakesOpenSongFavorite() throws {
+        let page = BrowserPage(book: book)
+        XCTAssertNil(page.currentSong)
+        page.show(.youTube(id: "AAAAAAAAAAA"))
+        book.setFavorite(true, for: try XCTUnwrap(page.currentSong))
+        page.key = KeyChange(2)
+        page.show(.youTube(id: "BBBBBBBBBBB"))
+        page.show(.youTube(id: "AAAAAAAAAAA"))
+        XCTAssertEqual(page.key, KeyChange(2))
+        XCTAssertEqual(book.favorites.map(\.id), ["youtube:AAAAAAAAAAA"])
+    }
+
+    /// ファイルは、開いただけでは履歴に残さず、再生したら残す。履歴からも開ける
+    func testFileIsInHistoryAfterPlaying() async throws {
+        let file = folder.appendingPathComponent("一曲目.wav")
+        try SampleSong.writeTone([(440, 2)], to: file)
+        let player = SongPlayer(book: book, history: history)
+        await player.open(file)
+        XCTAssertEqual(history.songs, [], "まだ聴いていない曲が残っている")
+        player.play()
+        player.pause()
+        XCTAssertEqual(history.songs.map(\.title), ["一曲目"])
+        XCTAssertEqual(book.songs, [], "設定を変えていない曲は、マイキー帳には足さない")
+        guard case .file(let bookmark) = try XCTUnwrap(history.songs.first).source else { return XCTFail("ファイルの控えがない") }
+        await player.open(bookmark: bookmark)
+        XCTAssertNil(player.errorMessage)
+        XCTAssertEqual(player.song?.title, "一曲目")
     }
 
     func testReopensFileWithItsSettings() async throws {

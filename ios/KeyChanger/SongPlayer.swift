@@ -44,11 +44,13 @@ final class SongPlayer: Playback {
     private var startFrame: AVAudioFramePosition = 0
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private let book: SongBook?
+    @ObservationIgnored private let history: History?
     /// 覚えておいた設定を当てている間は、覚え直さない
     @ObservationIgnored private var isApplying = false
 
-    init(book: SongBook? = nil) {
+    init(book: SongBook? = nil, history: History? = nil) {
         self.book = book
+        self.history = history
         observeInterruptions()
     }
 
@@ -94,11 +96,16 @@ final class SongPlayer: Playback {
 
     var songID: String? { song.map { "file:" + ($0.contentID ?? $0.url.path) } }
 
+    var currentSong: SavedSong? {
+        guard let song, song.contentID != nil, let bookmark = song.bookmark, let songID else { return nil }
+        return SavedSong(id: songID, title: song.title, source: .file(bookmark: bookmark),
+                         key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now)
+    }
+
     /// いまの曲の設定をマイキー帳に残す
     private func remember() {
-        guard !isApplying, !isSlidingKey, let song, song.contentID != nil, let bookmark = song.bookmark, let songID else { return }
-        book?.remember(SavedSong(id: songID, title: song.title, source: .file(bookmark: bookmark),
-                                 key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now))
+        guard !isApplying, !isSlidingKey, let currentSong else { return }
+        book?.remember(currentSong)
     }
 
     // MARK: - 再生
@@ -119,6 +126,7 @@ final class SongPlayer: Playback {
         }
         graph.play(file, from: startFrame, loop: loop) { [weak self] in self?.finished() }
         isPlaying = true
+        if let currentSong { history?.heard(currentSong) }
     }
 
     func pause() {

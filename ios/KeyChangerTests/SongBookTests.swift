@@ -70,6 +70,40 @@ final class SongBookTests: XCTestCase {
         XCTAssertEqual(SongBook(file: file).songs, [])
     }
 
+    /// 前の版(0.2)が書いた一覧を、そのまま読める
+    func testReadsBookOfOlderVersion() throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let old = """
+            [{"id":"youtube:A","title":"曲 A","source":{"youTube":{"id":"A"}},"key":-3,"speed":85,
+              "repeatMode":{"part":{"from":1.5,"to":9}},"lastUsed":9},
+             {"id":"file:B","title":"曲 B","source":{"file":{"bookmark":"AQI="}},"key":1.3,"speed":100,
+              "repeatMode":{"song":{}},"lastUsed":5}]
+            """
+        try Data(old.utf8).write(to: file)
+        XCTAssertEqual(SongBook(file: file).songs, [
+            SavedSong(id: "youtube:A", title: "曲 A", source: .youTube(id: "A"), key: KeyChange(-3), speed: Speed(percent: 85),
+                      repeatMode: .part(from: 1.5, to: 9), lastUsed: Date(timeIntervalSinceReferenceDate: 9)),
+            SavedSong(id: "file:B", title: "曲 B", source: .file(bookmark: Data([1, 2])), key: KeyChange(1.3),
+                      repeatMode: .song, lastUsed: Date(timeIntervalSinceReferenceDate: 5)),
+        ])
+    }
+
+    /// 設定を変えていない曲もお気に入りに入れられ、あとで設定を変えても、アプリを開き直しても、印は残る
+    func testKeepsFavorite() {
+        let book = SongBook(file: file)
+        book.setFavorite(true, for: song("A", usedAt: 1))
+        book.remember(song("B", key: 1, usedAt: 2))
+        XCTAssertEqual(book.favorites.map(\.id), ["youtube:A"])
+        book.remember(song("A", key: 4, usedAt: 3))
+        book.save()
+        let reopened = SongBook(file: file)
+        XCTAssertEqual(reopened.favorites.map(\.id), ["youtube:A"])
+        XCTAssertEqual(reopened.song("youtube:A")?.key, KeyChange(4))
+        reopened.setFavorite(false, for: song("A"))
+        XCTAssertEqual(SongBook(file: file).favorites, [])
+        XCTAssertEqual(SongBook(file: file).song("youtube:A"), song("A", key: 4, usedAt: 3), "外しても、設定は残る")
+    }
+
     func testKeepsBrokenFileAsideAndStartsEmpty() throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("こわれた中身".utf8).write(to: file)
