@@ -8,6 +8,9 @@
 //   「ページが固まった長さ 最長 3.2 秒」 … ページが 1 秒以上、何にも返事をできなかったことがある(遅い Mac では、画面の読み取りも、その分遅れる)
 //   「指が届いた回数 2、取り消し 0、押せた回数 1」 … 指で触れた知らせが、このページに届いた数(遅い Mac では、押したのに届かないことがある)
 // 一度も止まらず、音も出ていて、固まってもおらず、触れられてもいなければ、何も書かない。
+//
+// 見張るのは、このページで初めて再生が始まってから。再生しないページで音を戻し続けると、iOS 27 の仮想の iPhone で、
+// 画面の操作が 80 秒ほど止まり、アプリも閉じなくなった(7・8 回目の検査で、同じ所で 1 回ずつ。見張りを足す前の 3 回では起きていない)。
 (async () => {
   const notes = document.createElement('div'), [decoder, details, busy, touched] = [0, 1, 2, 3].map(() => notes.appendChild(document.createElement('p')));
   notes.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
@@ -22,6 +25,8 @@
     clearTimeout(writing);
     writing = setTimeout(() => { touched.textContent = `指が届いた回数 ${counts.touchstart}、取り消し ${counts.touchcancel}、押せた回数 ${counts.click}`; }, 1000);
   }, { capture: true, passive: true });
+
+  await new Promise(done => document.addEventListener('playing', done, { capture: true, once: true }));
 
   // 見本の、初めの細切れ(約 2 秒)だけを使う
   const file = await (await fetch('/tone.mp4')).arrayBuffer(), view = new DataView(file), parts = [];

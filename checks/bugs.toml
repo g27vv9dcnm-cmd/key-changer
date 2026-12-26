@@ -402,3 +402,12 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の画面のテストが、「アプリを閉じられない(Failed to terminate)」と出て落ちる(8 回目の検査で 1 本)"
+cause = "見立て(まだ確かめていない): 前のテストの終わりの、再生していない動画のページで、操作が 80 秒ほど止まり、そのままアプリも閉じなくなっていた。7・8 回目の検査で同じ所が 1 回ずつ止まり、4〜6 回目では 3〜4 秒だった。その間に足したのは、仮のページの見張り(fake-decoder.js)が 4 秒ごとに音を波に戻すことだけ。見張りは、そのページで再生が始まってからにした。閉じられないときは、これまでどおり落ちる"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPasteAddressAndChangeKey",
+]

@@ -151,6 +151,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(isGone(keySlider), "動画のないページにも操作が出ている")
         shoot("panel-hidden")
         press(page.buttons["次の動画"])
+        shoot("next-pressed")  // 7・8 回目の検査の iOS 27 では、このあたりで 80 秒ほど固まった。どこで固まるかを残す
         XCTAssertTrue(keySlider.waitForExistence(timeout: 5), app.oneLine)
     }
 
