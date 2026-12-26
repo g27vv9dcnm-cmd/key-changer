@@ -310,3 +310,12 @@ date = 2026-12-26
 what = "iPhone版: iOS 18 では、音の効果の画面を指で送っただけで、ボタンが押される。選んだ「低音 強」が「切」に戻る(自動検査の写真で見つけた。0.5 で新しく)"
 cause = "iOS 18 の、よく知られた不具合。下から出した画面の中で、ボタンの上から指で送ると、送っても「押した」が取り消されない。指が動いたら押したことにならない「タップ」で受けるようにした。押し続けると続けて動くボタン(早く・遅く、音を早く・遅く)は、そのままにしてある"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 18 の遅い Mac で、「音の効果の画面が閉じない」「埋め込みの動画が始まらない」と出て落ちる(6 回目の検査で 1 回ずつ。原因は記録からの見立て)"
+cause = "画面を 1 回見るのに数秒かかるので、5 秒待つつもりが、閉じる動きの途中を 1〜2 回見ただけで決めていた。少なくとも 4 回は見る。再生ボタンは、動画の準備ができるまで灰色なのに、灰色でも押したことにして先へ進んでいた。使えるようになってから押し、ならなければ、そう書いて落とす。落ちたときの画面も、写真で残す"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites",
+]

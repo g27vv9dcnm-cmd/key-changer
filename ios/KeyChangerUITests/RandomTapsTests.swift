@@ -37,7 +37,7 @@ final class RandomTapsTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
         field.typeText("https://youtu.be/AAAAAAAAAAA\n")
-        XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.oneLine)
 
         let end = Date.now.addingTimeInterval(150)
         while Date.now < end { step() }
