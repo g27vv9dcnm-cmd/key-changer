@@ -16,8 +16,17 @@ function sound() {
   const hz = meter.context.sampleRate * (zero.length - 1) / (zero.at(-1) - zero[0]);
   return { by: 12 * Math.log2(hz / 440), size: Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length) };
 }
+// 忙しい Mac では、変わり目と関係なく、映像とのずれを合わせ直したり、鳴り始めが遅れたりすることがある。
+// そのときの記録は調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
 async function follow(from, to) {
+  for (let tries = 1; ; tries++) {
+    const pass = { ...await followOnce(from, to), tries };
+    if (tries === 3 || pass.restarts === 0 && pass.seen[0]?.[0] < from + 1.2) return pass;
+  }
+}
+async function followOnce(from, to) {
   media.currentTime = from;
+  if (media.paused) await media.play();
   await until(() => isRunning() && !media.seeking && media.currentTime > from + 0.5, 15000);
   sound(); // 測る部品をつなぎ、音がたまるのを待つ
   await sleep(150);

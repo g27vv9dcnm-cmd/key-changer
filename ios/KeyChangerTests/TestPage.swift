@@ -37,14 +37,20 @@ final class TestPage {
     }
 
     func load(_ html: String, at url: URL = YouTubeLink.home) async throws {
+        await DecoderWatch.shared.waitUntilAnswers()
         view.loadHTMLString(html, baseURL: url)
         try await waitUntilInstalled()
+        reopen = { try await $0.load(html, at: url) }
     }
 
     func open(_ url: String) async throws {
+        await DecoderWatch.shared.waitUntilAnswers()
         view.load(URLRequest(url: try XCTUnwrap(URL(string: url))))
         try await waitUntilInstalled()
+        reopen = { try await $0.open(url) }
     }
+    /// 開いたばかりのページを、もう一度開く方法。1 回測ったあとは nil
+    private var reopen: ((TestPage) async throws -> Void)?
 
     /// 読み込みを待つ。組み込めていなければ、原因の分かる形で失敗させる
     private func waitUntilInstalled() async throws {
@@ -57,14 +63,34 @@ final class TestPage {
         }
     }
 
-    /// 測るプログラム(Fixtures の .js)をページの中で動かし、結果を読む
+    /// 測るプログラム(Fixtures の .js)をページの中で動かし、結果を読む。
+    /// 測っている間に、仮想の iPhone の部品が止まっていたら(DecoderWatch)、ページを開き直して、初めから測り直す
     func measure<Result: Decodable>(_ check: String, after library: String = "", arguments: [String: Any] = [:],
                                     in world: WKContentWorld) async throws -> Result {
         let source = try library + "\n" + String(contentsOf: Self.fixture(check, "js"), encoding: .utf8)
-        let text = try await view.callAsyncJavaScript(source, arguments: arguments, contentWorld: world) as? String
-        let json = try XCTUnwrap(text)
-        print("MEASURE", json, sounds, playings.map { "\($0.isPlaying) \($0.song)" })
-        return try JSONDecoder().decode(Result.self, from: Data(json.utf8))
+        var triesLeft = 2
+        while true {
+            DecoderWatch.shared.start()
+            var text: String?, problem: Error?
+            do {
+                text = try await view.callAsyncJavaScript(source, arguments: arguments, contentWorld: world) as? String
+            } catch {
+                problem = error
+            }
+            let wasStuck = await DecoderWatch.shared.stop()
+            print("MEASURE", text ?? "\(String(describing: problem))", sounds, playings.map { "\($0.isPlaying) \($0.song)" })
+            if wasStuck, triesLeft > 0, let again = reopen {
+                triesLeft -= 1
+                print("MEASURE 測っている間に、音を波に戻す部品が止まっていたので、測り直す")
+                sounds = []
+                playings = []
+                try await again(self)
+                continue
+            }
+            reopen = nil
+            if let problem { throw problem }
+            return try JSONDecoder().decode(Result.self, from: Data(try XCTUnwrap(text).utf8))
+        }
     }
 
     static func fixture(_ name: String, _ kind: String) throws -> URL {
@@ -82,4 +108,78 @@ final class TestPage {
 func show(_ view: UIView) throws {
     let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
     window.addSubview(view)
+}
+
+/// 音を波に戻す部品(decodeAudioData)が返事をするかを、別のページで見張る。
+///
+/// iOS 27 のシミュレーターでは、この部品が何分も返事をしなくなることがある(2026-12-26 の検査では 3 分半)。
+/// その間も、音の出口とページの時計は動いていて、どのページから頼んでも返事がない。アプリの外で起きることで、何も測れないので、
+/// 返事をするようになるのを待ってから測る。測っている間に止まったら、測り直す。合格の条件は変えない。
+@MainActor
+final class DecoderWatch {
+    static let shared = DecoderWatch()
+    private var view: WKWebView?
+    private var watch: Task<Bool, Never>?
+    private var hasGivenUp = false
+
+    /// 返事をするようになるまで待つ(長くて約 7 分)
+    func waitUntilAnswers() async {
+        guard #available(iOS 27, *), !hasGivenUp else { return }
+        let from = Date.now
+        for _ in 0..<60 {
+            if let seconds = await ask(), seconds < 1 {
+                let waited = Date.now.timeIntervalSince(from)
+                if waited > 3 { print("MEASURE 音を波に戻す部品が止まっていたので、\(Int(waited)) 秒待った") }
+                return
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+        hasGivenUp = true  // いつまでも待たない。あとのテストは、そのまま測って、落ちる
+    }
+
+    func start() {
+        guard #available(iOS 27, *), !hasGivenUp else { return }
+        watch = Task {
+            var isStuck = false
+            while !Task.isCancelled {
+                if (await ask() ?? 9) > 2 { isStuck = true }
+                try? await Task.sleep(for: .seconds(2))
+            }
+            return isStuck
+        }
+    }
+
+    /// 見張りをやめる。始めてからの間に、返事が 2 秒より遅いことがあったら true
+    func stop() async -> Bool {
+        watch?.cancel()
+        let wasStuck = await watch?.value ?? false
+        watch = nil
+        return wasStuck
+    }
+
+    /// 短い音を波に戻させて、かかった秒数を返す。5 秒待っても返事がなければ nil
+    private func ask() async -> Double? {
+        do {
+            if view == nil { view = try await open() }
+            let took = try await view?.callAsyncJavaScript("""
+                const from = performance.now(), sound = Uint8Array.from(atob(tone), c => c.charCodeAt(0));
+                const reply = new OfflineAudioContext(2, 1, 44100).decodeAudioData(sound.buffer).then(() => (performance.now() - from) / 1000);
+                return await Promise.race([reply, new Promise(done => setTimeout(() => done(null), 5000))]);
+                """, arguments: ["tone": TestPage.tone()], contentWorld: .page)
+            return took as? Double
+        } catch {
+            print("MEASURE 部品の見張りが動かない: \(error)")
+            view?.removeFromSuperview()
+            view = nil
+            return nil
+        }
+    }
+
+    private func open() async throws -> WKWebView {
+        let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        try show(page)
+        page.loadHTMLString("<!doctype html>", baseURL: nil)
+        while page.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+        return page
+    }
 }

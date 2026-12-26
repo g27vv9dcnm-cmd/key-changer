@@ -32,6 +32,8 @@ const measure = () => {
   // 音が途切れたり、つなぎ目で雑音が出たりすると、波の間隔が乱れる
   return { hz: meter.context.sampleRate / mean, wobble: Math.max(...gaps.map(g => Math.abs(g / mean - 1))), peak };
 };
+// 忙しい Mac では、音の出口の時計が、本当の時間より遅れて進むことがある。測る波がたまるのは、出口の時計で待つ
+const listen = seconds => { const { context } = meter, from = context.currentTime; return until(() => context.currentTime - from >= seconds, 10000); };
 for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]]) {
   // 遅い Mac では、測っている 0.4 秒の間に、動画に合わせ直すこと、曲が終わること、音の高さが変わる 6 秒の所を通ることがある。
   // そのときの乱れは調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
@@ -41,9 +43,9 @@ for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]])
     if (media.paused) await play();
     keyShift.set(semitones);
     await until(() => keyShift.status.running, 15000);
-    await sleep(900); // 測る波(0.37 秒)より前に始まった合わせ直しも、0.1 秒ほど遅れて波に入る。その分も含めて見張る
+    await listen(0.9); // 測る波(0.37 秒)より前に始まった合わせ直しも、0.1 秒ほど遅れて波に入る。その分も含めて見張る
     const { starts } = keyShift.status;
-    await sleep(600);
+    await listen(0.6);
     const step = { semitones, rate, tries, time: media.currentTime, ...measure(), drift: keyShift.drift, reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null };
     isClean = keyShift.status.starts === starts && !media.ended && !(step.time > 6 && step.time < 6 + 0.5 * rate);
     if (isClean || tries === 3) result.steps.push(step);
@@ -65,11 +67,11 @@ result.changeAt = null;
 await until(() => { const now = media.currentTime; if (measure().hz > 1100) { result.changeAt = now; return true; } return now > 6.6; }, 10000);
 
 media.pause();
-await sleep(400);
+await listen(0.4);
 result.peakWhenPaused = measure().peak;
 await play();
 keyShift.set(0);
-await sleep(600);
+await listen(0.6);
 result.after = { reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null, peak: measure().peak };
 result.status = keyShift.status;
 return JSON.stringify(result);

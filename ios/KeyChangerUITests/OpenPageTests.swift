@@ -13,10 +13,10 @@ final class OpenPageTests: XCTestCase {
         app.launch()
     }
 
-    /// 操作の大きさは覚えられるので、次のテストのために 1 行に戻しておく
+    /// 操作の大きさは覚えられるので、次のテストのために 1 行に戻しておく(全画面の動画や、ほかの画面の下に隠れているときは、押せない)
     override func tearDown() {
         let smaller = app.buttons["操作を小さくする"]
-        if app.state == .runningForeground, smaller.exists { smaller.tap() }
+        if app.state == .runningForeground, smaller.exists, smaller.isHittable { smaller.tap() }
     }
 
     func testTypeAddressAndChangeKey() {

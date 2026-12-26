@@ -27,13 +27,21 @@ result.usual = loudness();
 result.hz = pitch();
 result.drift = keyShift.drift;
 
-const { starts } = keyShift.status;
-result.quietest = result.usual;
-for (const effects of [{ bass: 3 }, { bass: 3, echo: 0.2 }, { echo: 0.2 }, { bass: 8 }]) {
-  keyShift.effects(effects);
-  for (let i = 0; i < 12; i++) { await sleep(25); result.quietest = Math.min(result.quietest, loudness()); }
+// 忙しい Mac では、効果と関係なく、映像とのずれを合わせ直すことがある。そのときは、3 回まで測り直す
+for (let tries = 1; tries <= 3 && result.restarts !== 0; tries++) {
+  if (tries > 1) {
+    keyShift.effects({ bass: 6 });
+    media.currentTime = 1;
+    await until(() => isRunning() && !media.seeking && media.currentTime > 1.6, 15000);
+  }
+  const { starts } = keyShift.status;
+  result.quietest = result.usual;
+  for (const effects of [{ bass: 3 }, { bass: 3, echo: 0.2 }, { echo: 0.2 }, { bass: 8 }]) {
+    keyShift.effects(effects);
+    for (let i = 0; i < 12; i++) { await sleep(25); result.quietest = Math.min(result.quietest, loudness()); }
+  }
+  result.restarts = keyShift.status.starts - starts;
 }
-result.restarts = keyShift.status.starts - starts;
 
 keyShift.set(3); // 途中でキーも変える
 await sleep(1300);

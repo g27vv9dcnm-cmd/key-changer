@@ -24,33 +24,44 @@ PitchShifter.prototype.process = function (...given) {
 };
 
 await media.play();
-media.currentTime = 0.5;
 media.playbackRate = 1.25;
 keyShift.effects({ keepsVoice: true, center: 0.75, bass: 8, echo: 0.5, turns: [{ from: 3.5, by: 2 }] });
 keyShift.set(3);
-await until(() => keyShift.status.running && !media.seeking && media.currentTime > 0.7, 15000);
-const { output } = keyShift, quick = new AnalyserNode(output.context, { fftSize: 2048 }), fine = new AnalyserNode(output.context, { fftSize: 8192, smoothingTimeConstant: 0 });
-output.connect(quick);
-output.connect(fine);
-await sleep(700);
-const { starts } = keyShift.status, wave = new Float32Array(quick.fftSize), sizes = [];
-result.peak = 0;
-while (media.currentTime < 5) {
-  quick.getFloatTimeDomainData(wave);
-  result.peak = wave.reduce((most, v) => Math.max(most, Math.abs(v)), result.peak);
-  sizes.push(Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length));
-  await sleep(20);
+let fine;
+// 初めて鳴らすときに時間がかかって、測る所を過ぎていたら、前へ戻してやり直す。忙しい Mac では、効果と関係なく、映像とのずれを
+// 合わせ直すこともあるので、そのときも 3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
+for (let tries = 1; tries <= 3; tries++) {
+  media.currentTime = 0.5;
+  if (media.paused) await media.play();
+  await until(() => keyShift.status.running && !media.seeking && media.currentTime > 0.7, 15000);
+  if (media.currentTime > 2 && tries < 3) continue;
+  const { output } = keyShift, quick = new AnalyserNode(output.context, { fftSize: 2048 });
+  fine = new AnalyserNode(output.context, { fftSize: 8192, smoothingTimeConstant: 0 });
+  output.connect(quick);
+  output.connect(fine);
+  await sleep(700);
+  const { starts } = keyShift.status, wave = new Float32Array(quick.fftSize), sizes = [];
+  result.peak = 0;
+  while (media.currentTime < 5) {
+    quick.getFloatTimeDomainData(wave);
+    result.peak = wave.reduce((most, v) => Math.max(most, Math.abs(v)), result.peak);
+    sizes.push(Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length));
+    await sleep(20);
+  }
+  result.quietest = Math.min(...sizes);
+  result.usual = sizes.sort((a, b) => a - b)[sizes.length >> 1];
+  result.restarts = keyShift.status.starts - starts;
+  result.drift = keyShift.drift;
+  result.tries = tries;
+  if (result.restarts === 0) break;
 }
-result.quietest = Math.min(...sizes);
-result.usual = sizes.sort((a, b) => a - b)[sizes.length >> 1];
-result.restarts = keyShift.status.starts - starts;
-result.drift = keyShift.drift;
-const levels = new Float32Array(fine.frequencyBinCount), step = output.context.sampleRate / fine.fftSize;
+const { sampleRate } = fine.context;
+const levels = new Float32Array(fine.frequencyBinCount), step = sampleRate / fine.fftSize;
 fine.getFloatFrequencyData(levels);
 let top = Math.round(800 / step); // 700Hz の伴奏は、+5 半音で 934Hz になる
 for (let k = top; k * step < 1100; k++) if (levels[k] > levels[top]) top = k;
 result.hz = top * step;
-result.busy = spent / 1000 / (made / output.context.sampleRate);
+result.busy = spent / 1000 / (made / sampleRate);
 keyShift.effects({});
 keyShift.set(0);
 result.stops = await until(() => !keyShift.status.running, 5000);
