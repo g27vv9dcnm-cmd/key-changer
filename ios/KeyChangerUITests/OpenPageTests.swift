@@ -339,7 +339,7 @@ final class OpenPageTests: XCTestCase {
         press(app.buttons["ページのメニュー"])
         press(app.buttons["歌詞を探す"])
         let found = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'テストの曲 歌詞'")).firstMatch
-        XCTAssertTrue(found.waitForExistence(timeout: 60), "歌詞を探すページが開かない: \(app.oneLine)")
+        XCTAssertTrue(sees("テストの曲 歌詞", within: 60) || found.waitForExistence(timeout: 10), "歌詞を探すページが開かない: \(app.oneLine)")
         shoot("lyrics")
         let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["閉じる", "完了", "Close", "Done"])).firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 10), app.oneLine)
@@ -626,6 +626,21 @@ final class OpenPageTests: XCTestCase {
         guard error.exists else { return }
         if waitForDecoder(), isGone(error, within: 15) { return }
         XCTFail("変えられる音なのに、変えられないと出ている。\(pageNotes)", line: line)
+    }
+
+    /// その言葉が画面に出るのを待つ。
+    /// Safari の画面が開く途中は、遅い Mac では、画面を 1 回読むだけで 1 分かかり、読めずに終わることがある。
+    /// waitForExistence は、1 回読めないだけでテストを落とすので、ここでは、読めなかったら、間をあけて読み直す
+    private func sees(_ text: String, within seconds: TimeInterval) -> Bool {
+        func has(_ part: XCUIElementSnapshot) -> Bool { part.label.contains(text) || part.children.contains(where: has) }
+        let limit = Date.now + seconds
+        var looks = 0
+        while looks < 3 || Date.now < limit {
+            sleep(2)
+            if let now = try? app.snapshot(), has(now) { return true }
+            looks += 1
+        }
+        return false
     }
 
     private func label(startingWith text: String) -> String {

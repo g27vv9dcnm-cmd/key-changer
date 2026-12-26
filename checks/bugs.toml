@@ -369,3 +369,9 @@ tests = [
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSmallPanelShowsAndStopsRepeat",
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 遅い Mac の iOS 26 で、歌詞を探す Safari の画面は開いているのに、「画面を読むのが時間切れ」と出て落ちる(7 回目の検査で 1 回)"
+cause = "Safari の画面が開く途中に画面を読みに行き、1 回の読み取りが 1 分たっても終わらなかった。今までの待ち方は、1 回読めないだけでテストを落とす。間をあけて読み、読めなかったら、時間内なら読み直すようにした。歌詞のページが開かなければ、今までどおり落ちる"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageMenuAndHistory"]
