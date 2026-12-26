@@ -48,7 +48,7 @@ struct BrowserView: View {
 
     // MARK: - 上の欄
 
-    /// 打っている間は「開く」だけにして、欄を広く使う
+    /// 打っている間は「戻る」「進む」の代わりに「開く」を出して、欄を広く使う
     private var showsPageButtons: Bool { page.isOpen && !isTyping }
 
     private var addressRow: some View {
@@ -75,15 +75,14 @@ struct BrowserView: View {
                 Task { @MainActor in open(pasted) }
             }
             .labelStyle(.iconOnly)
-            // どちらか片方だけを見せる。場所は、いつも両方の分を取っておく。
-            // 打ち終わったときにメニューのボタンを作り直すと、iOS 18 では、押せる場所だけが右へずれたまま残る
-            ZStack {
+            if !showsPageButtons {
                 Button("開く") { open(text) }
                     .frame(minWidth: 44, minHeight: 44)
                     .disabled(text.isEmpty)
-                    .shown(!showsPageButtons)
-                menu.shown(showsPageButtons)
             }
+            // メニューは、打っている間も、同じ場所に出したままにする。iOS 18 では、打ち終わったときに作り直すと、押せる場所が右へずれたまま残り、
+            // 「開く」と同じ場所に重ねて隠しておくと、「開く」のほうが押せなくなる
+            menu
         }
         .padding(.horizontal, 4)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -127,6 +126,7 @@ struct BrowserView: View {
             Button("映像と音のずれを直す", systemImage: "slider.horizontal.3") { isFixingSync = true }
                 .disabled(page.songID == nil)
             Button("ページを読み直す", systemImage: "arrow.clockwise", action: page.reload)
+                .disabled(!page.isOpen)
             Button("サイトのデータを消す", systemImage: "trash", role: .destructive) { isAskingToClear = true }
         } label: {
             Image(systemName: "ellipsis.circle").font(.title3).frame(width: 40, height: 44).contentShape(.rect)
@@ -169,13 +169,6 @@ struct BrowserView: View {
         isTyping = false
         // 出ている場所をそのまま開こうとしたときは、読み直す
         if page.isOpen, text == Address.label(of: page.url) { page.reload() } else { page.open(text) }
-    }
-}
-
-private extension View {
-    /// 場所を取ったまま、見せたり隠したりする。隠している間は、押せず、読み上げもしない
-    func shown(_ isShown: Bool) -> some View {
-        opacity(isShown ? 1 : 0).allowsHitTesting(isShown).accessibilityHidden(!isShown)
     }
 }
 
