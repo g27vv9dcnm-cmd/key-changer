@@ -65,11 +65,7 @@ function audioInit(moov, trak, id) {
 // 曲の最後の1つは、余った無音を切るために、短い長さが書いてあることがある。
 // iPhone は、それでも丸ごと波に戻す。終わりでそろえたときにずれないよう、ほかと同じ長さに直す。
 function wholeLast(init, durations) {
-<<<<<<< HEAD
-  if (durations.length > 1) init.usual ??= durations[0];
-=======
   if (durations.length > 2) init.usual ??= durations[1]; // 曲の最初の1つには、続きまでの間を足した長い数が書いてあることがあるので、2つ目を見る
->>>>>>> claude/ios-0.3
   const last = durations.length - 1;
   if (!init.isLossless && durations[last] < init.usual - 2) durations[last] = init.usual;
   return durations;
