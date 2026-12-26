@@ -23,6 +23,10 @@ final class TestPage {
             globalThis.scriptErrors = [];
             addEventListener("error", e => scriptErrors.push(`${e.message} (${e.lineno})`));
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        // 速さは、アプリと同じように page-controls.js に頼んで変える。ページと同じ場所で測るプログラムの分は、ここで取り次ぐ
+        config.userContentController.addUserScript(WKUserScript(source: """
+            document.addEventListener("keychanger-test-speed", e => globalThis.pageControls?.speed(e.detail));
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: PageScript.apart))
         view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
         PageScript.install(in: config.userContentController, loader: MediaLoader()) { [weak self] sound, frame in
             if frame.isMainFrame { self?.sounds.append(sound) }

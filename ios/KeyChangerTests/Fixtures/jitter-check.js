@@ -3,6 +3,8 @@
 //   clock … 動画の時計が、読むたびに ±0.1 秒ゆれる
 //   delay … 耳に届くまでの遅れの値が、0 秒と 0.15 秒の間を行き来する
 //   moved … ゆれではなく、本当に 0.3 秒ずれた
+//   late … 速さを変えたあと、動画の時計が 0.25 秒だけ止まって見え、そのまま遅れて進む(iPhone で、速さを続けて変えるとこうなる)。
+//          quietest は、その間のいちばん小さい音(ふだんを 1 とする)
 // starts は 3 秒の間に鳴らし直した回数、drift は最後の(ゆれを除いた)ずれ。
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const media = document.querySelector('video, audio'), result = {};
@@ -34,4 +36,21 @@ await sleep(1000);
 const real = await watch(() => readTime(t => t + 0.3), () => {});
 delete media.currentTime;
 result.moved = real;
+
+await sleep(1000);
+const meter = new AnalyserNode(context, { fftSize: 1024 }), wave = new Float32Array(1024);
+keyShift.output.connect(meter);
+const loudness = () => { meter.getFloatTimeDomainData(wave); return Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length); };
+media.playbackRate = 1.2;
+if (media.currentTime > 4) media.currentTime = 1;
+await sleep(300);
+await until(() => !media.seeking && keyShift.status.running, 10000);
+await sleep(700);
+const usual = loudness(), stopsAt = time.get.call(media);
+let isOver = false, quietest = usual;
+(async () => { while (!isOver) { quietest = Math.min(quietest, loudness()); await sleep(10); } })();
+result.late = await watch(() => readTime(t => Math.max(stopsAt, t - 0.3)), () => {});
+isOver = true;
+delete media.currentTime;
+result.late.quietest = quietest / usual;
 return JSON.stringify(result);

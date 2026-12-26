@@ -161,9 +161,9 @@ final class DeliveryTests: XCTestCase {
     /// 忙しい端末で、動画の時計や遅れの値が細かくゆれても、そのたびに鳴らし直さない。本当にずれたときは、1 回で合わせ直す
     func testDoesNotRestartForJitter() async throws {
         struct Result: Decodable {
-            struct Watch: Decodable { let starts: Int; let drift: Double?; let running: Bool }
+            struct Watch: Decodable { let starts: Int; let drift: Double?; let running: Bool; let quietest: Double? }
             let started: Bool
-            let clock, delay, moved: Watch?
+            let clock, delay, moved, late: Watch?
         }
         for (options, world) in places {
             try await page.open("https://media.test/play?" + options)
@@ -173,6 +173,9 @@ final class DeliveryTests: XCTestCase {
             XCTAssertLessThanOrEqual(delay.starts, 2, "\(options): 遅れの値がゆれるたびに、鳴らし直している")
             XCTAssertTrue((1...2).contains(moved.starts), "\(options): 0.3 秒ずれたのに合わせ直さないか、何度も鳴らし直している(\(moved.starts) 回)")
             XCTAssertLessThan(abs(try XCTUnwrap(moved.drift, options)), 0.08, "\(options): ずれたまま")
+            let late = try XCTUnwrap(result.late)
+            XCTAssertGreaterThan(try XCTUnwrap(late.quietest), 0.5, "\(options): 速さを変えたあと、動画の時計が一瞬止まって見えただけで、音まで止まる")
+            XCTAssertLessThanOrEqual(late.starts, 2, "\(options): 速さを変えたあと、何度も鳴らし直している")
         }
     }
 

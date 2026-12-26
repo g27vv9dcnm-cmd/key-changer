@@ -45,6 +45,21 @@ result.speedKept = speeds();
 pageControls.speed(1); await sleep(50);
 result.speedBack = speeds();
 
+// 指で動かしているように、速さを続けて変える。動画の速さを変えた回数(sets)と、離したあとの速さ
+{
+  const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'playbackRate'), from = performance.now();
+  let sets = 0;
+  Object.defineProperty(video, 'playbackRate', { ...real, get: () => real.get.call(video), set(value) { sets++; real.set.call(video, value); }, configurable: true });
+  await sleep(300);
+  for (let i = 1; i <= 50; i++) { pageControls.speed(1 + i / 100); await sleep(16); }
+  const took = performance.now() - from;
+  await sleep(300);
+  result.slide = { sets, took, end: speeds() };
+  pageControls.speed(1); await sleep(300);
+  result.slide.back = speeds();
+  delete video.playbackRate;
+}
+
 // 区間のくり返し
 pageControls.repeat({ from: 2, to: 4 });
 await go(5); await sleep(300);

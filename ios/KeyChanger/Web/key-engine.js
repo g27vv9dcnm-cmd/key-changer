@@ -268,15 +268,20 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 動画の時計が、本当の時間に対してどれくらいの速さで進んでいるか(1 がふつう、0 は止まっている)。
   // 位置を移したすぐあとは、「再生中」なのに時計が止まっていることがある。そこで鳴らし始めると、
   // 動き出してから合わせ直すことになり、同じ所が 2 度聞こえる。
-  const clock = { media: null, time: 0, at: 0, pace: 0 };
+  const clock = { media: null, time: 0, at: 0, pace: 0, movedAt: 0, rate: 1, rateChangedAt: -Infinity };
   function measurePace(video) {
     const now = performance.now(), passed = (now - clock.at) / 1000 * video.playbackRate;
+    if (clock.rate !== video.playbackRate) Object.assign(clock, { rate: video.playbackRate, rateChangedAt: now });
     if (clock.media === video && passed < 0.06) return; // 短すぎて測れない
     const time = video.currentTime;
     clock.pace = clock.media === video ? (time - clock.time) / passed : 0;
+    if (clock.media !== video || time !== clock.time) clock.movedAt = now;
     Object.assign(clock, { media: video, time, at: now });
   }
   const isMoving = () => clock.pace > 0.5 && clock.pace < 2;
+  // iPhone では、速さを変えた少しあとに、動画の時計だけが短く止まって見える(遅れた分に、時計があとから気づくため)。
+  // そのときは音を止めずに待ち、動き出してから、ずれた分だけ合わせ直す
+  const isStopped = () => clock.pace === 0 && performance.now() - clock.movedAt > (performance.now() - clock.rateChangedAt < 2000 ? 400 : 0);
 
   // 用意した音が動画の位置からどれだけずれているか(秒)
   const drift = run => (run.first / RATE + (context.currentTime - run.heard - run.startAt) * run.rate) - run.video.currentTime;
@@ -308,7 +313,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   function staleness(run, video, track) {
     if (run.video !== video || run.track !== track) return 'song';
     if (run.plan !== plan || (plan === STEADY && (run.rate !== video.playbackRate || run.recipe !== recipe(run.rate))) || run.offset !== offset) return 'choice';
-    return playedOut(run) ? 'late' : run.offTimes >= 3 ? 'drift' : null;
+    return playedOut(run) ? 'late' : run.offTimes >= 3 && clock.pace !== 0 ? 'drift' : null;
   }
 
   const isAsItIs = () => plan === STEADY && !effects.center && !effects.bass && !effects.echo && !turns.length
@@ -350,7 +355,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (video.paused || video.seeking || current() !== video) return; // 待っている間に止まった
     const reason = run && staleness(run, video, track);
     if (reason) restarts[reason] = (restarts[reason] ?? 0) + 1;
-    if (run && clock.pace === 0 && Math.abs(drift(run)) > MAX_DRIFT) { // 動画が進んでいないので、動き出すまで待つ
+    if (run && isStopped() && Math.abs(drift(run)) > MAX_DRIFT) { // 動画が進んでいないので、動き出すまで待つ
       end(run);
       run = null;
     } else if (reason) {
