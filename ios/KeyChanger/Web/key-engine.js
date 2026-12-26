@@ -18,6 +18,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, busy = false, starts = 0;
   let isLoud = true;           // ページから見て、音が出ているはずか
+  let offset = 0;              // 音を、映像より何秒早く出すか(本人が合わせた分。負の値なら遅く出す)
   const quiet = new Set();     // ここで元の音を消した相手
   const watched = new WeakSet();
   let lastError = null;
@@ -129,6 +130,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
     return { left, right };
   }
 
+  // 耳に届くまでに遅れる分(Bluetooth など。iOS 18.4 から分かる)と、本人が合わせた分だけ、先を鳴らす
+  const early = () => (context.outputLatency || 0) + offset;
+
   // 動画のいまの位置に合わせて、音量 0 のまま鳴らし始める用意をする。聞こえるようにするのは fadeIn。
   function begin(video, track) {
     const sampleRate = context.sampleRate, rate = video.playbackRate, delay = 0.08;
@@ -137,7 +141,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     shifter.reset();
     const latency = Math.round(shifter.latency), warm = shifter.N;
     const startAt = Math.ceil((context.currentTime + delay) * sampleRate) / sampleRate;
-    const heard = context.outputLatency || 0; // Bluetooth などで遅れて聞こえる分だけ、先を鳴らす
+    const heard = early();
     const first = Math.round((video.currentTime + (startAt - context.currentTime + heard) * rate) * sampleRate);
     // 音の高さを変える部品は少し遅れて音を出すので、その分だけ手前から通して、最初を捨てる
     const lead = read({ track, video }, first - warm, warm + latency);
@@ -149,7 +153,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     gain.connect(master);
     // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
     const chunk = Math.round(rate * 100) * plan.size;
-    return { video, track, semitones, plan, chunk, rate, shifter, gain, startAt, first, heard, readFrom: first + latency, made: 0, sources: new Set() };
+    return { video, track, semitones, plan, chunk, rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, sources: new Set() };
   }
 
   // いまから予約しても確実に間に合う、一番早い時刻(時計は baseLatency くらいずつ飛び飛びに進む)
@@ -212,6 +216,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   // 用意した音が動画の位置からどれだけずれているか(秒)
   const drift = run => (run.first / RATE + (context.currentTime - run.heard - run.startAt) * run.rate) - run.video.currentTime;
+  // 途中でイヤホンをつないだり、本人が合わせ直したりして、先を鳴らす分が変わったか(遅れの値は、いつも少しゆれている)
+  const hasNewLead = run => run.offset !== offset || Math.abs(early() - run.heard) > MAX_DRIFT;
   const playedOut = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate < context.currentTime + 0.05;
 
   function rest() { // 元の音に戻す
@@ -231,7 +237,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   // いまの音を作り直す必要があるか
   const isStale = (run, video, track) => run.video !== video || run.track !== track || run.plan !== plan || run.rate !== video.playbackRate
-    || (plan === STEADY && run.semitones !== semitones)
+    || (plan === STEADY && run.semitones !== semitones) || hasNewLead(run)
     || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run);
 
   async function tick() {
@@ -312,6 +318,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
     slide(value) { change(value, SLIDING); },
     // 相手か、その曲が替わった。うまくいったかどうかを、もう一度知らせる
     renew() { reported = null; waitingSince = null; },
+    // 音を映像より何秒早く出すか
+    lead(value) { if (offset !== value) { offset = value; safeTick(); } },
     // ページの消音ボタンに合わせる
     loud(value) { isLoud = value; if (master) master.gain.value = value ? 1 : 0; },
     note,
@@ -321,7 +329,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     get status() {
       const video = current(), track = video && trackOf(video, false);
       return {
-        context: context && `${context.state} ${context.sampleRate}Hz ${context.currentTime}`,
+        context: context && `${context.state} ${context.sampleRate}Hz ${context.currentTime} late=${context.outputLatency}`,
         video: video && `readyState=${video.readyState} paused=${video.paused} seeking=${video.seeking} time=${video.currentTime} rate=${video.playbackRate}`,
         pieces: track?.pieces.length ?? null, decoded: track?.pieces.filter(p => p.ready).length ?? null, problem: track?.problem ?? null,
         running: Boolean(run), starts, warm: isWarm === true, lastError,

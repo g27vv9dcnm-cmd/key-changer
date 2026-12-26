@@ -147,6 +147,33 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 映像と音のずれを、入れた値のとおりに直せること。遅れて届くイヤホンを途中でつないだときも、合わせ直すこと
+    func testSyncCanBeAdjusted() async throws {
+        struct Result: Decodable {
+            struct Change: Decodable { let at, drift: Double?; let starts: Int }
+            let started: Bool
+            let lateness: Double?
+            let plain, early, late, backAgain, earphone: Change?
+        }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("sync-check", in: world)
+            let lateness = try XCTUnwrap(result.lateness, "\(options): 変えた音が鳴らない")
+            // 音の高さが変わる所(6 秒)が、動画の何秒の所で聞こえたか。鳴らし始めの小さなずれ(drift)は除く
+            func place(_ change: Result.Change?, _ name: String) throws -> Double {
+                let change = try XCTUnwrap(change, name)
+                XCTAssertLessThanOrEqual(change.starts, 3, "\(options): \(name)、何度も鳴らし直している")
+                return try XCTUnwrap(change.at, "\(options): \(name)、音が変わらない") + (change.drift ?? 0)
+            }
+            let plain = try place(result.plain, "そのまま")
+            XCTAssertEqual(plain, 6 - lateness, accuracy: 0.15, options)
+            XCTAssertEqual(try place(result.early, "早く") - plain, -0.2, accuracy: 0.08, "\(options): 0.2 秒早くならない")
+            XCTAssertEqual(try place(result.late, "遅く") - plain, 0.2, accuracy: 0.08, "\(options): 0.2 秒遅くならない")
+            XCTAssertEqual(try place(result.backAgain, "戻す"), plain, accuracy: 0.08, "\(options): 元に戻らない")
+            XCTAssertEqual(try place(result.earphone, "イヤホン") - plain, lateness - 0.25, accuracy: 0.08, "\(options): イヤホンの遅れに合わない")
+        }
+    }
+
     /// 曲の終わりまで、変えたキーのまま聞こえること。音が遅れて届くイヤホン(Bluetooth)でも同じ
     func testKeepsKeyUntilEnd() async throws {
         struct Result: Decodable {

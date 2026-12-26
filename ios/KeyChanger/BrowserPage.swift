@@ -47,6 +47,14 @@ final class BrowserPage: NSObject, Playback {
         }
     }
 
+    /// 映像と音のずれの直し。曲ごとではなく、つないでいるイヤホンなどによるので、1 つだけ覚える
+    var lead = SoundLead.saved {
+        didSet {
+            lead.save()
+            sendKey()
+        }
+    }
+
     @ObservationIgnored private let book: SongBook?
     @ObservationIgnored private let history: History?
     /// 覚えておいた設定を当てている間は、覚え直さない
@@ -258,7 +266,10 @@ final class BrowserPage: NSObject, Playback {
     private func sendKey() {
         keySender.run { [weak self] in
             guard let self, self.isOpen else { return }
-            let script = "globalThis.keyShift?.\(self.isSlidingKey ? "slide" : "set")(\(self.key.semitones))"
+            let script = """
+                globalThis.keyShift?.lead(\(self.lead.seconds));
+                globalThis.keyShift?.\(self.isSlidingKey ? "slide" : "set")(\(self.key.semitones))
+                """
             // 音の届き方によって、受け持つ場所が違う。どちらにも伝える。
             _ = try? await self.call(script, in: PageScript.page)
             _ = try? await self.call(script, in: PageScript.apart)
@@ -275,7 +286,7 @@ final class BrowserPage: NSObject, Playback {
             キー変更 \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))
             iOS \(UIDevice.current.systemVersion)
             ページ \(webView.url?.host() ?? "なし")\(frame == nil ? "" : " の中の \(frame?.securityOrigin.host ?? "?")")
-            キー \(key.semitones)、速さ \(speed.label)
+            キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)
             \(page ?? "音の情報なし")
             \(apart ?? "音の情報なし")
             """

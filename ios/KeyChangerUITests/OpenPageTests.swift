@@ -322,9 +322,9 @@ final class OpenPageTests: XCTestCase {
         open("blog.test/second", showing: "次の記事")
     }
 
-    /// ページのメニュー: 音を止めずに歌詞を探せ、開いている曲をお気に入りに入れられること。
+    /// ページのメニュー: 音を止めずに、歌詞を探し、映像と音のずれを直し、お気に入りに入れられること。
     /// 聴いた曲は履歴に残り、そこから開けること
-    func testLyricsFavoritesAndHistory() {
+    func testPageMenuAndHistory() {
         openVideo("JJJJJJJJJJJ")
         let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
         page.buttons["再生する"].tap()
@@ -342,6 +342,17 @@ final class OpenPageTests: XCTestCase {
         close.tap()
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 5), "歌詞を見ている間に、動画が止まった")
         XCTAssertTrue(heard.waitForExistence(timeout: 5), "歌詞を見たあと、変えた音が出ない")
+
+        app.buttons["ページのメニュー"].tap()
+        app.buttons["映像と音のずれを直す"].tap()
+        XCTAssertTrue(app.buttons["音を早く"].waitForExistence(timeout: 10), app.debugDescription)
+        for _ in 0..<2 { app.buttons["音を早く"].tap() }
+        XCTAssertTrue(app.staticTexts["音を0.10秒早くしています"].waitForExistence(timeout: 5), app.debugDescription)
+        shoot("sync")
+        app.buttons["直す前に戻す"].tap()
+        XCTAssertTrue(app.staticTexts["直していません"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["完了"].tap()
+        XCTAssertTrue(heard.waitForExistence(timeout: 10), "ずれを直したあと、変えた音が出ない")
 
         app.buttons["ページのメニュー"].tap()
         app.buttons["お気に入りに入れる"].tap()

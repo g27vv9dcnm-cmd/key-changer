@@ -7,6 +7,7 @@ struct BrowserView: View {
     @State private var text = ""
     @State private var isCopied = false
     @State private var isAskingToClear = false
+    @State private var isFixingSync = false
     @State private var panelHeight: CGFloat = 0
     @FocusState private var isTyping: Bool
 
@@ -36,6 +37,7 @@ struct BrowserView: View {
         .onChange(of: page.errorMessage) { isCopied = false }
         .onChange(of: page.url, initial: true) { if !isTyping { showAddress() } }
         .onChange(of: isTyping) { if !isTyping { showAddress() } }
+        .sheet(isPresented: $isFixingSync) { SyncSheet(page: page) }
         .confirmationDialog("サイトのデータを消しますか?", isPresented: $isAskingToClear, titleVisibility: .visible) {
             Button("消す", role: .destructive) { Task { await page.clearSiteData() } }
             Button("キャンセル", role: .cancel) {}
@@ -121,6 +123,8 @@ struct BrowserView: View {
                 if let title = page.songTitle { LyricsPage.open(for: title) }
             }
             .disabled(page.songTitle == nil)
+            Button("映像と音のずれを直す", systemImage: "slider.horizontal.3") { isFixingSync = true }
+                .disabled(page.songID == nil)
             Button("ページを読み直す", systemImage: "arrow.clockwise", action: page.reload)
             Button("サイトのデータを消す", systemImage: "trash", role: .destructive) { isAskingToClear = true }
         } label: {

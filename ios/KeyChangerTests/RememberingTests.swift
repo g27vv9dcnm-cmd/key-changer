@@ -64,6 +64,20 @@ final class RememberingTests: XCTestCase {
         XCTAssertEqual(book.songs.map(\.title), ["example.com"], "題名が分からないときは、サイトの名前")
     }
 
+    /// 映像と音のずれの直しは、どの曲でも同じ値を使い、アプリを開き直しても残る
+    func testRemembersSyncForAllSongs() {
+        UserDefaults.standard.removeObject(forKey: SoundLead.savedName)
+        defer { UserDefaults.standard.removeObject(forKey: SoundLead.savedName) }
+        let page = BrowserPage(book: book)
+        XCTAssertEqual(page.lead, SoundLead())
+        page.show(.youTube(id: "AAAAAAAAAAA"))
+        page.lead = SoundLead(0.1)
+        page.show(.youTube(id: "BBBBBBBBBBB"))
+        XCTAssertEqual(page.lead, SoundLead(0.1))
+        XCTAssertEqual(book.songs, [], "ずれを直しただけの曲が、マイキー帳に足された")
+        XCTAssertEqual(BrowserPage(book: book).lead, SoundLead(0.1))
+    }
+
     /// 歌詞は曲の名前で探すので、名前がまだ分からないうちは探せない
     func testKnowsWhetherSongHasTitle() throws {
         let page = BrowserPage(book: book), video = SavedSong.Source.youTube(id: "AAAAAAAAAAA")
