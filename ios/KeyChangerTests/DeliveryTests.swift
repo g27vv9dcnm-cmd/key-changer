@@ -47,7 +47,7 @@ final class DeliveryTests: XCTestCase {
     func testHLSWithSeparateSound() async throws { try await check("src=/media/split/master.m3u8") }
     func testScrambledHLS() async throws { try await check("src=/media/key/index.m3u8") }
     /// 映像と音が一緒に入ったデータが、細切れで届く
-    func testSoundMixedWithPicture() async throws { try await check("how=mse&src=/media/muxed.mp4", in: PageScript.page) }
+    func testSoundMixedWithPicture() async throws { try await check("how=mse&src=/media/mixed.mp4", in: PageScript.page) }
 
     private func check(_ options: String, in world: WKContentWorld = PageScript.apart) async throws {
         try await page.open("https://media.test/play?" + options)
