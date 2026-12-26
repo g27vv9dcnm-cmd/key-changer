@@ -344,3 +344,9 @@ tests = [
   "ios/KeyChangerUITests/RandomTapsTests.swift::RandomTapsTests.testNewOrderEveryTime",
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 曲を聴いている途中でキーを変えると、鳴り始めたすぐあとに、変えた音が一瞬途切れることがある(波に戻すのが遅い端末で、続きのデータが届くのと重なったとき。7 回目の検査で iOS 26 に 1 回。0.1 から)"
+cause = "初めの分を波に戻すのを待つ間に続きが届くと、切れの一覧は新しいものに替わる。それなのに、古い一覧だけを見て「用意ができた」とし、届いたばかりの続きを波に戻す前に鳴らし始めていた。一覧が替わったら、新しいほうを初めから見直すようにした。手元でも、同じ場面を作って確かめた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow"]

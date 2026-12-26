@@ -381,11 +381,14 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (context.state !== 'running') context.resume().catch(note);
     if (track) {
       learnLength(track, video);
-      for (const piece of track.pieces) {
+      for (let list = track.pieces, i = 0; i < list.length; i++) {
+        const piece = list[i];
         const now = video.currentTime, reach = waitFor(video, track); // 待っている間にも、動画は進み、かかる時間も分かってくる
         if (piece.to <= now - 1 || piece.from >= now + 6) { piece.sound = null; piece.ready = null; } // 使わない所の波は捨てる
         else if (reach !== null && piece.to > now - 0.2 && piece.from < now + reach * Math.max(video.playbackRate, 1)) await decode(track, piece);
         if (isCancelled()) return;
+        // 待っている間に続きが届くと、一覧は新しいものに替わる。新しいほうを初めから見直さないと、届いたばかりの分を波に戻す前に鳴らし始め、すぐに途切れる
+        if (list !== track.pieces) { list = track.pieces; i = -1; }
       }
       decodeNext(track, video.currentTime);
     }

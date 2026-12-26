@@ -20,6 +20,8 @@ BaseAudioContext.prototype.decodeAudioData = async function (...args) {
 };
 media.currentTime = 0;
 await media.play();
+// 続きが、波に戻している最中に届く場面(soon)。しばらく聴いてからキーを変えると、初めの分を波に戻し終わったら、すぐに鳴らし始められる
+if (location.search.includes('soon')) await until(() => media.currentTime > 0.3, 10000);
 keyShift.set(3);
 result.startTook = await until(() => keyShift.status.running, 30000);
 result.startedAt = media.currentTime;

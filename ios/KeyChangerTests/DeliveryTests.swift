@@ -162,7 +162,8 @@ final class DeliveryTests: XCTestCase {
         struct Result: Decodable { let startTook, quietest, wobble, pace: Double?; let gaps: Int? }
         for (options, world) in [("src=/media/ts/index.m3u8", PageScript.apart), ("tag=audio&src=/media/cbr.mp3", PageScript.apart),
                                  ("src=/media/head.mp4", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page),
-                                 ("how=mse&short&src=/media/mixed.mp4", PageScript.page)] { // 続きが、鳴らし始めたすぐあとに届く
+                                 ("how=mse&short&src=/media/mixed.mp4", PageScript.page),  // 続きが、鳴らし始めたすぐあとに届く
+                                 ("how=mse&soon&src=/media/mixed.mp4", PageScript.page)] { // 続きが、初めの分を波に戻している最中に届く
             var result: Result, tries = 0
             repeat { // Mac が忙しくて、まねたい遅さ(0.45)よりずっと遅かった回は、測り直す(3 回まで。合格の条件は同じ)
                 try await page.open("https://media.test/play?" + options)
