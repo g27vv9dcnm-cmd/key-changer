@@ -41,7 +41,8 @@ enum Address {
     private static func search(_ text: String) -> URL? {
         var parts = URLComponents(string: "https://www.google.com/search")
         parts?.queryItems = [URLQueryItem(name: "q", value: text)]
-        parts?.percentEncodedQuery = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        let query = parts?.percentEncodedQuery
+        parts?.percentEncodedQuery = query?.replacingOccurrences(of: "+", with: "%2B")  // そのままだと、空白と受け取られる
         return parts?.url
     }
 }
