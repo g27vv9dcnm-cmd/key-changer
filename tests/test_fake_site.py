@@ -1,0 +1,54 @@
+"""iPhone 版の自動検査で使う、にせのサイト(ios/ci/fake-site.py)のテスト"""
+import http.client
+import pathlib
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import time
+
+import pytest
+
+SITE = pathlib.Path(__file__).resolve().parent.parent / "ios/ci/fake-site.py"
+
+
+@pytest.fixture
+def port(tmp_path):
+    if not shutil.which("openssl"):
+        pytest.skip("証明書を作る道具(openssl)がない")
+    key, cert = tmp_path / "site.key", tmp_path / "site.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=test"],
+                   check=True, capture_output=True)
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        number = free.getsockname()[1]
+    site = subprocess.Popen([sys.executable, SITE, cert, key, str(number)], stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", number), timeout=1).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        yield number
+    finally:
+        site.kill()
+        site.wait()
+
+
+def ask(port, path):
+    page = http.client.HTTPSConnection("127.0.0.1", port, timeout=5, context=ssl._create_unverified_context())
+    page.request("GET", path, headers={"Host": "media.test"})
+    reply = page.getresponse()
+    return reply.status, reply.read()
+
+
+def test_answers_while_another_client_stays_silent(port):
+    """iPhone は、先につないでおくだけの通信を作ることがある。それが黙っていても、ほかの返事を止めない"""
+    assert ask(port, "/media/split/master.m3u8")[0] == 200
+    with socket.create_connection(("127.0.0.1", port)):
+        time.sleep(0.2)
+        status, body = ask(port, "/media/split/master.m3u8")
+    assert status == 200
+    assert body.startswith(b"#EXTM3U")

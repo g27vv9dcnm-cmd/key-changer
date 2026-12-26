@@ -1,6 +1,6 @@
 """自動テスト用の、にせのサイト。GitHub の Mac の中だけで動かし、本物の YouTube や Google にはつながない。
 
-使い方: fake-site.py <証明書.pem> <鍵.pem>  (起動は start-fake-site.sh がまとめて行う)
+使い方: fake-site.py <証明書.pem> <鍵.pem> [番号。書かなければ 443]  (起動は start-fake-site.sh がまとめて行う)
 
   m.youtube.com・www.youtube.com … 動画のページ(fake-site.html)と、ほかのページに埋め込む動画(/embed/番号)
   media.test                     … 音のファイル(/media/…)と、それを 1 つ鳴らすページ(/play?src=…)
@@ -123,9 +123,20 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 128  # 一度にたくさん頼まれても、受け付けを断らない
+
+    def finish_request(self, request, client_address):
+        # 暗号のあいさつは、相手ごとの係(スレッド)で行う。受け付けの係で行うと、つないだまま黙っている相手が
+        # 1 つあるだけで、ほかのすべての返事が止まる(iPhone は、先につないでおくだけの通信を作ることがある)
+        request.settimeout(120)
+        request.do_handshake()
+        super().finish_request(request, client_address)
+
+
 if __name__ == "__main__":
-    server = http.server.ThreadingHTTPServer(("0.0.0.0", 443), Site)
+    server = Server(("0.0.0.0", int(sys.argv[3]) if len(sys.argv) > 3 else 443), Site)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(sys.argv[1], sys.argv[2])
-    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     server.serve_forever()
