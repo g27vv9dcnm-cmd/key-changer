@@ -136,3 +136,9 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundComesBackWhenOutputGetsStuck",
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 5秒戻る・進むのあと、音が一瞬二重になる"
+cause = "位置を移したすぐあとは「再生中」でも動画の時計が止まっていることがある。その間に鳴らし始め、動き出してから何度も合わせ直していた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundStartsOnceAfterSkip"]

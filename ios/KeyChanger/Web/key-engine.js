@@ -16,7 +16,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
   const RATE = 44100;     // 音を扱う細かさ(1秒あたりのサンプル数)
 
-  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, busy = false;
+  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, busy = false, starts = 0;
   let isLoud = true;           // ページから見て、音が出ているはずか
   const quiet = new Set();     // ここで元の音を消した相手
   const watched = new WeakSet();
@@ -140,6 +140,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const waste = new Float32Array(warm + latency);
     shifter.process(lead.left, lead.right, waste, new Float32Array(waste.length), waste.length);
     const gain = new GainNode(context, { gain: 0 });
+    starts++;
     gain.connect(master);
     // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
     const chunk = Math.round(rate * 100) * plan.size;
@@ -191,6 +192,19 @@ function keyEngine({ current, trackOf, silence, tell }) {
     setTimeout(() => old.gain.disconnect(), (at + FADE - context.currentTime) * 1000 + 200);
   }
 
+  // 動画の時計が、本当の時間に対してどれくらいの速さで進んでいるか(1 がふつう、0 は止まっている)。
+  // 位置を移したすぐあとは、「再生中」なのに時計が止まっていることがある。そこで鳴らし始めると、
+  // 動き出してから合わせ直すことになり、同じ所が 2 度聞こえる。
+  const clock = { media: null, time: 0, at: 0, pace: 0 };
+  function measurePace(video) {
+    const now = performance.now(), passed = (now - clock.at) / 1000 * video.playbackRate;
+    if (clock.media === video && passed < 0.06) return; // 短すぎて測れない
+    const time = video.currentTime;
+    clock.pace = clock.media === video ? (time - clock.time) / passed : 0;
+    Object.assign(clock, { media: video, time, at: now });
+  }
+  const isMoving = () => clock.pace > 0.5 && clock.pace < 2;
+
   // 用意した音が動画の位置からどれだけずれているか(秒)
   const drift = run => (run.first / RATE + (context.currentTime - run.heard - run.startAt) * run.rate) - run.video.currentTime;
   const playedOut = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate < context.currentTime + 0.05;
@@ -218,6 +232,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   async function tick() {
     const video = current();
     for (const other of [...quiet]) if (other !== video && !other.paused) unhush(other);
+    if (video) measurePace(video);
     const isOriginal = (semitones === 0 && plan === STEADY) || document.querySelector('.ad-showing');
     if (isOriginal) {
       if (run || quiet.size) rest();
@@ -245,11 +260,14 @@ function keyEngine({ current, trackOf, silence, tell }) {
       decodeNext(track, video.currentTime);
     }
     if (video.paused || video.seeking || current() !== video) return; // 待っている間に止まった
-    if (run && isStale(run, video, track)) {
+    if (run && clock.pace === 0 && Math.abs(drift(run)) > MAX_DRIFT) { // 動画が進んでいないので、動き出すまで待つ
+      end(run);
+      run = null;
+    } else if (run && isStale(run, video, track)) {
       const next = track && context.state === 'running' && begin(video, track);
       if (next && (extend(next) || next.made > 0)) { end(run, fadeIn(next)); run = next; hush(video); }
       else rest();
-    } else if (!run && track && context.state === 'running') {
+    } else if (!run && track && context.state === 'running' && isMoving()) {
       const next = begin(video, track);
       if (next && (extend(next) || next.made > 0)) {
         run = next;
@@ -301,7 +319,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
         context: context && `${context.state} ${context.sampleRate}Hz ${context.currentTime}`,
         video: video && `readyState=${video.readyState} paused=${video.paused} seeking=${video.seeking} time=${video.currentTime} rate=${video.playbackRate}`,
         pieces: track?.pieces.length ?? null, decoded: track?.pieces.filter(p => p.ready).length ?? null, problem: track?.problem ?? null,
-        running: Boolean(run), warm: isWarm === true, lastError,
+        running: Boolean(run), starts, warm: isWarm === true, lastError,
       };
     },
   };

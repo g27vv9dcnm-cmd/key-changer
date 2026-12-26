@@ -106,6 +106,31 @@ final class DeliveryTests: XCTestCase {
         XCTAssertFalse(page.sounds.contains(.failed), "作り直している間に、変えられないと知らせた")
     }
 
+    /// 5 秒戻る・進むのあと、動画の時計が動き出すまで待って、1 回だけ鳴らし始める(同じ所が二重に聞こえない)
+    func testSoundStartsOnceAfterSkip() async throws {
+        struct Frozen: Decodable { let starts: Int; let peakWhileFrozen, drift: Double; let waited: Double? }
+        struct Result: Decodable {
+            struct Skip: Decodable { let by: Double; let starts: Int; let silence, drift: Double? }
+            let real: [Skip]
+            let frozen, stall: Frozen
+        }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("skip-check", in: world)
+            for skip in result.real {
+                XCTAssertNotNil(skip.silence, "\(options): \(skip.by) 秒移ると、変えた音が鳴らなくなる")
+                XCTAssertLessThanOrEqual(skip.starts, 2, "\(options): \(skip.by) 秒移ったあと、何度も鳴らし直している")
+                XCTAssertLessThan(abs(try XCTUnwrap(skip.drift)), 0.08, "\(options): 移ったあと、映像とずれている")
+            }
+            XCTAssertEqual(result.frozen.starts, 1, "\(options): 動画が動き出す前に鳴らし始め、同じ所が二重に聞こえる")
+            XCTAssertLessThanOrEqual(result.stall.starts, 2, "\(options): 動画が止まっている間に、何度も鳴らし直している")
+            for (name, seen) in [("移動のあと", result.frozen), ("途中", result.stall)] {
+                XCTAssertLessThan(seen.peakWhileFrozen, 0.01, "\(options): \(name)、動画の時計が止まっているのに音が出ている")
+                XCTAssertLessThan(try XCTUnwrap(seen.waited, "\(options): \(name)、動き出しても音が出ない"), 1500)
+            }
+        }
+    }
+
     /// 生放送は、変えられない理由を知らせて、元の音のままにする
     func testTellsThatLiveSoundCannotChange() async throws {
         try await checkLive("src=/media/ts/live.m3u8")
