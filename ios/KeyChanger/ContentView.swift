@@ -39,6 +39,12 @@ struct ContentView: View {
         .onChange(of: player.isPlaying || page.isPlaying) { _, isPlaying in
             UIApplication.shared.isIdleTimerDisabled = isPlaying
         }
+        // 「共有」から届いたページを開く
+        .task(id: Inbox.shared.url) {
+            guard let url = Inbox.shared.take() else { return }
+            tab = .browser
+            page.open(url)
+        }
         .onChange(of: scenePhase) {
             guard scenePhase != .active else { return }
             book.save()

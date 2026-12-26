@@ -5,12 +5,14 @@ enum Address {
     /// YouTube の動画、URL、「example.com」のような名前なら、そのページ。そのほかの言葉は Google で探す。空なら nil。
     static func url(from text: String) -> URL? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
+        return text.isEmpty ? nil : link(in: text) ?? search(text)
+    }
+
+    /// 文の中の、YouTube の動画か URL。言葉だけなら nil。
+    static func link(in text: String) -> URL? {
         if let video = YouTubeLink.page(from: text) { return video }
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        if let url = words.lazy.compactMap(webURL).first { return url }
-        if words.count == 1, let url = named(text) { return url }
-        return search(text)
+        return words.lazy.compactMap(webURL).first ?? (words.count == 1 ? named(words[0]) : nil)
     }
 
     /// 曲の名前から、歌詞を探すページを決める
