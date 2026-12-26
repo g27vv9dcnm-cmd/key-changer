@@ -106,3 +106,18 @@ date = 2026-12-26
 what = "自動検査: iOS 27 のテストはすべて合格したのに、画面の画像を撮る所で不合格になることがある"
 cause = "GitHub の Mac によっては、画面が 2 つある折りたたみの iPhone が選ばれ、画像を撮る命令がどちらの画面か選べずに止まっていた"
 tests = ["tests/test_checks.py::test_tests_use_an_ordinary_iphone"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 映像と音が一緒の細切れで届く動画では、キーを変えると、約 2 秒ごとのつなぎ目に雑音が出る(配る前に見つけた。iPhone だけで起きる)"
+cause = "前の切れの終わりと次の切れを、2 つの細切れとして並べて渡していた。iPhone は、初めの 1 つしか波に戻さないことがある"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothly",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundMixedWithPicture",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 曲のいちばん最後のつなぎ目で、音が一瞬ずれる(配る前に見つけた。iPhone だけで起きる)"
+cause = "最後の音には、余った無音を切るための短い長さが書いてある。iPhone はそれを使わずに丸ごと波に戻すので、終わりでそろえるとずれていた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothly"]

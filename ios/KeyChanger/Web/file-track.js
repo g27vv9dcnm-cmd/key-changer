@@ -8,10 +8,6 @@ class FarPieces extends Pieces {
 
 const letters = (data, from, count) => String.fromCharCode(...data.subarray(from, from + count));
 
-// 始まりの切れ端が乱れないように、前の何個かを余分に付ける(終わりでそろえるので、付けた分は使われない)。
-// mp3 は、音の中身を最大 511 バイト前に置けるので、小さい mp3(32kbps)では 11 個ほど要る。
-const LEAD = 16;
-
 // count 個並んだ音の1つ1つを、2 秒ずつの切れにまとめる。time(i) は i 番目の始まり(秒)
 function cut(count, time) {
   const pieces = [];
@@ -67,6 +63,8 @@ class SampleTrack extends FarPieces {
     for (let run = 0, i = 0; run < stts.getUint32(4); run++) {
       for (let n = stts.getUint32(8 + run * 8); n > 0 && i < count; n--, i++) ticks[i + 1] = ticks[i] + stts.getUint32(12 + run * 8);
     }
+    const [, , last] = wholeLast(init, [ticks[1], ticks[2] - ticks[1], ticks[count] - ticks[count - 1]]);
+    ticks[count] = ticks[count - 1] + last;
     // それぞれの、ファイルの中の場所
     const places = new Float64Array(count), stsc = table('stsc'), stco = table('stco'), co64 = table('co64');
     const chunk = i => stco ? stco.getUint32(8 + i * 4) : co64.getUint32(8 + i * 8) * 2 ** 32 + co64.getUint32(12 + i * 8);
@@ -99,7 +97,7 @@ class SampleTrack extends FarPieces {
     }
     const bytes = join(await Promise.all(runs.map(([from, to]) => this.file.read(from, to))));
     const durations = Array.from({ length: last - first }, (_, i) => this.ticks[first + i + 1] - this.ticks[first + i]);
-    return join([FTYP, this.init.data, ...fragment(this.init, 0, [...this.sizes.subarray(first, last)], durations, bytes)]);
+    return pack(this.init, [{ sizes: this.sizes.subarray(first, last), durations, bytes }]);
   }
 }
 
@@ -249,12 +247,13 @@ class HlsTrack extends FarPieces {
     return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, await this.keys.get(key.url), data));
   }
 
-  // 1つ分を取ってきて、音だけを取り出す。{ first: いちばん早い時刻, from, to(その中の時計で), head, bytes, tail }
+  // 1つ分を取ってきて、音だけを取り出す。
+  // { first: いちばん早い時刻, from, to(その中の時計で), kind: 音の種類, tail: 次の切れの前に付ける終わりの所, encode(前の切れの tail) }
   async open(piece) {
     if (piece.map) {
       const name = JSON.stringify(piece.map);
-      if (!this.maps.has(name)) this.maps.set(name, this.data({ ...piece.map, key: null }));
-      return readMp4Segment(await this.maps.get(name), await this.data(piece), name);
+      if (!this.maps.has(name)) this.maps.set(name, this.data({ ...piece.map, key: null }).then(data => { const track = new Track(); track.append(data); return track.init; }));
+      return readMp4Segment(await this.maps.get(name), await this.data(piece));
     }
     return readSegment(await this.data(piece));
   }
@@ -273,17 +272,17 @@ class HlsTrack extends FarPieces {
     piece.tail = sound.tail;
     piece.kind = sound.kind;
     const before = this.pieces[this.pieces.indexOf(piece) - 1];
-    return join([sound.head, before?.tail && before.kind === sound.kind ? before.tail : new Uint8Array(0), sound.bytes]);
+    return sound.encode(before?.kind === sound.kind ? before.tail : null);
   }
 }
 
-function readMp4Segment(map, data, kind) {
-  const track = new Track();
-  track.append(map);
+function readMp4Segment(init, data) {
+  const track = new Track(init);
   track.append(data);
   if (!track.pieces.length) throw new Refusal('failed', 'HLS の中に音がありません');
   const [first] = track.pieces, last = track.pieces.at(-1);
-  return { first: first.from, from: first.from, to: last.to, kind, head: join([FTYP, track.init.data]), bytes: join(track.pieces.flatMap(p => p.parts)), tail: join(last.parts) };
+  return { first: first.from, from: first.from, to: last.to, kind: track.init, tail: ending(last.data),
+    encode: tail => pack(track.init, [...(tail ? [tail] : []), ...track.pieces.map(p => p.data)]) };
 }
 
 // ts か、音だけを並べたもの(頭に時刻の付いた aac・mp3)
@@ -294,7 +293,8 @@ function readSegment(data) {
   while (at < stream.length && !soundFrame(stream, at)) at++;
   for (let f; (f = soundFrame(stream, at)) && at + f.size <= stream.length; at += f.size) { places.push(at); length += f.samples / f.rate; }
   if (!places.length) throw new Refusal('failed', 'HLS の中に、変えられる音がありません');
-  return { first, from: pts, to: pts + length, kind: 'frames', head: new Uint8Array(0), bytes: stream.slice(places[0], at), tail: stream.slice(places.at(-4) ?? places[0], at) };
+  return { first, from: pts, to: pts + length, kind: 'frames', tail: stream.slice(places.at(-LEAD) ?? places[0], at),
+    encode: tail => join([tail ?? new Uint8Array(0), stream.subarray(places[0], at)]) };
 }
 // ADTS(頭の付いた AAC)か mp3 の、1つ分
 function soundFrame(data, at) {

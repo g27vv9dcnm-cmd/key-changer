@@ -81,7 +81,7 @@ final class DeliveryTests: XCTestCase {
     func testPiecesJoinSmoothly() async throws {
         struct Seams: Decodable { let pieces, seams: Int; let worst, length: Double }
         try await page.open("https://media.test/empty")
-        let places = ["cbr.mp3", "vbr.mp3", "song.m4a", "head.mp4", "tail.mp4", "ts/index.m3u8", "fmp4/index.m3u8",
+        let places = ["cbr.mp3", "vbr.mp3", "song.m4a", "head.mp4", "tail.mp4", "muxed.mp4", "ts/index.m3u8", "fmp4/index.m3u8",
                       "split/master.m3u8", "key/index.m3u8"].map { "/media/" + $0 }
         let library = ["mp4", "remote-file", "file-track"].map { PageScript.load($0) }.joined(separator: "\n")
         let result: [String: Seams] = try await page.measure("seam-check", after: library, arguments: ["places": places], in: PageScript.apart)

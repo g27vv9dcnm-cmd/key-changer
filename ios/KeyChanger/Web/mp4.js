@@ -36,7 +36,7 @@ const box = (type, ...parts) => join([u32(parts.reduce((sum, p) => sum + p.lengt
 // MP4 だと名乗る先頭の箱(ftyp)。これがないと、iPhone は音の波に戻せない
 const FTYP = box('ftyp', Uint8Array.from('iso5\0\0\x02\0iso5iso6mp41', c => c.charCodeAt(0)));
 
-// moov(中身の説明)から、音の流れの説明を読む。映像と一緒なら、音だけの説明に組み直す。音がなければ null
+// moov(中身の説明)から、音の流れの説明を読み、音だけの説明(data)に組み直す。音がなければ null
 function readInit(moov) {
   const traks = [...boxes(moov, 8)].filter(b => b.type === 'trak').map(b => moov.subarray(b.from, b.end));
   const trak = traks.find(t => { const hdlr = find(t, ['trak', 'mdia', 'hdlr']); return hdlr && hdlr.getUint32(8) === 0x736f756e; }); // 'soun'
@@ -46,8 +46,9 @@ function readInit(moov) {
   const mvex = [...boxes(moov, 8)].find(b => b.type === 'mvex');
   const trex = mvex && [...boxes(moov, mvex.body, mvex.end)].filter(b => b.type === 'trex')
     .map(b => new DataView(moov.buffer, moov.byteOffset + b.body, b.end - b.body)).find(v => v.getUint32(4) === id);
-  const isAlone = traks.length === 1 && Boolean(mvex);
-  return { data: isAlone ? moov : audioInit(moov, trak, id), isAlone, id, timescale, trak, isFragmented: Boolean(mvex),
+  const stsd = find(trak, ['trak', 'mdia', 'minf', 'stbl', 'stsd']), codec = stsd.getUint32(12);
+  return { data: audioInit(moov, trak, id), id, timescale, trak, isFragmented: Boolean(mvex),
+    isLossless: codec === 0x616c6163 || codec === 0x664c6143, // 'alac'・'fLaC'
     sampleDuration: trex ? trex.getUint32(12) : 0, sampleSize: trex ? trex.getUint32(16) : 0 };
 }
 function audioInit(moov, trak, id) {
@@ -61,16 +62,33 @@ function audioInit(moov, trak, id) {
     box('mvex', box('trex', u32(0, id, 1, 0, 0, 0))));
 }
 
-// 音の1つ1つ(sample)から、細切れを1つ作る。time は始まりの時刻(timescale の数で)
-function fragment(init, time, sizes, durations, bytes) {
-  const list = new Uint32Array(sizes.length * 2);
-  sizes.forEach((size, i) => { list[i * 2] = durations[i]; list[i * 2 + 1] = size; });
-  const moof = offset => box('moof', box('mfhd', u32(0, 1)), box('traf', box('tfhd', u32(0x020000, init.id)),
-    box('tfdt', u32(0x01000000, Math.floor(time / 2 ** 32), time >>> 0)), box('trun', u32(0x301, sizes.length, offset), u32(...list))));
-  return [moof(moof(0).length + 8), box('mdat', bytes)];
+// 曲の最後の1つは、余った無音を切るために、短い長さが書いてあることがある。
+// iPhone は、それでも丸ごと波に戻す。終わりでそろえたときにずれないよう、ほかと同じ長さに直す。
+function wholeLast(init, durations) {
+  if (durations.length > 2) init.usual ??= durations[1]; // 曲の最初の1つには、続きまでの間を足した長い数が書いてあることがあるので、2つ目を見る
+  const last = durations.length - 1;
+  if (!init.isLossless && durations[last] < init.usual - 2) durations[last] = init.usual;
+  return durations;
 }
 
-// 細切れ1つの、音の始まりと長さ(秒)。映像と一緒の細切れなら、音だけを抜き出した切れも作る。音がなければ null
+// 音の1つ1つ(sample)を、波に戻せる1つのデータにまとめる。sounds は { sizes, durations, bytes } の並び。
+// 細切れをいくつも並べると、iPhone は初めの1つしか読まないことがあるので、必ず1つにする。
+function pack(init, sounds) {
+  const list = new Uint32Array(sounds.flatMap(s => Array.from(s.sizes, (size, i) => [s.durations[i], size])).flat());
+  const moof = offset => box('moof', box('mfhd', u32(0, 1)), box('traf', box('tfhd', u32(0x020000, init.id)),
+    box('tfdt', u32(0, 0)), box('trun', u32(0x301, list.length / 2, offset), u32(...list))));
+  return join([FTYP, init.data, moof(moof(0).length + 8), box('mdat', ...sounds.map(s => s.bytes))]);
+}
+
+// 切れの始まりが乱れないように、前の切れの終わりの何個かを、余分に付ける(終わりでそろえるので、付けた分は使われない)。
+// mp3 は、音の中身を最大 511 バイト前に置けるので、小さい mp3(32kbps)では 11 個ほど要る。
+const LEAD = 16;
+function ending({ sizes, durations, bytes }) {
+  const last = sizes.slice(-LEAD);
+  return { sizes: last, durations: durations.slice(-LEAD), bytes: bytes.slice(bytes.length - last.reduce((sum, size) => sum + size, 0)) };
+}
+
+// 細切れ1つから、音だけを抜き出す。{ start, length(秒), sizes, durations, bytes }。音がなければ null
 function readFragment(moof, mdat, init) {
   for (const traf of boxes(moof, 8)) {
     if (traf.type !== 'traf') continue;
@@ -83,7 +101,7 @@ function readFragment(moof, mdat, init) {
     if (flags & 8) { each = tfhd.getUint32(p); p += 4; }
     if (flags & 16) eachSize = tfhd.getUint32(p);
     const sizes = [], durations = [], cuts = [];
-    let next = 8, length = 0; // next: mdat の中の位置
+    let next = 8; // mdat の中の位置
     for (const trun of inside.filter(b => b.type === 'trun').map(view)) {
       const f = trun.getUint32(0) & 0xffffff, count = trun.getUint32(4), from = f & 1 ? trun.getInt32(8) - moof.length : next;
       let at = 8 + (f & 1 ? 4 : 0) + (f & 4 ? 4 : 0), total = 0;
@@ -91,13 +109,14 @@ function readFragment(moof, mdat, init) {
         const duration = f & 0x100 ? trun.getUint32(at) : each; at += f & 0x100 ? 4 : 0;
         const size = f & 0x200 ? trun.getUint32(at) : eachSize; at += (f & 0x200 ? 4 : 0) + (f & 0x400 ? 4 : 0) + (f & 0x800 ? 4 : 0);
         sizes.push(size); durations.push(duration);
-        length += duration; total += size;
+        total += size;
       }
       next = from + total;
       cuts.push([from, next]);
     }
-    const parts = init.isAlone ? [moof, mdat] : fragment(init, start, sizes, durations, join(cuts.map(([a, b]) => mdat.subarray(a, b))));
-    return { start: start / init.timescale, length: length / init.timescale, parts };
+    if (!sizes.length) return null;
+    const length = wholeLast(init, durations).reduce((sum, d) => sum + d, 0);
+    return { start: start / init.timescale, length: length / init.timescale, sizes, durations, bytes: join(cuts.map(([a, b]) => mdat.subarray(a, b))) };
   }
   return null;
 }
@@ -110,7 +129,7 @@ class Pieces {
 
 // 細切れで届く、1本の音の流れ。好きな所で区切って渡されるので、つなぎ直して1切れずつにする。
 class Track extends Pieces {
-  constructor() { super(); this.init = null; this.reset(); }
+  constructor(init = null) { super(); this.init = init; this.reset(); }
   reset() { this.rest = new Uint8Array(0); this.moof = null; }
   append(data, offset = 0) {
     const all = join([this.rest, data]);
@@ -129,15 +148,15 @@ class Track extends Pieces {
   add(mdat, offset) {
     const found = readFragment(this.moof, mdat, this.init);
     if (!found || found.length <= 0) return;
-    const from = found.start + offset, to = from + found.length;
+    const { start, length, ...data } = found, from = start + offset, to = from + length;
     this.remove(from + 0.005, to - 0.005); // 同じ所が届き直したら入れ替える
-    this.pieces.push({ from, to, init: this.init, parts: found.parts, sound: null });
+    this.pieces.push({ from, to, init: this.init, data, sound: null });
     this.pieces.sort((a, b) => a.from - b.from);
   }
   remove(from, to) { this.pieces = this.pieces.filter(p => p.to <= from || p.from >= to); }
   // つなぎ目が切れないよう、1つ前の切れ端と続けて波に戻す
   async encoded(piece) {
     const before = this.pieces.find(p => p !== piece && p.init === piece.init && Math.abs(p.to - piece.from) < 0.01);
-    return join([FTYP, piece.init.data, ...(before?.parts ?? []), ...piece.parts]);
+    return pack(piece.init, before ? [ending(before.data), piece.data] : [piece.data]);
   }
 }
