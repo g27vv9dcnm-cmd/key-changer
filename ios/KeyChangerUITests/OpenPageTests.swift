@@ -22,7 +22,7 @@ final class OpenPageTests: XCTestCase {
 
     /// 落ちたときの画面を残して、あとで原因を調べられるようにする
     override func record(_ issue: XCTIssue) {
-        savePictureOfFailure()
+        savePicture(of: issue)
         super.record(issue)
     }
 
@@ -679,16 +679,32 @@ final class OpenPageTests: XCTestCase {
     }
 }
 
+/// 写真を撮れなかったときに、Xcode が出す文
+private let noPicture = "Failed to get screenshot"
+
 extension XCTestCase {
-    /// いまの画面を写真にする。GitHub では、仕事の記録に「IMAGE 名前 …」として残る
+    /// いまの画面を写真にする。GitHub では、仕事の記録に「IMAGE 名前 …」として残る。
+    /// 写真は、あとで人が見るためのもので、合格の条件ではない。遅い Mac で 1 分待っても撮れないときは、撮らずに先へ進む
     func savePicture(_ name: String) {
         guard let folder = ProcessInfo.processInfo.environment["SHOTS"] else { return }
         let url = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url)
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        options.issueMatcher = { $0.compactDescription.contains(noPicture) }  // ほかの失敗は、これまでどおり落ちる
+        let goesOn = continueAfterFailure
+        continueAfterFailure = true
+        XCTExpectFailure("写真を撮れなかった: \(name)", options: options) {
+            _ = try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url)
+        }
+        continueAfterFailure = goesOn
     }
 
     /// 落ちたときの画面を、「failed-テストの名前」という写真にする
-    func savePictureOfFailure() {
+    func savePicture(of issue: XCTIssue) {
+        if issue.compactDescription.contains(noPicture) {
+            print("** 写真を撮れなかった: \(issue.compactDescription)")  // ここでまた撮ると、終わらなくなる
+            return
+        }
         let test = name.split(separator: " ").last.map { String($0.dropLast()) } ?? name  // 「-[部品の名前 テストの名前]」から、テストの名前だけ
         savePicture("failed-\(test)")
     }

@@ -16,7 +16,7 @@ final class RandomTapsTests: XCTestCase {
 
     /// 落ちたときの画面を残して、あとで原因を調べられるようにする
     override func record(_ issue: XCTIssue) {
-        savePictureOfFailure()
+        savePicture(of: issue)
         super.record(issue)
     }
 
