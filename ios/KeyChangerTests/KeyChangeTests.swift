@@ -224,7 +224,9 @@ final class KeyChangeTests: XCTestCase {
 
     /// 低い音と高い音が切り替わった時刻(秒)
     private func pitchChanges(in samples: [Float], between low: Double, and high: Double, sampleRate: Double = 44_100) -> [Double] {
-        let crossings = zeroCrossings(samples), width = 6
+        // 鳴り始める前のごく小さなゆれ(テープのように速く回す部品が、0.0001 ほどの大きさで先に出す)は、音の高さではないので数えない
+        let start = Double(samples.firstIndex { abs($0) >= 0.02 } ?? samples.count)
+        let crossings = zeroCrossings(samples).filter { $0 >= start }, width = 6
         var isHigh: Bool?, times: [Double] = []
         for i in stride(from: width, to: crossings.count, by: 1) {
             let hz = Double(width) / (crossings[i] - crossings[i - width]) * sampleRate
