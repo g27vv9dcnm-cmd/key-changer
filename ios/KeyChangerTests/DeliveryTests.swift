@@ -94,6 +94,18 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// ほかのアプリへ移って戻ると、音の出口が止まったままになることがある。そのときは作り直して、また鳴らす
+    func testSoundComesBackWhenOutputGetsStuck() async throws {
+        struct Times: Decodable { let first, frozen, interrupted, silent: Double? }
+        try await page.open("https://media.test/play?tag=audio&src=/media/song.m4a")
+        let times: Times = try await page.measure("stuck-output-check", in: PageScript.apart)
+        XCTAssertNotNil(times.first, "変えた音が鳴らない")
+        XCTAssertLessThan(try XCTUnwrap(times.frozen, "時計が止まった出口のまま、無音が続いている"), 6000)
+        XCTAssertLessThan(try XCTUnwrap(times.interrupted, "中断されたまま、無音が続いている"), 9000)
+        XCTAssertLessThan(try XCTUnwrap(times.silent, "戻ってきても、出口を作り直していない"), 4000)
+        XCTAssertFalse(page.sounds.contains(.failed), "作り直している間に、変えられないと知らせた")
+    }
+
     /// 生放送は、変えられない理由を知らせて、元の音のままにする
     func testTellsThatLiveSoundCannotChange() async throws {
         try await checkLive("src=/media/ts/live.m3u8")

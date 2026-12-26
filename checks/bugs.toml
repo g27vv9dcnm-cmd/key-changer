@@ -127,3 +127,12 @@ date = 2026-12-26
 what = "iPhone版: 操作が 1 行だけのとき、区間リピートが入っていると分からず、動画が勝手に 0:00 へ戻るように見える"
 cause = "くり返し中の表示と「やめる」が、操作を大きくしたときだけ出ていた。設定は曲ごとに覚えるので、開き直しても続いていた"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSmallPanelShowsAndStopsRepeat"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: キーを変えて聴いているとき、ほかのアプリへ移って戻ると、音が出なくなる"
+cause = "戻ったあと、音の出口(AudioContext)が「動いている」と言いながら止まったままになることがある(WebKit bug 263627・276687)。同じ出口を使い続けていた"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundComesBackWhenOutputGetsStuck",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp",
+]

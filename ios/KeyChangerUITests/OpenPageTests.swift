@@ -174,6 +174,31 @@ final class OpenPageTests: XCTestCase {
         XCTAssertFalse(stopInLarge.exists, "くり返しが止まっていない")
     }
 
+    /// ほかのアプリへ移って戻っても、変えた音がまた出ること
+    func testSoundComesBackAfterLeavingApp() {
+        openVideo("IIIIIIIIIII")
+        let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
+        page.buttons["再生する"].tap()
+        XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
+        for _ in 0..<3 { app.buttons["半音上げる"].tap() }
+        XCTAssertTrue(heard.waitForExistence(timeout: 20), "キーを変えても、変えた音が出ていない")
+        for (times, away) in [(1, UInt32(3)), (2, 12)] {
+            XCUIDevice.shared.press(.home)
+            sleep(away)
+            app.activate()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+            sleep(1)
+            // 離れている間に iPhone が動画を止めたら、もう一度再生する
+            let play = app.buttons["再生"]
+            if play.waitForExistence(timeout: 3) { play.tap() }
+            XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertTrue(heard.waitForExistence(timeout: 20), "\(times) 回目に戻ったあと、変えた音が出ない: \(app.debugDescription)")
+            XCTAssertEqual(label(startingWith: "今のキー"), "今のキー +3")
+            checkNoError()
+        }
+        shoot("came-back")
+    }
+
     /// 上の欄は、「×」を 1 回押すだけで全部消え、そのまま新しい URL を入れられること
     func testClearsWholeAddressAtOnce() {
         open("https://blog.test/second?a=long-long-long-long-long-long-address", showing: "次の記事")

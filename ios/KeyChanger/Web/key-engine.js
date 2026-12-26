@@ -14,6 +14,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   const NEAR = 0.6;       // 何秒先の分まで波に戻せたら、鳴らし始めるか
   const FADE = 0.02;      // 切り替えるときに音を重ねる長さ(秒)
   const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
+  const RATE = 44100;     // 音を扱う細かさ(1秒あたりのサンプル数)
 
   let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, busy = false;
   let isLoud = true;           // ページから見て、音が出ているはずか
@@ -28,28 +29,58 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   function prepareContext() {
     if (navigator.audioSession) navigator.audioSession.type = 'playback'; // 消音スイッチが入っていても鳴らす
-    context = new AudioContext({ sampleRate: 44100, latencyHint: 'playback' });
+    context = new AudioContext({ sampleRate: RATE, latencyHint: 'playback' });
     master = new GainNode(context, { gain: isLoud ? 1 : 0 });
     master.connect(context.destination);
   }
 
-  const toWave = async (audio, track, piece) => audio.decodeAudioData((await track.encoded(piece)).buffer);
+  // アプリを離れて戻ったときや電話のあと、音の出口が止まったままになることがある(WebKit bug 263627・276687)。
+  // 「動いている」と言うのに時計が進まない、中断から戻らない、時計は進むのに音だけ出ない、の 3 通り。
+  // 最後のものは見分けられないので、画面に戻ったときは必ず作り直す。
+  let hasReturned = false;
+  const pulse = { time: 0, movedAt: 0, seenAt: 0, patience: 1 };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) hasReturned = Boolean(context); }, true);
+  function isStuck() {
+    const now = performance.now(), isRunning = context.state === 'running';
+    if (now - pulse.seenAt > 1000) pulse.movedAt = now; // 見ていなかった間のことは数えない
+    pulse.seenAt = now;
+    if (isRunning && context.currentTime !== pulse.time) Object.assign(pulse, { time: context.currentTime, movedAt: now, patience: 1 });
+    if (!hasReturned && now - pulse.movedAt < (isRunning ? 1000 : 3000) * pulse.patience) return false;
+    pulse.movedAt = now;
+    if (!hasReturned) pulse.patience = Math.min(pulse.patience * 2, 8); // 作り直しても動かないときは、間をあけて試す
+    hasReturned = false;
+    return true;
+  }
+  async function dropContext() {
+    const old = context;
+    end(run);
+    run = context = master = null;
+    await Promise.race([old.close().catch(note), new Promise(done => setTimeout(done, 500))]); // 閉じられないまま、待ち続けない
+  }
+
+  // 波に戻すのは、音の出口とは別の部品で行う(出口が止まっていても、作り直しても、続けられる)
+  let decoder = null;
+  const toWave = async (track, piece) => {
+    const { buffer } = await track.encoded(piece);
+    decoder ??= new OfflineAudioContext(2, 1, RATE);
+    return decoder.decodeAudioData(buffer);
+  };
 
   // 波に戻す部品は、初めて使うときだけ起動に時間がかかる。再生が始まったら、キーを変える前に1度だけ動かしておく
   let isWarm = null; // null: まだ、false: 途中、true: 済んだ
   function warmUp(track) {
     if (isWarm !== null || !track.isAtHand) return;
     isWarm = false;
-    toWave(new OfflineAudioContext(2, 1, 44100), track, track.pieces[0]).catch(note).finally(() => { isWarm = true; });
+    toWave(track, track.pieces[0]).catch(note).finally(() => { isWarm = true; });
   }
 
   // 1切れを音の波に戻す。前の切れの端が付いていてもよいように、終わりの位置でそろえる。
   function decode(track, piece) {
     piece.sound ??= (async () => {
-      const buffer = await toWave(context, track, piece);
+      const buffer = await toWave(track, piece);
       if (piece.isWhole) piece.to = buffer.duration;
       piece.ready = {
-        end: Math.round(piece.to * context.sampleRate), length: buffer.length,
+        end: Math.round(piece.to * RATE), length: buffer.length,
         left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0),
       };
     })();
@@ -70,7 +101,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   // [from, from + count) の音をつないで返す。まだ届いていない所があれば null。
   function read(track, from, count) {
-    const left = new Float32Array(count), right = new Float32Array(count), rate = context.sampleRate;
+    const left = new Float32Array(count), right = new Float32Array(count), rate = RATE;
     for (let done = 0; done < count;) {
       const at = from + done;
       if (at < 0) { done += Math.min(-at, count - done); continue; }
@@ -161,7 +192,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
 
   // 用意した音が動画の位置からどれだけずれているか(秒)
-  const drift = run => (run.first / context.sampleRate + (context.currentTime - run.heard - run.startAt) * run.rate) - run.video.currentTime;
+  const drift = run => (run.first / RATE + (context.currentTime - run.heard - run.startAt) * run.rate) - run.video.currentTime;
   const playedOut = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate < context.currentTime + 0.05;
 
   function rest() { // 元の音に戻す
@@ -201,8 +232,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
     const track = trackOf(video, true);
     if (track?.problem) { rest(); waitingSince = null; report(track.problem); return; }
+    if (context && isStuck()) await dropContext();
     if (!context) prepareContext();
-    if (context.state !== 'running') { context.resume(); }
+    if (context.state !== 'running') context.resume().catch(note);
     if (track) {
       const mustWait = !run || isStale(run, video, track); // 鳴っている間は、待たずに作り足しを続ける
       for (const piece of track.pieces) {
