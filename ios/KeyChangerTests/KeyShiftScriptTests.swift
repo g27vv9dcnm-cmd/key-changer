@@ -46,6 +46,33 @@ final class KeyShiftScriptTests: XCTestCase {
         page = nil
     }
 
+    /// 低音と響き: 使わないときは音がまったく変わらない。使うときも、割れず、切り替わりでプツッと鳴らないこと
+    func testShapesSoundWithoutBreakingIt() async throws {
+        struct Bass: Decodable { let level, low, middle, peak, distortion: Double }
+        struct Echo: Decodable { let level, tail, fall, end, alike, peak, change: Double }
+        struct Shape: Decodable { let off, back, switching: Double; let bass: [Bass]; let echo: [Echo] }
+        let used = EffectLevel.allCases.filter { $0 != .off }
+        let shape: Shape = try await page.measure("shape-check", after: PageScript.load("sound-shaper"),
+                                                  arguments: ["levels": used.map(\.decibels), "echoes": used.map(\.echoSize)], in: PageScript.apart)
+        XCTAssertEqual(shape.off, 0, "使わないのに、音が変わっている")
+        XCTAssertEqual(shape.back, 0, "やめても、元の音に戻らない")
+        XCTAssertLessThan(shape.switching, 2, "切り替えるときに、プツッと鳴る")
+        for bass in shape.bass {
+            XCTAssertGreaterThan(bass.low - bass.middle, bass.level * 0.8, "\(bass.level)dB: 低音が強くならない")
+            XCTAssertGreaterThan(bass.middle, -6, "\(bass.level)dB: 曲が小さくなりすぎる")
+            XCTAssertLessThanOrEqual(bass.peak, 1, "\(bass.level)dB: 音が割れる")
+            XCTAssertLessThan(bass.distortion, 0.01, "\(bass.level)dB: 音がひずむ")
+        }
+        for echo in shape.echo {
+            XCTAssertTrue((-26 ... -6).contains(echo.tail), "\(echo.level): 響きの大きさ \(echo.tail)dB")
+            XCTAssertTrue((-40 ... -15).contains(echo.fall), "\(echo.level): 響きの消え方 \(echo.fall)dB")
+            XCTAssertLessThan(echo.end, 0.0001, "\(echo.level): 響きが消えない")
+            XCTAssertLessThan(abs(echo.alike), 0.3, "\(echo.level): 響きが左右に広がらない")
+            XCTAssertLessThanOrEqual(echo.peak, 1, "\(echo.level): 音が割れる")
+            XCTAssertLessThan(abs(echo.change), 3, "\(echo.level): 曲の大きさが変わりすぎる")
+        }
+    }
+
     func testChangesPitchInSyncWithVideo() async throws {
         let result: Result = try await page.measure("key-shift-check", arguments: ["tone": TestPage.tone()], in: PageScript.page)
         let states = page.sounds

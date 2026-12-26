@@ -105,6 +105,52 @@ final class KeyChangeTests: XCTestCase {
         }
     }
 
+    /// 低音を強くすると、高い音に比べて低い音だけが大きくなり、大きい曲でも音が割れないこと
+    func testBassGetsStronger() async throws {
+        let usual = try await render([(60, 1), (880, 1)], seconds: 2.2) { _ in }
+        for (bass, wanted) in [(EffectLevel.low, 2.4), (.middle, 4.5), (.high, 6.5)] {
+            let output = try await render([(60, 1), (880, 1)], seconds: 2.2) { $0.effects.bass = bass }
+            let change = { (from: Double) in 20 * log10(self.loudness(output, from: from) / self.loudness(usual, from: from)) }
+            print("MEASURE 低音 \(bass): 低い音 \(change(0.4))dB、高い音 \(change(1.5))dB、最大 \(output.map(abs).max() ?? 0)")
+            XCTAssertGreaterThan(change(0.4) - change(1.5), wanted, "\(bass)")
+            XCTAssertGreaterThan(change(1.5), -6, "\(bass): 曲が小さくなりすぎる")
+        }
+        // 天井いっぱいまで大きくした曲でも、割れない(押さえる部品の誤差として、5% まではよいことにする)
+        let loud = try await render([(60, 2)], seconds: 2, size: 0.95) { $0.effects.bass = .high }
+        print("MEASURE 低音 大きい曲の最大 \(loud.map(abs).max() ?? 0)")
+        XCTAssertLessThan(loud.map(abs).max() ?? 9, 1.05, "音が割れる")
+    }
+
+    /// モノラルの曲でも、全部の効果を使えること(つなぎ方が合わないと、アプリが落ちる)
+    func testEffectsWorkForMonoSong() async throws {
+        let output = try await render([(440, 2)], seconds: 1.5, channels: 1) {
+            $0.key = KeyChange(2)
+            $0.effects.bass = .high
+            $0.effects.echo = .high
+        }
+        assertPitch(output, from: 0.8, to: 1.3, near: 440 * pow(2, 2 / 12.0), sampleRate: 44_100, "モノラル")
+    }
+
+    /// 響きを付けると、音が止んだあとにも残り、だんだん消えること。切れば、残らないこと
+    func testEchoRemainsAfterSound() async throws {
+        for echo in EffectLevel.allCases {
+            let output = try await render([(440, 1), (0, 4)], seconds: 4.8) { $0.effects.echo = echo }
+            let sound = loudness(output, from: 0.6), after = loudness(output, from: 1.4), end = loudness(output, from: 4.3)
+            print("MEASURE 響き \(echo): 鳴っている間 \(sound)、直後 \(after)、3 秒後 \(end)")
+            if echo == .off { XCTAssertLessThan(after, 0.001, "切っても響きが残る"); continue }
+            XCTAssertGreaterThan(after / sound, 0.01, "\(echo): 響きがほとんど聞こえない")
+            XCTAssertLessThan(after / sound, 0.6, "\(echo): 響きが大きすぎる")
+            XCTAssertLessThan(end, after / 4, "\(echo): 響きが消えない")
+            XCTAssertLessThanOrEqual(output.map(abs).max() ?? 9, 1, "\(echo): 音が割れる")
+        }
+    }
+
+    /// 0.3 秒間の音の大きさ
+    private func loudness(_ output: [Float], from: Double, sampleRate: Double = 44_100) -> Double {
+        let part = output[Int(from * sampleRate)..<Int((from + 0.3) * sampleRate)]
+        return sqrt(part.reduce(0) { $0 + Double($1) * Double($1) } / Double(part.count))
+    }
+
     /// 位置は、鳴らした時間 × 速さで進むこと
     func testPositionFollowsSpeed() async throws {
         for (percent, isLinked) in [(50, false), (100, false), (200, false), (50, true), (200, true)] {
@@ -177,12 +223,13 @@ final class KeyChangeTests: XCTestCase {
     }
 
     /// スピーカーから音を出さずに、結果だけを計算する
-    private func render(_ parts: [(Double, Double)], seconds: Double, sampleRate: Double = 44_100, start: AVAudioFramePosition = 0,
+    private func render(_ parts: [(Double, Double)], seconds: Double, sampleRate: Double = 44_100, size: Double = 0.4, channels: Int = 2,
+                        start: AVAudioFramePosition = 0,
                         loop: Range<AVAudioFramePosition>? = nil, prepare: (KeyChangeGraph) -> Void,
                         atEnd: (KeyChangeGraph, _ seconds: Double) throws -> Void = { _, _ in }) async throws -> [Float] {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: url) }
-        try SampleSong.writeTone(parts.map { (hz: $0.0, seconds: $0.1) }, to: url, sampleRate: sampleRate)
+        try SampleSong.writeTone(parts.map { (hz: $0.0, seconds: $0.1) }, to: url, sampleRate: sampleRate, size: size, channels: channels)
         let file = try AVAudioFile(forReading: url)
 
         let graph = KeyChangeGraph()

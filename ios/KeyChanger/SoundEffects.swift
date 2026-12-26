@@ -4,12 +4,29 @@ import Foundation
 struct SoundEffects: Codable, Equatable {
     /// 速さとキーをいっしょに変える。テープを速く回したときのように、速さのとおりに高さも変わる
     var isLinked = false
+    /// 低音を強くする
+    var bass = EffectLevel.off
+    /// ライブ会場のような響きを付ける
+    var echo = EffectLevel.off
 
     var isOff: Bool { self == SoundEffects() }
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case isLinked
+        case isLinked, bass, echo
     }
+}
+
+/// 効果の強さ
+enum EffectLevel: Int, Codable, CaseIterable {
+    case off, low, middle, high
+
+    var label: String { ["切", "弱", "中", "強"][rawValue] }
+
+    /// 低音を何 dB(デシベル。音の大きさの単位)強くするか
+    var decibels: Double { [0, 3, 5.5, 8][rawValue] }
+
+    /// 元の音に対する、響きの大きさ
+    var echoSize: Double { [0, 0.2, 0.35, 0.5][rawValue] }
 }
 
 extension SoundEffects {
@@ -17,6 +34,8 @@ extension SoundEffects {
     init(from decoder: Decoder) throws {
         let saved = try decoder.container(keyedBy: CodingKeys.self)
         isLinked = try saved.decodeIfPresent(Bool.self, forKey: .isLinked) ?? false
+        bass = (try? saved.decode(EffectLevel.self, forKey: .bass)) ?? .off
+        echo = (try? saved.decode(EffectLevel.self, forKey: .echo)) ?? .off
     }
 }
 

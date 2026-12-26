@@ -43,22 +43,23 @@ enum SampleSong {
         }
     }
 
-    /// (高さ Hz, 長さ 秒) を順に並べた音を WAV で書き出す
-    static func writeTone(_ parts: [(hz: Double, seconds: Double)], to url: URL, sampleRate: Double = 44_100) throws {
-        let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
+    /// (高さ Hz, 長さ 秒) を順に並べた音を WAV で書き出す。size は波の大きさ(1 が天井)
+    static func writeTone(_ parts: [(hz: Double, seconds: Double)], to url: URL, sampleRate: Double = 44_100,
+                          size: Double = 0.4, channels: Int = 2) throws {
+        let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: AVAudioChannelCount(channels))!
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate,
-            AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16,
+            AVNumberOfChannelsKey: channels, AVLinearPCMBitDepthKey: 16,
         ]
         let file = try AVAudioFile(forWriting: url, settings: settings)
         for part in parts {
             let count = AVAudioFrameCount(part.seconds * sampleRate)
             guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { continue }
             buffer.frameLength = count
-            for channel in 0..<2 {
+            for channel in 0..<channels {
                 let samples = buffer.floatChannelData![channel]
                 for i in 0..<Int(count) {
-                    samples[i] = Float(0.4 * sin(2 * .pi * part.hz * Double(i) / sampleRate))
+                    samples[i] = Float(size * sin(2 * .pi * part.hz * Double(i) / sampleRate))
                 }
             }
             try file.write(from: buffer)

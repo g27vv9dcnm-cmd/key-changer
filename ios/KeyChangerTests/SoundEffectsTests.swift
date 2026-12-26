@@ -113,15 +113,22 @@ final class SoundEffectsTests: XCTestCase {
     func testReadsOtherVersions() throws {
         XCTAssertEqual(try JSONDecoder().decode(SoundEffects.self, from: Data("{}".utf8)), SoundEffects())
         XCTAssertTrue(try JSONDecoder().decode(SoundEffects.self, from: Data(#"{"isLinked":true,"later":[1]}"#.utf8)).isLinked)
+        let unknown = try JSONDecoder().decode(SoundEffects.self, from: Data(#"{"isLinked":true,"bass":"strange","echo":9}"#.utf8))
+        XCTAssertEqual(unknown.bass, .off, "知らない強さは、切ったことにする")
+        XCTAssertTrue(unknown.isLinked, "ほかの項目まで捨てている")
         var all = SoundEffects()
         all.isLinked = true
+        all.bass = .high
+        all.echo = .low
         XCTAssertEqual(try JSONDecoder().decode(SoundEffects.self, from: JSONEncoder().encode(all)), all)
     }
 
     func testWritesEffectsForPage() {
         var effects = SoundEffects()
-        XCTAssertEqual(effects.script, "{ isLinked: false }")
+        XCTAssertEqual(effects.script, "{ isLinked: false, bass: 0.0, echo: 0.0 }")
         effects.isLinked = true
-        XCTAssertEqual(effects.script, "{ isLinked: true }")
+        effects.bass = .middle
+        effects.echo = .high
+        XCTAssertEqual(effects.script, "{ isLinked: true, bass: 5.5, echo: 0.5 }")
     }
 }

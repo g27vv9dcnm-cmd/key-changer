@@ -212,6 +212,28 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// キーが原曲のままでも、低音や響きだけを使えること。強さを変えても、音が途切れないこと
+    func testShapesSoundInOriginalKey() async throws {
+        struct Result: Decodable {
+            let plain, starts, stops: Bool
+            let usual, quietest, hz, drift: Double
+            let restarts: Int
+            let changedHz: Double?
+        }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("shaping-check", in: world)
+            XCTAssertTrue(result.plain, "\(options): 使う前から、音を作り直している")
+            XCTAssertTrue(result.starts, "\(options): 低音を強くしても、変えた音にならない")
+            XCTAssertEqual(result.hz, 440, accuracy: 1, "\(options): 高さまで変わった")
+            XCTAssertLessThan(abs(result.drift), 0.08, "\(options): 映像とずれている")
+            XCTAssertGreaterThan(result.quietest, result.usual / 6, "\(options): 強さを変えると、音が途切れる")
+            XCTAssertEqual(result.restarts, 0, "\(options): 強さを変えるたびに、鳴らし直している")
+            if let hz = result.changedHz { XCTAssertEqual(hz, 440 * pow(2, 3 / 12.0), accuracy: 2, "\(options): キーも変えられない") }
+            XCTAssertTrue(result.stops, "\(options): 全部やめても、元の音に戻らない")
+        }
+    }
+
     /// 曲の終わりまで、変えたキーのまま聞こえること。音が遅れて届くイヤホン(Bluetooth)でも同じ
     func testKeepsKeyUntilEnd() async throws {
         struct Result: Decodable {

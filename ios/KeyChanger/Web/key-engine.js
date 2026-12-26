@@ -16,7 +16,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
   const RATE = 44100;     // 音を扱う細かさ(1秒あたりのサンプル数)
 
-  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, waitingSince = null, reported = null, starts = 0;
+  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, shaper = null, run = null, waitingSince = null, reported = null, starts = 0;
   let isLoud = true;           // ページから見て、音が出ているはずか
   let offset = 0;              // 音を、映像より何秒早く出すか(本人が合わせた分。負の値なら遅く出す)
   let effects = {};            // キーのほかの変え方(下の effects() を参照)
@@ -34,6 +34,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
     context = new AudioContext({ sampleRate: RATE, latencyHint: 'playback' });
     master = new GainNode(context, { gain: isLoud ? 1 : 0 });
     master.connect(context.destination);
+    shaper = soundShaper(context, master);
+    shaper.set(effects);
   }
 
   // アプリを離れて戻ったときや電話のあと、音の出口が止まったままになることがある(WebKit bug 263627・276687)。
@@ -56,7 +58,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   async function dropContext() {
     const old = context;
     end(run);
-    run = context = master = null;
+    run = context = master = shaper = null;
     await Promise.race([old.close().catch(note), new Promise(done => setTimeout(done, 500))]); // 閉じられないまま、待ち続けない
   }
 
@@ -164,8 +166,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
     shifter.process(lead.left, lead.right, waste, new Float32Array(waste.length), waste.length);
     const gain = new GainNode(context, { gain: 0 });
     starts++;
-    gain.connect(master);
-    return { video, track, shift, effects, plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, sources: new Set() };
+    gain.connect(shaper.entry);
+    return { video, track, shift, plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, sources: new Set() };
   }
   // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
   const chunkFor = rate => Math.round(rate * 100) * plan.size;
@@ -263,11 +265,12 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
 
   // いまの音を作り直す必要があるか
-  const isStale = (run, video, track) => run.video !== video || run.track !== track || run.plan !== plan || run.effects !== effects
+  const isStale = (run, video, track) => run.video !== video || run.track !== track || run.plan !== plan
     || (plan === STEADY && (run.rate !== video.playbackRate || run.shift !== shiftFor(run.rate))) || hasNewLead(run)
     || (context.currentTime > run.startAt && Math.abs(drift(run)) > MAX_DRIFT) || playedOut(run);
 
-  const isAsItIs = () => plan === STEADY && (effects.isLinked ? (current()?.playbackRate ?? 1) === 1 : semitones === 0);
+  const isAsItIs = () => plan === STEADY && !effects.bass && !effects.echo
+    && (effects.isLinked ? (current()?.playbackRate ?? 1) === 1 : semitones === 0);
   const wantsOriginal = () => isAsItIs() || document.querySelector('.ad-showing') !== null;
 
   async function tick(isCancelled) {
@@ -362,7 +365,13 @@ function keyEngine({ current, trackOf, silence, tell }) {
     lead(value) { if (offset !== value) { offset = value; safeTick(); } },
     // キーのほかの変え方。使わないものは書かなくてよい
     //   isLinked … 速さとキーをいっしょに変える(テープを速く回したときのように、速さのとおりに高さも変わる。set の高さは使わない)
-    effects(value) { if (JSON.stringify(effects) !== JSON.stringify(value)) { effects = value; safeTick(); } },
+    //   bass・echo … 低音の強さと、響きの大きさ(sound-shaper.js)
+    effects(value) {
+      if (JSON.stringify(effects) === JSON.stringify(value)) return;
+      effects = value;
+      shaper?.set(effects);
+      safeTick();
+    },
     // ページの消音ボタンに合わせる
     loud(value) { isLoud = value; if (master) master.gain.value = value ? 1 : 0; },
     note,

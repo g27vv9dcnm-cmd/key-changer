@@ -1,15 +1,26 @@
 import AVFoundation
 
-/// 「曲を鳴らす部品 → テープのように速く回す部品 → キーと速さを変える部品 → 出口」のつなぎ方。再生とテストで同じものを使う。
+/// 「曲を鳴らす部品 → テープのように速く回す部品 → キーと速さを変える部品 → 左右の 2 つにそろえる部品 → 低音 → 響き → 天井を超えないように押さえる部品 → 出口」
+/// のつなぎ方。使わない部品は素通しにする。再生とテストで同じものを使う。
 @MainActor
 final class KeyChangeGraph {
     let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let tape = AVAudioUnitVarispeed()
     private let pitch = AVAudioUnitTimePitch()
+    private let stereo = AVAudioMixerNode()
+    private let tone = AVAudioUnitEQ(numberOfBands: 1)
+    private let room = AVAudioUnitReverb()
+    private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+        componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
+        componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
 
     init() {
-        for part: AVAudioNode in [player, tape, pitch] { engine.attach(part) }
+        for part: AVAudioNode in [player, tape, pitch, stereo, tone, room, limiter] { engine.attach(part) }
+        tone.bands[0].filterType = .lowShelf
+        tone.bands[0].frequency = 120
+        tone.bands[0].bypass = false
+        room.loadFactoryPreset(.largeHall)
         update()
     }
 
@@ -17,7 +28,13 @@ final class KeyChangeGraph {
     func connect(format: AVAudioFormat) {
         engine.connect(player, to: tape, format: format)
         engine.connect(tape, to: pitch, format: format)
-        engine.connect(pitch, to: engine.mainMixerNode, format: format)
+        engine.connect(pitch, to: stereo, format: format)
+        // 響きは左右で違う音なので、ここからは、モノラル(1 チャンネル)の曲も左右の 2 つにして通す
+        let both = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 2)
+        engine.connect(stereo, to: tone, format: both)
+        engine.connect(tone, to: room, format: both)
+        engine.connect(room, to: limiter, format: both)
+        engine.connect(limiter, to: engine.mainMixerNode, format: both)
     }
 
     // どれも、再生中でも変えられる
@@ -32,6 +49,13 @@ final class KeyChangeGraph {
         // ふだんは、高さと速さを別々に変える
         pitch.rate = effects.isLinked ? 1 : Float(speed.rate)
         pitch.pitch = effects.isLinked ? 0 : key.cents
+        // 低音を強くした分の半分だけ全体を下げ、それでも天井を超える一瞬だけを押さえる(sound-shaper.js と同じ考え方)
+        tone.bands[0].gain = Float(effects.bass.decibels)
+        tone.globalGain = Float(-effects.bass.decibels / 2)
+        tone.bypass = effects.bass == .off
+        room.wetDryMix = Float(100 * effects.echo.echoSize / (1 + effects.echo.echoSize))
+        room.bypass = effects.echo == .off
+        limiter.bypass = tone.bypass && room.bypass
     }
 
     /// いまの再生。始めた位置と、くり返す範囲。

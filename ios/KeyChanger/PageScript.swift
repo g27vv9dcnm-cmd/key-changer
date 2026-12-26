@@ -19,7 +19,7 @@ enum PageScript {
     /// ページのプログラムからは見えない、切り離した場所。アプリが代わりに取ってきたデータは、ここから外へ出さない
     static let apart = WKContentWorld.defaultClient
 
-    private static let shared = ["pv-shifter", "mp4", "key-engine"]
+    private static let shared = ["pv-shifter", "mp4", "sound-shaper", "key-engine"]
     private static let parts = [
         (page, shared + ["page-media"]),
         (apart, shared + ["remote-file", "file-track", "file-media", "page-controls"]),
@@ -68,7 +68,7 @@ enum PageScript {
 
 extension SoundEffects {
     /// key-engine.js の effects に渡す書き方
-    var script: String { "{ isLinked: \(isLinked) }" }
+    var script: String { "{ isLinked: \(isLinked), bass: \(bass.decibels), echo: \(echo.echoSize) }" }
 }
 
 extension Repeat {
