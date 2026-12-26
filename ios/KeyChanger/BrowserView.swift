@@ -117,6 +117,10 @@ struct BrowserView: View {
                 if let song = page.currentSong { book.setFavorite(!isFavorite, for: song) }
             }
             .disabled(page.songID == nil)
+            Button("歌詞を探す", systemImage: "text.magnifyingglass") {
+                if let title = page.songTitle { LyricsPage.open(for: title) }
+            }
+            .disabled(page.songTitle == nil)
             Button("ページを読み直す", systemImage: "arrow.clockwise", action: page.reload)
             Button("サイトのデータを消す", systemImage: "trash", role: .destructive) { isAskingToClear = true }
         } label: {

@@ -144,6 +144,8 @@ private struct PositionCard: View {
                     .foregroundStyle(Theme.muted)
                 }
             }
+            Button("歌詞を探す", systemImage: "text.magnifyingglass") { LyricsPage.open(for: song.title) }
+                .frame(minHeight: 44)
         }
         .padding()
         .background(Theme.card, in: .rect(cornerRadius: 14))

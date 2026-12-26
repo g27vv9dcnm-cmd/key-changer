@@ -11,6 +11,8 @@ final class BrowserPage: NSObject, Playback {
     private(set) var isPlaying = false
     /// いまの曲がどこのものか。YouTube の動画のページか、音の出る再生が始まったページ
     private(set) var source: SavedSong.Source?
+    /// いまの曲の名前。まだ分からなければ nil
+    private(set) var songTitle: String?
     private(set) var errorMessage: String?
     /// いま開いているページ
     private(set) var url: URL?
@@ -49,7 +51,6 @@ final class BrowserPage: NSObject, Playback {
     @ObservationIgnored private let history: History?
     /// 覚えておいた設定を当てている間は、覚え直さない
     @ObservationIgnored private var isApplying = false
-    @ObservationIgnored private var title: String?
     @ObservationIgnored private var titleCheck: Task<Void, Never>?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private let keySender = LatestOnly()
@@ -126,6 +127,7 @@ final class BrowserPage: NSObject, Playback {
     /// 開いたサイトが iPhone に残したもの(クッキーなど)をすべて消し、いまのページを読み直す
     func clearSiteData() async {
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        LyricsPage.clearData()
         if isOpen { reload() }
     }
 
@@ -170,7 +172,7 @@ final class BrowserPage: NSObject, Playback {
         guard source?.id != songID else { return }
         self.source = source
         let saved = songID.flatMap { book?.song($0) }
-        title = saved?.title ?? currentTitle
+        songTitle = saved?.title ?? currentTitle
         isApplying = true
         apply(saved)
         isApplying = false
@@ -178,7 +180,7 @@ final class BrowserPage: NSObject, Playback {
     }
 
     var currentSong: SavedSong? {
-        source.map { SavedSong(id: $0.id, title: title ?? $0.fallbackTitle, source: $0,
+        source.map { SavedSong(id: $0.id, title: songTitle ?? $0.fallbackTitle, source: $0,
                                key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now) }
     }
 
@@ -211,7 +213,7 @@ final class BrowserPage: NSObject, Playback {
             var title = self.currentTitle
             if case .youTube = source { title = Self.songTitle(self.webView.title) }
             guard let title else { return }
-            self.title = title
+            self.songTitle = title
             self.remember()
             self.noteHeard()
         }

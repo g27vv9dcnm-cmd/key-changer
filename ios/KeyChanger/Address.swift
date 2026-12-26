@@ -13,6 +13,9 @@ enum Address {
         return search(text)
     }
 
+    /// 曲の名前から、歌詞を探すページを決める
+    static func lyrics(for title: String) -> URL? { search(title + " 歌詞") }
+
     /// ページの場所を、上の欄に出す形にする
     static func label(of url: URL?) -> String {
         guard let url, url.scheme != "about" else { return "" }

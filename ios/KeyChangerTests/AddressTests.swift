@@ -31,6 +31,12 @@ final class AddressTests: XCTestCase {
         }
     }
 
+    func testSearchesLyricsByTitle() {
+        XCTAssertEqual(Address.lyrics(for: "Song & C++")?.absoluteString,
+                       "https://www.google.com/search?q=Song%20%26%20C%2B%2B%20%E6%AD%8C%E8%A9%9E")
+        XCTAssertEqual(Address.lyrics(for: "https://example.com/曲")?.host(), "www.google.com", "題名の中の URL を開いてしまう")
+    }
+
     func testIgnoresEmptyText() {
         XCTAssertNil(address(""))
         XCTAssertNil(address(" \n"))

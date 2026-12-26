@@ -64,6 +64,19 @@ final class RememberingTests: XCTestCase {
         XCTAssertEqual(book.songs.map(\.title), ["example.com"], "題名が分からないときは、サイトの名前")
     }
 
+    /// 歌詞は曲の名前で探すので、名前がまだ分からないうちは探せない
+    func testKnowsWhetherSongHasTitle() throws {
+        let page = BrowserPage(book: book), video = SavedSong.Source.youTube(id: "AAAAAAAAAAA")
+        page.show(video)
+        XCTAssertNil(page.songTitle)
+        XCTAssertEqual(page.currentSong?.title, "YouTubeの動画")
+        book.setFavorite(true, for: SavedSong(id: video.id, title: "わたしの曲", source: video, lastUsed: .now))
+        page.show(nil)
+        XCTAssertNil(page.songTitle)
+        page.show(video)
+        XCTAssertEqual(page.songTitle, "わたしの曲")
+    }
+
     func testReadsSongTitleFromPage() {
         XCTAssertEqual(BrowserPage.songTitle("わたしの曲 - YouTube"), "わたしの曲")
         XCTAssertEqual(BrowserPage.songTitle("A - B - YouTube"), "A - B")
