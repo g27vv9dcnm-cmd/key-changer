@@ -44,7 +44,7 @@ final class PageControlsTests: XCTestCase {
         XCTAssertEqual(result.speed, .init(0.7, 0.7, true))
         XCTAssertEqual(result.speedKept, .init(0.7, 0.7, true), "ページに速さを戻された")
         XCTAssertEqual(result.speedBack, .init(1, 1, true))
-        XCTAssertLessThanOrEqual(Double(result.slide.sets), result.slide.took / 250 + 2, "指で動かしている間、動画の速さを細かく変えすぎている(iPhone では、動画の時計が止まって見える)")
+        XCTAssertLessThanOrEqual(Double(result.slide.sets), result.slide.took / 400 + 2, "指で動かしている間、動画の速さを細かく変えすぎている(iPhone では、動画の時計が止まって見える)")
         XCTAssertEqual(result.slide.end, .init(1.5, 1.5, true), "指を離したときの速さにならない")
         XCTAssertEqual(result.slide.back, .init(1, 1, true))
 

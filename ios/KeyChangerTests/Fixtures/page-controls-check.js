@@ -42,7 +42,9 @@ pageControls.speed(0.7); await sleep(50);
 result.speed = speeds();
 video.playbackRate = 1; await sleep(500);
 result.speedKept = speeds();
-pageControls.speed(1); await sleep(50);
+// すぐ前に速さを変えていると、次の速さになるまで、少し待たされる。1 秒以内に、頼んだ速さになること
+const reach = async rate => { for (const from = performance.now(); video.playbackRate !== rate && performance.now() - from < 1000;) await sleep(20); };
+pageControls.speed(1); await reach(1);
 result.speedBack = speeds();
 
 // 指で動かしているように、速さを続けて変える。動画の速さを変えた回数(sets)と、離したあとの速さ
@@ -53,9 +55,9 @@ result.speedBack = speeds();
   await sleep(300);
   for (let i = 1; i <= 50; i++) { pageControls.speed(1 + i / 100); await sleep(16); }
   const took = performance.now() - from;
-  await sleep(300);
+  await reach(1.5);
   result.slide = { sets, took, end: speeds() };
-  pageControls.speed(1); await sleep(300);
+  pageControls.speed(1); await reach(1);
   result.slide.back = speeds();
   delete video.playbackRate;
 }

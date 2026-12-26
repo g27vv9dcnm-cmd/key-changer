@@ -49,11 +49,13 @@ const watch = new AnalyserNode(keyShift.output.context, { fftSize: 1024 }), x = 
 keyShift.output.connect(watch);
 await sleep(100);
 const loudness = () => { watch.getFloatTimeDomainData(x); return Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length); };
-async function slide(move) {
+async function slide(move, last) {
   const usual = loudness(), before = keyShift.status.starts, from = performance.now(), clock = [];
-  let quietest = usual;
+  let quietest = usual, heardAt = from, longest = 0;
   const listen = async () => {
     await sleep(16);
+    longest = Math.max(longest, performance.now() - heardAt);
+    heardAt = performance.now();
     quietest = Math.min(quietest, loudness());
     const now = Math.round(performance.now() - from);
     if (now - (clock.at(-1)?.[0] ?? -100) >= 100) clock.push([now, Math.round(media.currentTime * 1000) / 1000]);
@@ -62,12 +64,36 @@ async function slide(move) {
     if (i % 2 === 0) move(i / 100);
     await listen();
   }
+  keyShift.set(last); // 指を離した
   while (performance.now() - from < 2500) await listen(); // 動画の時計は、指を離した少しあとに止まることもある
-  const starts = keyShift.status.starts - before;
-  await sleep(500);
-  return { usual, quietest, starts, clock, end: { ...await measure(), drift: keyShift.drift, time: media.currentTime } };
+  // 遅れた分に動画の時計が気づいて止まり、動き出すと、もう 1 回合わせ直すことがある。それが済んだあとの、最後の音を測る
+  const end = {};
+  let isSettled = false;
+  for (let tries = 1; tries <= 8 && !isSettled; tries++) {
+    await until(() => isRunning() && Math.abs(keyShift.drift) < 0.08 && !(media.currentTime > 5.2 && media.currentTime < 6.6), 5000); // 6 秒の所で、見本の高さが変わる
+    const { starts } = keyShift.status, time = media.currentTime;
+    await sleep(500);
+    Object.assign(end, await measure(), { drift: keyShift.drift, time: media.currentTime, tries });
+    if (time > 6) end.hz *= 440 / 660; // 6 秒より先は、660Hz の見本
+    isSettled = keyShift.status.starts === starts && media.currentTime > time + 0.3 && Math.abs(keyShift.drift) < 0.08;
+  }
+  return { usual, quietest, starts: keyShift.status.starts - before, clock, end, longest };
 }
-result.slide = await slide(share => setRate(1 + share / 2));
+// 混んだ Mac で、ページ全体が 0.2 秒より長く固まった回は、アプリの良し悪しが分からないので、3 回まで測り直す
+async function slideFrom(start, move, last) {
+  let measured;
+  for (let tries = 1; tries <= 3 && !(measured?.longest < 200); tries++) {
+    setRate(1);
+    await until(() => media.playbackRate === 1, 3000);
+    media.currentTime = 0.5;
+    keyShift.slide(start);
+    await until(() => isRunning() && !media.seeking && media.currentTime > 0.8, 15000);
+    await sleep(400);
+    measured = { ...await slide(move, last), tries };
+  }
+  return measured;
+}
+result.slide = await slideFrom(0, share => setRate(1 + share / 2), 0);
 
 media.currentTime = 0.5;
 keyShift.effects({});
@@ -75,11 +101,5 @@ keyShift.set(2);
 await sleep(1500);
 result.apart = { ...await measure(), time: media.currentTime };
 
-setRate(1);
-await sleep(300);
-media.currentTime = 0.5;
-keyShift.slide(2);
-await until(() => isRunning() && media.currentTime > 0.8, 15000);
-await sleep(400);
-result.both = await slide(share => { setRate(1 + share / 4); keyShift.slide(2 - 5 * share); });
+result.both = await slideFrom(2, share => { setRate(1 + share / 4); keyShift.slide(2 - 5 * share); }, -3);
 return JSON.stringify(result);

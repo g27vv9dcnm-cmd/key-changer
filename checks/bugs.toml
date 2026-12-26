@@ -208,7 +208,7 @@ tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testDoesNotRest
 [[bug]]
 date = 2026-12-26
 what = "iPhone版: 速さを指で続けて動かすと、動かしている間か、離したすぐあとに、変えた音が約 0.5 秒途切れる(自動検査で見つけた)"
-cause = "iPhone では、動画の速さを変えるたびに、再生がほんの少し遅れる。続けて変えると遅れがたまり、動画の時計が約 0.5 秒止まって見える。それを「動画が止まった」と見なして、変えた音を止めていた。速さを変えるのは 0.25 秒に 1 回までにし、速さを変えたすぐあとに時計が止まって見えても、音は止めずに待つようにした"
+cause = "iPhone では、動画の速さを変えるたびに、再生がほんの少し遅れる。続けて変えると遅れがたまり、動画の時計が約 0.5 秒止まって見える。それを「動画が止まった」と見なして、変えた音を止めていた。速さを変えるのは 0.4 秒に 1 回までにし、速さを変えたすぐあとに時計が止まって見えても、1.5 秒までは音を止めずに待つようにした。動かしている間は細かいずれを直さず、離して速さが落ち着いてから、1 回だけ映像に合わせ直す"
 tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSpeedAndKeyMoveTogether",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testDoesNotRestartForJitter",

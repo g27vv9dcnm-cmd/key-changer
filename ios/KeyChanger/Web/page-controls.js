@@ -36,8 +36,8 @@
 
   // 動画の速さを変える。変えたら true。
   // iPhone では、変えるたびに再生がほんの少し遅れる。指で動かしている間のように続けて変えると、遅れがたまって、
-  // 動画の時計が止まって見え、変えた音も途切れる。そこで、続けて変えるのは 0.25 秒に 1 回までにし、最後の速さには必ずする
-  const SPACING = 250;
+  // 動画の時計が止まって見え、変えた音も途切れる。そこで、続けて変えるのは 0.4 秒に 1 回までにし、最後の速さには必ずする
+  const SPACING = 400;
   let rateSetAt = -SPACING, waiting = null;
   function setRate(v, value) {
     if (v.defaultPlaybackRate === value && v.playbackRate === value) return true;

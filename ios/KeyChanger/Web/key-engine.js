@@ -10,12 +10,12 @@
 function keyEngine({ current, trackOf, silence, tell }) {
   // 何秒先まで用意しておくか(ahead)と、1回に作る長さ(size。100 サンプル単位)。
   // 動かしている間は、高さの変化がすぐ聞こえるように、短く区切って直前に作る。
-  const STEADY = { ahead: 1.2, size: 134, every: 100 }, SLIDING = { ahead: 0.25, size: 18, every: 40 };
+  // drift は、動画とこれより長くずれたら合わせ直す秒数。動かしている間は、速さが変わるたびに少しずれるので、ゆるくする(離せばすぐ合う)。
+  const STEADY = { ahead: 1.2, size: 134, every: 100, drift: 0.06 }, SLIDING = { ahead: 0.25, size: 18, every: 40, drift: 0.4 };
   // 何秒先の分まで波に戻せたら、鳴らし始めるか。1 回に作る長さ(0.3 秒)に足りない端数は鳴らせず、作るのにも時間がかかるので、
   // その分のゆとりを見る。1 つ用意するのにかかる時間(slowness)の分だけ、もっと先まで待つ
   const NEAR = 0.8;
   const FADE = 0.02;      // 切り替えるときに音を重ねる長さ(秒)
-  const MAX_DRIFT = 0.06; // 動画とこれより長くずれたら合わせ直す(秒)
   const RATE = 44100;     // 音を扱う細かさ(1秒あたりのサンプル数)
 
   let semitones = 0, plan = STEADY, timer = null, context = null, master = null, shaper = null, run = null, waitingSince = null, reported = null;
@@ -282,17 +282,18 @@ function keyEngine({ current, trackOf, silence, tell }) {
     Object.assign(clock, { media: video, time, at: now });
   }
   const isMoving = () => clock.pace > 0.5 && clock.pace < 2;
-  // iPhone では、速さを変えた少しあとに、動画の時計だけが短く止まって見える(遅れた分に、時計があとから気づくため)。
-  // そのときは音を止めずに待ち、動き出してから、ずれた分だけ合わせ直す
-  const isStopped = () => clock.pace === 0 && performance.now() - clock.movedAt > (performance.now() - clock.rateChangedAt < 2000 ? 400 : 0);
+  // iPhone では、速さを変えてから 1 秒ほどあとに、動画の時計だけが止まって見えることがある(速さを変えるたびに再生が少し遅れ、
+  // 時計がそれにあとから気づいて、追いつかれるのを待つため)。そのときは音を止めずに待ち、動き出してから、ずれた分だけ合わせ直す。
+  // データが足りなくて本当に止まったときは、readyState が下がるので、ここを待たずに止まる
+  const isStopped = () => clock.pace === 0 && performance.now() - clock.movedAt > (clock.movedAt - clock.rateChangedAt < 2000 ? 1500 : 0);
 
   // 用意した音が動画の位置からどれだけずれているか(秒)
   const drift = run => (run.first / RATE + (context.currentTime - run.heard - run.startAt) * run.rate) - run.video.currentTime;
   // 耳に届く音が、動画とずれたままか。途中でイヤホンをつなぐと、届くまでの遅れ(early)が変わって、ずれることもある。
   // 忙しい端末では、動画の時計も遅れの値も細かくゆれる。そのたびに鳴らし直すと音がきざまれるので、同じだけずれたままなのを、3 回続けて確かめる。
   function checkDrift(run) {
-    const off = drift(run) - (early() - run.heard) * run.rate, isSame = Math.abs(off - run.off) < MAX_DRIFT / 2;
-    run.offTimes = context.currentTime <= run.startAt || Math.abs(off) <= MAX_DRIFT ? 0 : isSame ? run.offTimes + 1 : 1;
+    const off = drift(run) - (early() - run.heard) * run.rate, isSame = Math.abs(off - run.off) < STEADY.drift / 2;
+    run.offTimes = context.currentTime <= run.startAt || Math.abs(off) <= run.plan.drift ? 0 : isSame ? run.offTimes + 1 : 1;
     run.off = off;
   }
   // 鳴らし始めるのに足りる分が、手元にあるか。細切れで届く動画では、続きがまだ届いていないことがある。
@@ -365,7 +366,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (video.paused || video.seeking || current() !== video) return; // 待っている間に止まった
     const reason = run && staleness(run, video, track);
     if (reason) restarts[reason] = (restarts[reason] ?? 0) + 1;
-    if (run && isStopped() && Math.abs(drift(run)) > MAX_DRIFT) { // 動画が進んでいないので、動き出すまで待つ
+    if (run && isStopped() && Math.abs(drift(run)) > STEADY.drift) { // 動画が進んでいないので、動き出すまで待つ
       end(run);
       run = null;
     } else if (reason) {
@@ -388,6 +389,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
   let turn = null; // いま進めている回。since: 変えた音が聞こえなくなってからの時刻
   async function safeTick() {
+    if (isReleased && !isSettling()) follow(STEADY);
     if (turn) { watchOver(); return; }
     const mine = turn = { since: performance.now() };
     try { await tick(() => turn !== mine); }
@@ -404,13 +406,21 @@ function keyEngine({ current, trackOf, silence, tell }) {
     rest();
     if (!isUnwanted) report('failed');
   }
+  function follow(next) {
+    isReleased = false;
+    if (plan === next && timer) return;
+    plan = next;
+    clearInterval(timer);
+    timer = setInterval(safeTick, plan.every);
+  }
+  // 指を離した直後は、最後の速さがまだ動画に届いていないことがあり、動画の時計もゆれている。
+  // 速さが変わらなくなって 0.6 秒たってから、1 回だけ鳴らし直す(それまでは、動かしている間の作り方のまま、高さと速さを追いかける)
+  let isReleased = false;
+  const isSettling = () => plan === SLIDING && performance.now() - clock.rateChangedAt < 600;
   function change(value, next) {
     semitones = value;
-    if (plan !== next || !timer) {
-      plan = next;
-      clearInterval(timer);
-      timer = setInterval(safeTick, plan.every);
-    }
+    if (next === STEADY && isSettling()) isReleased = true;
+    else follow(next);
     safeTick();
   }
   change(0, STEADY);
