@@ -1,0 +1,434 @@
+import Observation
+import UIKit
+import WebKit
+
+/// アプリの中でページを開き、再生中の音のキーを変える。YouTube でも、ほかのサイトでも使う。
+/// ページの見た目や広告には手を加えず、音をファイルに保存することもしない。
+@MainActor
+@Observable
+final class BrowserPage: NSObject, Playback {
+    private(set) var isOpen = false
+    private(set) var isPlaying = false
+    /// いまの曲がどこのものか。YouTube の動画のページか、音の出る再生が始まったページ
+    private(set) var source: SavedSong.Source?
+    private(set) var errorMessage: String?
+    /// いま開いているページ
+    private(set) var url: URL?
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
+    /// 音を変えられなかったときの案内か(「情報をコピー」を出す)
+    private(set) var isSoundProblem = false
+
+    var key = KeyChange(0) {
+        didSet {
+            if !isSlidingKey, isSoundProblem { clearError() }  // だめだったときは、選び直したキーでもう一度試す
+            sendKey()
+            remember()
+        }
+    }
+
+    var isSlidingKey = false {
+        didSet { remember() }
+    }
+
+    var speed = Speed(percent: 100) {
+        didSet {
+            sendSpeed()
+            remember()
+        }
+    }
+
+    var repeatMode = Repeat.off {
+        didSet {
+            sendRepeat()
+            remember()
+        }
+    }
+
+    @ObservationIgnored private let book: SongBook?
+    /// 覚えておいた設定を当てている間は、覚え直さない
+    @ObservationIgnored private var isApplying = false
+    @ObservationIgnored private var title: String?
+    @ObservationIgnored private var titleCheck: Task<Void, Never>?
+    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+    @ObservationIgnored private let keySender = LatestOnly()
+    @ObservationIgnored private let speedSender = LatestOnly()
+    /// いま操作している相手がいる、ページの中のページ(埋め込みの動画など)。ページそのものなら nil
+    @ObservationIgnored private var frame: WKFrameInfo?
+    /// そこで最後に始まった曲の番号
+    @ObservationIgnored private var songNumber = 0
+
+    init(book: SongBook? = nil) {
+        self.book = book
+    }
+
+    /// ページを表示する部品。動画を開くときに初めて作る。
+    /// アプリの窓ができる前に作ると、ページに最初に触れたときに iOS の中で落ちる。
+    @ObservationIgnored private(set) lazy var webView: WKWebView = {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        // キーのボタンはページの外にあるので、ページに触れていなくても音を鳴らせるようにする
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        PageScript.install(in: config.userContentController, loader: MediaLoader()) { [weak self] sound, frame in
+            self?.received(sound, from: frame)
+        } onPlaying: { [weak self] playing, frame in
+            self?.received(playing, from: frame)
+        }
+        // 動画の切り替えは、ページを読み直さずに行われることがある。場所と題名の変化を見て気づく。
+        observations = [
+            webView.observe(\.url) { [weak self] view, _ in MainActor.assumeIsolated { self?.moved(to: view.url) } },
+            webView.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.checkTitleSoon() } },
+            webView.observe(\.canGoBack) { [weak self] view, _ in MainActor.assumeIsolated { self?.canGoBack = view.canGoBack } },
+            webView.observe(\.canGoForward) { [weak self] view, _ in MainActor.assumeIsolated { self?.canGoForward = view.canGoForward } },
+            Self.keepPageVisibleBehindPanel(webView.scrollView.layer),
+        ]
+        return webView
+    }()
+
+    /// 半透明の操作の後ろに、ページが透けて見えるようにする。
+    /// ページの下に「次の動画」などの札が固定されていると、iOS は、操作に覆われた所へ札の色の板を敷いて塗りつぶす(iOS 26 から)。
+    /// やめさせる正式な方法がないので、その板が足されたら、何も写さない覆いをかけて見えなくする。
+    private static func keepPageVisibleBehindPanel(_ page: CALayer) -> NSKeyValueObservation {
+        page.observe(\.sublayers, options: .initial) { page, _ in
+            for part in page.sublayers ?? [] where part.mask == nil {
+                guard let owner = part.delegate, String(describing: type(of: owner)) == "WKColorExtensionView" else { continue }
+                part.mask = CALayer()
+            }
+        }
+    }
+
+    /// 貼られた URL や、打たれた言葉から決めたページを開く
+    func open(_ text: String) {
+        if let url = Address.url(from: text) { open(url) }
+    }
+
+    func open(_ url: URL) {
+        clearError()
+        isOpen = true
+        moved(to: url)
+        webView.load(URLRequest(url: url))
+    }
+
+    func goBack() { webView.goBack() }
+    func goForward() { webView.goForward() }
+
+    func reload() {
+        clearError()
+        if webView.url == nil, let url { webView.load(URLRequest(url: url)) } else { webView.reload() }
+    }
+
+    /// 開いたサイトが iPhone に残したもの(クッキーなど)をすべて消し、いまのページを読み直す
+    func clearSiteData() async {
+        await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        if isOpen { reload() }
+    }
+
+    // MARK: - 曲ごとに覚える
+
+    var songID: String? { source?.id }
+
+    /// 場所が変わった。YouTube は、動画の番号が変われば別の曲。
+    /// ほかのサイトは、聴いたままページだけが変わることがあるので、読み直すか(entered)、次の曲が始まるまでは同じ曲とみなす。
+    private func moved(to url: URL?) {
+        self.url = url ?? self.url  // 開けなかったときも、もう一度開けるように残しておく
+        if let id = url.flatMap(YouTubeLink.videoID(of:)) {
+            show(.youTube(id: id))
+        } else if case .youTube = source {
+            show(nil)
+        }
+        checkTitleSoon()
+    }
+
+    /// 新しいページに入った
+    private func entered() {
+        clearError()
+        frame = nil
+        songNumber = 0
+        isPlaying = false
+        if case .youTube = source { return }
+        show(nil)
+    }
+
+    /// 音の出る再生が始まった
+    private func startedSong() {
+        clearError()
+        guard let url, YouTubeLink.videoID(of: url) == nil, !YouTubeLink.isYouTube(url) else { return }
+        show(.page(url: url))
+    }
+
+    /// 別の曲へ移ったら、その曲で覚えた設定(初めての曲なら元のまま)に変える
+    func show(_ source: SavedSong.Source?) {
+        guard source?.id != songID else { return }
+        self.source = source
+        let saved = songID.flatMap { book?.song($0) }
+        title = saved?.title ?? currentTitle
+        isApplying = true
+        apply(saved)
+        isApplying = false
+        remember()
+    }
+
+    /// いまの曲の設定をマイキー帳に残す
+    private func remember() {
+        guard !isApplying, !isSlidingKey, let source else { return }
+        book?.remember(SavedSong(id: source.id, title: title ?? source.fallbackTitle, source: source,
+                                 key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now))
+    }
+
+    /// いまのページの題名。いまの曲のページでなければ nil(聴いたまま別のページへ移ったとき、曲の名前が変わらないように)
+    private var currentTitle: String? {
+        switch source {
+        case .page(let page) where SavedSong.Source.page(url: page).id != url.map({ SavedSong.Source.page(url: $0).id }): nil
+        case .page: Self.songTitle(isOpen ? webView.title : nil)
+        default: nil  // YouTube は、場所のほうが先に変わるので、少し待ってから読む(checkTitleSoon)
+        }
+    }
+
+    /// 場所と題名は別々に変わるので、両方が落ち着いてから題名を読む
+    private func checkTitleSoon() {
+        titleCheck?.cancel()
+        titleCheck = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, self.isOpen, let source = self.source else { return }
+            var title = self.currentTitle
+            if case .youTube = source { title = Self.songTitle(self.webView.title) }
+            guard let title else { return }
+            self.title = title
+            self.remember()
+        }
+    }
+
+    /// ページの題名から「 - YouTube」を除く。まだ曲の名前になっていなければ nil。
+    static func songTitle(_ pageTitle: String?) -> String? {
+        var title = pageTitle ?? ""
+        if title.hasSuffix(" - YouTube") { title.removeLast(" - YouTube".count) }
+        title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty || title == "YouTube" ? nil : title
+    }
+
+    // MARK: - ページの中の動画を操作する
+
+    func togglePlay() { control("toggle()") }
+    func skip(_ seconds: TimeInterval) { control("skip(\(seconds))") }
+
+    func now() async -> TimeInterval? {
+        guard isOpen else { return nil }
+        return try? await call("return globalThis.pageControls?.time ?? null", in: PageScript.apart) as? TimeInterval
+    }
+
+    private func call(_ script: String, in world: WKContentWorld) async throws -> Any? {
+        try await webView.callAsyncJavaScript(script, arguments: [:], in: frame, contentWorld: world)
+    }
+
+    private func control(_ call: String) {
+        guard isOpen else { return }
+        webView.evaluateJavaScript("globalThis.pageControls?.\(call); null", in: frame, in: PageScript.apart)
+    }
+
+    private func sendSpeed() {
+        speedSender.run { [weak self] in
+            guard let self, self.isOpen else { return }
+            _ = try? await self.call("globalThis.pageControls?.speed(\(self.speed.rate))", in: PageScript.apart)
+        }
+    }
+
+    private func sendRepeat() { control("repeat(\(repeatMode.script))") }
+
+    private func sendKey() {
+        keySender.run { [weak self] in
+            guard let self, self.isOpen else { return }
+            let script = "globalThis.keyShift?.\(self.isSlidingKey ? "slide" : "set")(\(self.key.semitones))"
+            // 音の届き方によって、受け持つ場所が違う。どちらにも伝える。
+            _ = try? await self.call(script, in: PageScript.page)
+            _ = try? await self.call(script, in: PageScript.apart)
+        }
+    }
+
+    /// うまく動かないときに、原因を探すための情報。曲の名前や URL は入れない。
+    func details() async -> String {
+        let script = "return JSON.stringify(globalThis.keyShift?.status ?? null)"
+        let page = try? await call(script, in: PageScript.page) as? String
+        let apart = try? await call(script, in: PageScript.apart) as? String
+        let info = Bundle.main.infoDictionary ?? [:]
+        return """
+            キー変更 \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))
+            iOS \(UIDevice.current.systemVersion)
+            ページ \(webView.url?.host() ?? "なし")\(frame == nil ? "" : " の中の \(frame?.securityOrigin.host ?? "?")")
+            キー \(key.semitones)、速さ \(speed.label)
+            \(page ?? "音の情報なし")
+            \(apart ?? "音の情報なし")
+            """
+    }
+
+    private func clearError() {
+        errorMessage = nil
+        isSoundProblem = false
+    }
+
+    #if DEBUG
+    fileprivate func showSample() {
+        isOpen = true
+        isPlaying = true
+        isApplying = true  // 見本は、マイキー帳に残さない
+        defer { isApplying = false }
+        source = .youTube(id: "AAAAAAAAAAA")
+        url = YouTubeLink.page(from: "https://youtu.be/AAAAAAAAAAA")
+        speed = Speed(percent: 85)
+        repeatMode = .part(from: 42, to: 65)
+        key = KeyChange(-2)
+        webView.loadHTMLString("""
+            <meta name="viewport" content="width=device-width"><body style="margin:0;font:18px sans-serif">
+            <div style="background:#888;aspect-ratio:16/9"></div><p style="padding:0 16px">見本のページ</p>
+            """, baseURL: YouTubeLink.page(from: "https://youtu.be/AAAAAAAAAAA"))
+    }
+    #endif
+
+    func pause() {
+        guard isOpen else { return }
+        webView.pauseAllMediaPlayback()
+        isPlaying = false
+    }
+
+    // MARK: - ページからの知らせ
+
+    private func isCurrent(_ other: WKFrameInfo) -> Bool {
+        guard let frame else { return other.isMainFrame }
+        return !other.isMainFrame && other.request.url == frame.request.url
+    }
+
+    private func received(_ playing: PageScript.Playing, from other: WKFrameInfo) {
+        let isHeard = playing.isPlaying && playing.song > 0
+        if isHeard, !isCurrent(other) || playing.song != songNumber {
+            frame = other.isMainFrame ? nil : other
+            songNumber = playing.song
+            startedSong()
+        }
+        guard isCurrent(other) else { return }
+        isPlaying = isHeard
+        // ページが読み直されても、選んだ設定を保つ
+        sendKey()
+        sendSpeed()
+        sendRepeat()
+    }
+
+    private func received(_ sound: PageScript.Sound, from other: WKFrameInfo) {
+        guard isCurrent(other) else { return }
+        switch sound {
+        case .ready: sendKey()  // ページが読み直されても、選んだキーを保つ
+        case .active: clearError()
+        case .failed, .protected, .live, .stream:
+            errorMessage = sound.reason
+            isSoundProblem = true
+        }
+    }
+}
+
+private extension PageScript.Sound {
+    /// キーを変えられない理由
+    var reason: String? {
+        switch self {
+        case .ready, .active: nil
+        case .failed: "この音のキーは変えられませんでした。キーをもう一度選ぶか、別の動画やページで試してください。"
+        case .protected: "コピー防止が付いた音なので、キーを変えられません。"
+        case .live: "生放送の音は、キーを変えられません。終わったあとの録画なら、変えられることがあります。"
+        case .stream: "通話などの音は、キーを変えられません。"
+        }
+    }
+}
+
+extension BrowserPage: WKNavigationDelegate, WKUIDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { return .cancel }
+        guard let target = action.targetFrame, target.isMainFrame else { return .allow }
+        let isWeb = scheme == "http" || scheme == "https"
+        guard action.navigationType == .linkActivated else {
+            return isWeb || ["about", "blob", "data"].contains(scheme) ? .allow : .cancel  // ほかのアプリを開こうとする合図は、受けない
+        }
+        if ["mailto", "tel", "sms"].contains(scheme) { await UIApplication.shared.open(url) }
+        guard isWeb else { return .cancel }
+        if url.host() == webView.url?.host() { return .allow }
+        // よそのサイトへのリンクをそのまま通すと、YouTube などのアプリが代わりに開くことがある。ここで開き直して、このアプリの中に留める。
+        webView.load(action.request)
+        return .cancel
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        if response.canShowMIMEType { return .allow }
+        if response.isForMainFrame { errorMessage = "このファイルは、アプリの中では開けません。" }
+        return .cancel
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { entered() }
+
+    /// 新しい窓で開こうとしたページは、同じ画面で開く
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let scheme = action.request.url?.scheme?.lowercased(), ["http", "https"].contains(scheme) { webView.load(action.request) }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let error = error as NSError
+        // 読み込みの途中で別のページへ移っただけのときは、失敗として扱わない
+        if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
+        if error.domain == "WebKitErrorDomain", error.code == 102 { return }
+        errorMessage = "ページを開けませんでした。URLが合っているかと、インターネットにつながっているかを確かめて、もう一度開いてください。"
+    }
+
+    /// ページが重すぎて落ちたとき
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()
+    }
+
+    // MARK: - ページが出す確認の窓
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
+        _ = await ask(message, from: frame, buttons: [("OK", .default)])
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        await ask(message, from: frame, buttons: [("キャンセル", .cancel), ("OK", .default)])?.button == 1
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo) async -> String? {
+        let answer = await ask(prompt, from: frame, buttons: [("キャンセル", .cancel), ("OK", .default)], text: defaultText ?? "")
+        return answer?.button == 1 ? answer?.text : nil
+    }
+
+    /// 押されたボタンの番号と、打たれた文字を返す。窓を出せないときは nil。
+    private func ask(_ message: String, from frame: WKFrameInfo, buttons: [(name: String, style: UIAlertAction.Style)],
+                     text: String? = nil) async -> (button: Int, text: String?)? {
+        guard var top = webView.window?.rootViewController else { return nil }
+        while let next = top.presentedViewController { top = next }
+        guard !(top is UIAlertController), !top.isBeingDismissed else { return nil }
+        return await withCheckedContinuation { done in
+            let alert = UIAlertController(title: "\(frame.securityOrigin.host) からのお知らせ", message: message, preferredStyle: .alert)
+            if let text { alert.addTextField { $0.text = text } }
+            for (i, button) in buttons.enumerated() {
+                alert.addAction(UIAlertAction(title: button.name, style: button.style) { [weak alert] _ in
+                    done.resume(returning: (i, alert?.textFields?.first?.text))
+                })
+            }
+            top.present(alert, animated: true)
+        }
+    }
+
+    /// カメラとマイクは、ページに使わせない
+    func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo,
+                 type: WKMediaCaptureType) async -> WKPermissionDecision { .deny }
+}
+
+#if DEBUG
+extension BrowserPage {
+    /// 起動時に「-samplePage」が付いていたら、どこにもつながずに画面の並びだけを見せる
+    func openSampleIfRequested() {
+        guard ProcessInfo.processInfo.arguments.contains("-samplePage") else { return }
+        showSample()
+    }
+}
+#endif

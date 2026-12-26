@@ -65,7 +65,7 @@ tests = ["ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testReads
 [[bug]]
 date = 2026-12-25
 what = "iPhone版: 再生する前にキーが決まっていると(マイキー帳から開いたときなど)、「この動画の音は変えられませんでした」と出る"
-cause = "音の出口をまだ作っていないのに、その時計を読もうとしていた(key-shift.js の end)"
+cause = "音の出口をまだ作っていないのに、その時計を読もうとしていた(いまの key-engine.js の end)"
 tests = [
   "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSlideSpeedRepeatAndReopenFromBook",
@@ -106,3 +106,68 @@ date = 2026-12-26
 what = "自動検査: iOS 27 のテストはすべて合格したのに、画面の画像を撮る所で不合格になることがある"
 cause = "GitHub の Mac によっては、画面が 2 つある折りたたみの iPhone が選ばれ、画像を撮る命令がどちらの画面か選べずに止まっていた"
 tests = ["tests/test_checks.py::test_tests_use_an_ordinary_iphone"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 映像と音が一緒の細切れで届く動画では、キーを変えると、約 2 秒ごとのつなぎ目に雑音が出る(配る前に見つけた。iPhone だけで起きる)"
+cause = "前の切れの終わりと次の切れを、2 つの細切れとして並べて渡していた。iPhone は、初めの 1 つしか波に戻さないことがある"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothly",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundMixedWithPicture",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 曲のいちばん最後のつなぎ目で、音が一瞬ずれる(配る前に見つけた。iPhone だけで起きる)"
+cause = "最後の音には、余った無音を切るための短い長さが書いてある。iPhone はそれを使わずに丸ごと波に戻すので、終わりでそろえるとずれていた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothly"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 操作が 1 行だけのとき、区間リピートが入っていると分からず、動画が勝手に 0:00 へ戻るように見える"
+cause = "くり返し中の表示と「やめる」が、操作を大きくしたときだけ出ていた。設定は曲ごとに覚えるので、開き直しても続いていた"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSmallPanelShowsAndStopsRepeat"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: キーを変えて聴いているとき、ほかのアプリへ移って戻ると、音が出なくなる"
+cause = "戻ったあと、音の出口(AudioContext)が「動いている」と言いながら止まったままになることがある(WebKit bug 263627・276687)。同じ出口を使い続けていた"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundComesBackWhenOutputGetsStuck",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 5秒戻る・進むのあと、音が一瞬二重になる"
+cause = "位置を移したすぐあとは「再生中」でも動画の時計が止まっていることがある。その間に鳴らし始め、動き出してから何度も合わせ直していた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundStartsOnceAfterSkip"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: iOS 18 で、ページのメニューのボタンが右へ 12 ずれ、押しても開かない(配る前に見つけた)"
+cause = "上の欄に打ち終わると、行の左右のすき間が 16 から 4 に変わる。iOS 18 では、メニューのボタンだけが、変わる前の位置に残る"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSearchesAndClearsSiteData"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: mp3 の曲でキーを変えると、約 2 秒ごとのつなぎ目に雑音が出る(配る前に見つけた。iPhone だけで起きる)"
+cause = "iPhone は、mp3 を波に戻すたびに、頭の 529 サンプル(0.012 秒)を切り落とし、その分だけ終わりを無音にする。終わりでそろえると、つなぎ目に無音が入り、位置もずれていた"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothly",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testMP3",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testVaryingMP3",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 終わりに曲名や絵の情報が付いた mp3 で、曲の終わりの音がずれるか、変えられないと言われる(配る前に見つけた)"
+cause = "ファイルの大きさから音の数を計算していて、終わりの情報の分まで音として数えていた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothly"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 曲の途中から聴き始めて前へ戻ると、始めに聴いた所とのつなぎ目で、音が一瞬乱れる(配る前に見つけた。YouTube と同じ届き方でも起きる)"
+cause = "前の切れが手元にないまま波に戻した切れは、頭の音が乱れている。前の切れが届いたあとも、それを使い続けていた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testJoinsSmoothlyAfterGoingBack"]

@@ -13,12 +13,7 @@ enum YouTubeLink {
     /// 動画のページなら、その動画の番号
     static func videoID(of url: URL) -> String? { videoID(in: url.absoluteString) }
 
-    /// アプリの中で開いてよいページか(YouTube と、同意・ログインに使う Google のページだけ)
-    static func isAllowed(_ url: URL) -> Bool {
-        if url.scheme == "about" { return true }
-        guard url.scheme == "https", let host = url.host()?.lowercased() else { return false }
-        return isYouTube(host) || host == "consent.google.com" || host == "accounts.google.com"
-    }
+    static func isYouTube(_ url: URL) -> Bool { url.host().map { isYouTube($0.lowercased()) } ?? false }
 
     private static func isYouTube(_ host: String) -> Bool {
         host == "youtube.com" || host.hasSuffix(".youtube.com")

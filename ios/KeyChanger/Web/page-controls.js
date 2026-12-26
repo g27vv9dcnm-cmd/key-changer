@@ -1,13 +1,14 @@
-// ページの中の動画の再生・5 秒の移動・速さ・くり返しを、アプリから操作する。音の高さ(key-shift.js)とは別に動く。
+// ページの中の動画や音声の再生・5 秒の移動・速さ・くり返しを、アプリから操作する。音の高さ(key-engine.js)とは別に動く。
+// 相手は、ページ側(page-media.js)が決めたもの(file-media.js の chosen)。
 //   pageControls.toggle()      … 再生・一時停止
 //   pageControls.skip(秒)      … いまの位置から動かす
 //   pageControls.speed(倍)     … 1 のときは、ページ側で選んだ速さに触らない
 //   pageControls.repeat(null か 'song' か { from, to })
 //   pageControls.time          … いまの位置(秒)。広告の間は null
+// アプリへは { isPlaying: 再生中か, song: 音の出る再生が始まった曲の番号。まだなら 0 } を知らせる。
 // 広告の間は、速さもくり返しも効かせず、飛ばしもしない。
 (() => {
   'use strict';
-  if (globalThis.pageControls) return;
 
   let rate = 1, repeat = null, video = null, timer = null, every = 0;
   let isRateOurs = false, isLoopOurs = false; // いまの速さ・くり返しは、こちらで入れたものか
@@ -16,20 +17,21 @@
 
   const isAd = () => document.querySelector('.ad-showing') !== null;
 
-  // 操作する相手: いま鳴っている動画、なければ最後に鳴っていた動画、それもなければ最初の動画
   function find() {
-    const all = [...document.querySelectorAll('video')];
-    const next = all.find(v => !v.paused && !v.ended) ?? (video?.isConnected ? video : all[0] ?? null);
+    const next = chosen?.media ?? null;
     if (next !== video) { video = next; isRateOurs = isLoopOurs = false; last = 0; }
     return video;
   }
 
   const endOf = v => Number.isFinite(v.duration) ? v.duration : v.seekable.length ? v.seekable.end(v.seekable.length - 1) : v.currentTime;
 
+  let song = 0;
   function tell(isPlaying) {
-    if (told === isPlaying) return;
-    told = isPlaying;
-    globalThis.webkit?.messageHandlers?.pageControls?.postMessage(isPlaying);
+    if (isPlaying && chosen.isLoud) song = chosen.song; // 音の出ない自動再生(広告など)は、曲として数えない
+    const text = `${isPlaying} ${song}`;
+    if (told === text) return;
+    told = text;
+    webkit.messageHandlers.pageControls.postMessage({ isPlaying, song });
   }
 
   // 選んだ速さとくり返しを、いまの動画に当てる。ページが元に戻しても、次に見たときにまた当てる。

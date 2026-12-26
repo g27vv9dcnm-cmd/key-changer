@@ -49,6 +49,7 @@ extension SavedSong {
         switch source {
         case .youTube: parts.insert("YouTube", at: 0)
         case .file: parts.insert("ファイル", at: 0)
+        case .page(let url): parts.insert(url.host() ?? "ページ", at: 0)
         }
         switch repeatMode {
         case .off: break

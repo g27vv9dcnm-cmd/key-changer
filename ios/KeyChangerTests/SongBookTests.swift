@@ -25,11 +25,14 @@ final class SongBookTests: XCTestCase {
         saved.repeatMode = .part(from: 1.5, to: 9)
         let fromFile = SavedSong(id: "file:B", title: "曲 B", source: .file(bookmark: Data([1, 2])), key: KeyChange(1),
                                  lastUsed: Date(timeIntervalSince1970: 9))
+        let fromPage = SavedSong(id: "page:https://example.com/", title: "曲 C", source: .page(url: URL(string: "https://example.com/")!),
+                                 key: KeyChange(1), lastUsed: Date(timeIntervalSince1970: 7))
         let book = SongBook(file: file)
         book.remember(saved)
         book.remember(fromFile)
+        book.remember(fromPage)
         book.save()
-        XCTAssertEqual(SongBook(file: file).songs, [fromFile, saved], "新しい順に、同じ中身で戻る")
+        XCTAssertEqual(SongBook(file: file).songs, [fromFile, fromPage, saved], "新しい順に、同じ中身で戻る")
         XCTAssertEqual(SongBook(file: file).song("youtube:A"), saved)
         XCTAssertNil(SongBook(file: file).song("youtube:C"))
     }

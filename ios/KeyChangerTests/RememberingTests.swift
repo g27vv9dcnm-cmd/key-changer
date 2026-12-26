@@ -18,29 +18,29 @@ final class RememberingTests: XCTestCase {
     }
 
     func testEachVideoKeepsItsOwnSettings() {
-        let page = YouTubePage(book: book)
-        page.show(videoID: "AAAAAAAAAAA")
+        let page = BrowserPage(book: book)
+        page.show(.youTube(id: "AAAAAAAAAAA"))
         page.key = KeyChange(-3)
         page.speed = Speed(percent: 85)
         page.repeatMode = .part(from: 1, to: 9)
-        page.show(videoID: "BBBBBBBBBBB")
+        page.show(.youTube(id: "BBBBBBBBBBB"))
         XCTAssertEqual(page.key, KeyChange(0), "前の曲のキーが残っている")
         XCTAssertEqual(page.speed, Speed(percent: 100))
         XCTAssertEqual(page.repeatMode, .off)
         XCTAssertEqual(book.songs.map(\.id), ["youtube:AAAAAAAAAAA"], "何も変えていない曲は足さない")
-        page.show(videoID: "AAAAAAAAAAA")
+        page.show(.youTube(id: "AAAAAAAAAAA"))
         XCTAssertEqual(page.key, KeyChange(-3))
         XCTAssertEqual(page.speed, Speed(percent: 85))
         XCTAssertEqual(page.repeatMode, .part(from: 1, to: 9))
-        page.show(videoID: nil)  // 動画ではないページ
+        page.show(nil)  // 動画ではないページ
         page.key = KeyChange(5)
         XCTAssertEqual(book.songs.count, 1)
     }
 
     /// 指で動かしている途中の値は残さず、離したあとの値だけを残す
     func testDoesNotRememberWhileSliding() {
-        let page = YouTubePage(book: book)
-        page.show(videoID: "AAAAAAAAAAA")
+        let page = BrowserPage(book: book)
+        page.show(.youTube(id: "AAAAAAAAAAA"))
         page.isSlidingKey = true
         page.key = KeyChange(1.3)
         XCTAssertEqual(book.songs, [])
@@ -49,12 +49,25 @@ final class RememberingTests: XCTestCase {
         XCTAssertEqual(book.songs.map(\.key), [KeyChange(1.3)])
     }
 
+    /// ほかのサイトも、曲のように、ページごとに覚える
+    func testEachPageKeepsItsOwnSettings() {
+        let page = BrowserPage(book: book), song = URL(string: "https://example.com/song?id=1")!
+        page.show(.page(url: song))
+        page.key = KeyChange(2)
+        page.show(.page(url: URL(string: "https://example.com/song?id=2")!))
+        XCTAssertEqual(page.key, KeyChange(0))
+        page.show(.page(url: URL(string: "https://example.com/song?id=1#part")!))  // # から後は、同じページの中の場所
+        XCTAssertEqual(page.key, KeyChange(2))
+        XCTAssertEqual(book.songs.map(\.id), ["page:https://example.com/song?id=1"])
+        XCTAssertEqual(book.songs.map(\.title), ["example.com"], "題名が分からないときは、サイトの名前")
+    }
+
     func testReadsSongTitleFromPage() {
-        XCTAssertEqual(YouTubePage.songTitle("わたしの曲 - YouTube"), "わたしの曲")
-        XCTAssertEqual(YouTubePage.songTitle("A - B - YouTube"), "A - B")
-        XCTAssertNil(YouTubePage.songTitle("YouTube"))
-        XCTAssertNil(YouTubePage.songTitle(" - YouTube"))
-        XCTAssertNil(YouTubePage.songTitle(nil))
+        XCTAssertEqual(BrowserPage.songTitle("わたしの曲 - YouTube"), "わたしの曲")
+        XCTAssertEqual(BrowserPage.songTitle("A - B - YouTube"), "A - B")
+        XCTAssertNil(BrowserPage.songTitle("YouTube"))
+        XCTAssertNil(BrowserPage.songTitle(" - YouTube"))
+        XCTAssertNil(BrowserPage.songTitle(nil))
     }
 
     func testReopensFileWithItsSettings() async throws {

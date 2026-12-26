@@ -10,20 +10,24 @@
 <button id="next" style="font:inherit;padding:12px 20px">次の動画</button>
 <button id="list" style="font:inherit;padding:12px 20px">検索結果</button>
 <p id="state" style="padding:0 16px">準備中</p>
+<p id="sound" style="padding:0 16px">変えた音は出ていない</p>
 <div id="more" role="group" aria-label="おすすめの一覧"></div>
 <!-- 本物と同じように、まわりに余白のある札が、下の端に浮かぶ -->
-<div style="position:fixed;bottom:0;left:0;right:0;padding:0 10px 20px;background:linear-gradient(transparent,#3338)">
+<div id="banner" style="position:fixed;bottom:0;left:0;right:0;padding:0 10px 20px;background:linear-gradient(transparent,#3338)">
 <p style="margin:0;padding:12px 16px;background:#311c;color:#fff;border-radius:8px">次の動画の案内</p></div>
 <script nonce="test">
 // 本物の YouTube と同じように、細切れの映像と音を受け取り、再生ボタンが押されたら再生する。別のページやアプリも開こうとする
 const [video, play, full, next, list, state] = ['video', '#play', '#full', '#next', '#list', '#state'].map(name => document.querySelector(name));
 const say = text => { state.textContent = text; };
 const once = (target, name) => new Promise(r => target.addEventListener(name, r, { once: true }));
+const isEmbedded = location.pathname.startsWith('/embed/'); // ほかのページに埋め込まれているか
 const failed = error => say('失敗: ' + error);
 const quietly = async action => { try { await action(); } catch (error) { console.log(String(error)); } };
 
+if (isEmbedded) document.querySelector('#banner').remove();
+
 // おすすめの動画が並ぶ、長いページ
-for (let i = 1; i <= 20; i++) {
+for (let i = 1; i <= (isEmbedded ? 0 : 20); i++) {
   const row = document.createElement('p');
   row.textContent = 'おすすめ ' + i;
   row.style.cssText = 'margin:0;padding:24px 16px;background:#d22;color:#fff';
@@ -32,7 +36,7 @@ for (let i = 1; i <= 20; i++) {
 }
 
 (async () => {
-  history.replaceState({}, '', location.href + '&t=0');
+  if (!isEmbedded) history.replaceState({}, '', location.href + '&t=0');
   for (const src of ['https://accounts.google.com/frame', 'about:blank', 'vnd.youtube://watch?v=1']) {
     const frame = document.createElement('iframe');
     frame.style.display = 'none';
@@ -52,6 +56,7 @@ for (let i = 1; i <= 20; i++) {
   video.loop = true;
   play.disabled = false;
   say('再生できます');
+  if (location.search.includes('autoplay=1')) play.onclick();
 })().catch(failed);
 
 play.onclick = async () => {
@@ -70,6 +75,20 @@ play.onclick = async () => {
     initDataTypes: ['sinf'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.4d401f"' }],
   }]));
 };
+// アプリが変えた音が、本当に出ているか。音の出口の時計が進み、波があること
+const seen = { meter: null, clock: 0 };
+setInterval(() => {
+  const output = globalThis.keyShift?.output;
+  if (output && seen.meter?.context !== output.context) {
+    seen.meter = new AnalyserNode(output.context, { fftSize: 2048 });
+    output.connect(seen.meter);
+  }
+  const wave = new Float32Array(2048), clock = output?.context.currentTime ?? 0;
+  if (output) seen.meter.getFloatTimeDomainData(wave);
+  const isHeard = clock !== seen.clock && Math.max(...wave) > 0.05;
+  seen.clock = clock;
+  document.querySelector('#sound').textContent = isHeard ? '変えた音が出ている' : '変えた音は出ていない';
+}, 300);
 // 本物の YouTube と同じように、ページを読み直さずに場所と題名だけを変える
 next.onclick = () => { history.pushState({}, '', '/watch?v=BBBBBBBBBBB&app=m'); document.title = '次の曲 - YouTube'; };
 list.onclick = () => { history.pushState({}, '', '/results?search_query=a'); document.title = 'a - YouTube'; };

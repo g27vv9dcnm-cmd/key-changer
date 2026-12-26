@@ -1,0 +1,118 @@
+import WebKit
+import XCTest
+@testable import KeyChanger
+
+/// いろいろなページを開いたとき、鳴っている相手を見つけて、そのキーを変えられるか。
+/// つなぐ先は、Mac の中の「にせのサイト」(ci/fake-site.py)。
+@MainActor
+final class BrowserPageTests: XCTestCase {
+    private static let song = "https://media.test/play?autoplay&tag=audio&src=/media/cbr.mp3"
+    private var page: BrowserPage!
+    private var book: SongBook!
+
+    override func setUp() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        book = SongBook(file: file)
+        page = BrowserPage(book: book)
+        page.webView.frame = CGRect(x: 0, y: 0, width: 300, height: 500)
+        try show(page.webView)
+    }
+
+    override func tearDown() async throws {
+        page.pause()
+        page.webView.removeFromSuperview()
+        page = nil
+    }
+
+    private func wait(_ what: String, line: UInt = #line, until isDone: () async -> Bool) async throws {
+        for _ in 0..<200 {
+            if await isDone() { return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTFail("\(what)のを待ったが、そうならない: \(await page.details())", line: line)
+        throw CancellationError()
+    }
+
+    private func changeKey(to key: Double, line: UInt = #line) async throws {
+        page.key = KeyChange(key)
+        try await wait("変えた音が鳴る", line: line) { await page.details().contains("\"running\":true") }
+        XCTAssertNil(page.errorMessage, line: line)
+    }
+
+    /// 音楽のページのキーを変え、別のページへ移ると元に戻り、また開くと、前に選んだキーになる
+    func testRemembersKeyOfMusicPage() async throws {
+        page.open(Self.song)
+        try await wait("再生が始まる") { page.isPlaying }
+        XCTAssertEqual(page.songID, "page:" + Self.song)
+        try await changeKey(to: 2)
+        page.speed = Speed(percent: 90)
+        let time = await page.now()
+        XCTAssertGreaterThan(try XCTUnwrap(time), 0)
+        page.togglePlay()
+        try await wait("止まる") { !page.isPlaying }
+
+        page.open("https://media.test/empty")
+        try await wait("別のページに移る") { page.songID == nil }
+        XCTAssertEqual(page.key, KeyChange(0))
+        XCTAssertEqual(book.songs.map(\.id), ["page:" + Self.song])
+        XCTAssertEqual(book.songs.map(\.title), ["テストの音"])
+
+        page.open(Self.song)
+        try await wait("もう一度再生が始まる") { page.isPlaying }
+        XCTAssertEqual(page.key, KeyChange(2))
+        XCTAssertEqual(page.speed, Speed(percent: 90))
+        try await wait("変えた音が鳴る") { await page.details().contains("\"running\":true") }
+    }
+
+    /// ブログに埋め込まれた YouTube の動画
+    func testChangesKeyOfEmbeddedVideo() async throws {
+        page.open("https://blog.test/embed")
+        try await wait("埋め込みの動画の再生が始まる") { page.isPlaying }
+        XCTAssertEqual(page.songID, "page:https://blog.test/embed")
+        try await changeKey(to: 3)
+        let details = await page.details()
+        XCTAssertTrue(details.contains("blog.test の中の www.youtube.com"), details)
+        let time = await page.now()
+        XCTAssertNotNil(time)
+        page.togglePlay()
+        try await wait("止まる") { !page.isPlaying }
+    }
+
+    /// 聴いている間に、ページが場所だけを変えても、選んだキーのまま聴ける
+    func testKeepsKeyWhenOnlyAddressChanges() async throws {
+        page.open(Self.song)
+        try await wait("再生が始まる") { page.isPlaying }
+        try await changeKey(to: 2)
+        _ = try await page.webView.callAsyncJavaScript("history.pushState({}, '', '/other'); document.title = '別の題名'", contentWorld: .page)
+        try await wait("場所が変わる") { page.url?.path() == "/other" }
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(page.songID, "page:" + Self.song)
+        XCTAssertEqual(page.key, KeyChange(2))
+        XCTAssertEqual(book.songs.map(\.title), ["テストの音"], "聴いている曲の名前が、別のページの題名に変わった")
+    }
+
+    func testTellsWhenPageCannotOpenAndTriesAgain() async throws {
+        page.open("https://nowhere.test/")
+        try await wait("開けないと知らせる") { page.errorMessage != nil }
+        XCTAssertEqual(page.url?.absoluteString, "https://nowhere.test/", "打った場所が消えた")
+        page.reload()
+        XCTAssertNil(page.errorMessage)
+        try await wait("もう一度知らせる") { page.errorMessage != nil }
+
+        page.open("https://media.test/media/key/key.bin")
+        try await wait("アプリの中では開けないと知らせる") { page.errorMessage?.contains("このファイルは") == true }
+    }
+
+    func testClearsSiteData() async throws {
+        page.open("https://media.test/empty")
+        try await wait("開く") { page.webView.url != nil && !page.webView.isLoading }
+        let cookies = page.webView.configuration.websiteDataStore.httpCookieStore
+        let cookie = HTTPCookie(properties: [.domain: "media.test", .path: "/", .name: "a", .value: "b"])
+        await cookies.setCookie(try XCTUnwrap(cookie))
+        let before = await cookies.allCookies()
+        XCTAssertEqual(before.map(\.name), ["a"])
+        await page.clearSiteData()
+        let after = await cookies.allCookies()
+        XCTAssertEqual(after, [])
+    }
+}

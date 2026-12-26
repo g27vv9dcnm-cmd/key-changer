@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- 音や動画を 1 つだけ鳴らすページ。/play?src=場所&tag=audio&how=mse&late&preload=none&autoplay -->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>テストの音</title>
+<body>
+<script>
+const options = new URLSearchParams(location.search), media = document.createElement(options.get('tag') ?? 'video');
+media.controls = media.playsInline = true;
+if (options.has('preload')) media.preload = options.get('preload');
+document.body.append(media);
+setInterval(() => { document.body.dataset.muted = media.muted; }, 50); // ページから見た、消音の状態
+
+// 映像と音が一緒に入ったデータを、細切れに受け取って再生する
+async function feed(url) {
+  const source = new (globalThis.ManagedMediaSource ?? MediaSource)(), once = (target, name) => new Promise(r => target.addEventListener(name, r, { once: true }));
+  media.disableRemotePlayback = true;
+  media.src = URL.createObjectURL(source);
+  await once(source, 'sourceopen');
+  const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.4d400b, mp4a.40.2"'), data = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const put = async (from, to) => {
+    for (let at = from; at < to; at += 9001) {
+      buffer.appendBuffer(data.subarray(at, Math.min(at + 9001, to)));
+      await once(buffer, 'updateend');
+    }
+  };
+  if (options.has('late')) { // 途中から聴き始めたときのように、初めの細切れ(約 2 秒)は、そこへ戻ったときに届く
+    const view = new DataView(data.buffer), parts = [];
+    for (let at = 0; at < data.length; at += view.getUint32(at)) if (String.fromCharCode(...data.subarray(at + 4, at + 8)) === 'moof') parts.push(at);
+    await put(0, parts[0]);
+    await put(parts[1], data.length);
+    while (!(media.seeking && media.currentTime < 2 && media.currentTime > 0)) await new Promise(r => setTimeout(r, 20));
+    await put(0, parts[1]); // 位置を移すと、中身の説明(moov)も、もう一度届くことがある
+  } else await put(0, data.length);
+  source.endOfStream();
+}
+if (options.has('src')) {
+  if (options.get('how') === 'mse') feed(options.get('src')); else media.src = options.get('src');
+  if (options.has('autoplay')) media.play();
+}
+</script>

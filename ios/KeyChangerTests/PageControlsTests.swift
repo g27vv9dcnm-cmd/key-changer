@@ -1,4 +1,3 @@
-import WebKit
 import XCTest
 @testable import KeyChanger
 
@@ -29,28 +28,10 @@ final class PageControlsTests: XCTestCase {
     }
 
     func testControlsVideoInPage() async throws {
-        let config = WKWebViewConfiguration()
-        config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
-        var states: [Bool] = []
-        PageControlsScript.install(in: config.userContentController) { states.append($0) }
-        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
-        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
-        window.addSubview(view)
-        defer { view.removeFromSuperview() }
-        view.loadHTMLString("""
-            <!doctype html><meta http-equiv="Content-Security-Policy"
-              content="script-src 'self'; worker-src 'self'; require-trusted-types-for 'script'"><body><video playsinline></video>
-            """, baseURL: YouTubeLink.home)
-        while view.isLoading { try await Task.sleep(for: .milliseconds(100)) }
-
-        let bundle = Bundle(for: Self.self)
-        let check = try String(contentsOf: XCTUnwrap(bundle.url(forResource: "page-controls-check", withExtension: "js")), encoding: .utf8)
-        let tone = try Data(contentsOf: XCTUnwrap(bundle.url(forResource: "tone-fragmented", withExtension: "mp4"))).base64EncodedString()
-        let text = try await view.callAsyncJavaScript(check, arguments: ["tone": tone], contentWorld: PageControlsScript.world) as? String
-        let json = try XCTUnwrap(text)
-        print("MEASURE", json, states)
-        let result = try JSONDecoder().decode(Result.self, from: Data(json.utf8))
+        let page = try TestPage()
+        defer { page.view.removeFromSuperview() }
+        try await page.load(TestPage.strict)
+        let result: Result = try await page.measure("page-controls-check", arguments: ["tone": TestPage.tone()], in: PageScript.apart)
 
         for (time, expected) in zip(result.skips, [8, 12, 0.0]) { XCTAssertEqual(time, expected, accuracy: 0.05, "5 秒の移動") }
         XCTAssertTrue(result.playing)
@@ -79,8 +60,8 @@ final class PageControlsTests: XCTestCase {
         XCTAssertEqual(result.afterAd.rate, 0.7)
         XCTAssertLessThan(result.afterAd.time, 4.3, "広告のあと、くり返しが戻らない")
         XCTAssertEqual(result.off.ended, 1, "くり返しをやめたのに終わらない")
-        XCTAssertEqual(states.last, false)
-        XCTAssertTrue(states.contains(true))
+        XCTAssertEqual(page.playings.last?.isPlaying, false)
+        XCTAssertTrue(page.playings.contains { $0.isPlaying && $0.song > 0 }, "音の出る再生が始まったのに、曲として数えていない")
     }
 
     func testWritesRepeatForPage() {
