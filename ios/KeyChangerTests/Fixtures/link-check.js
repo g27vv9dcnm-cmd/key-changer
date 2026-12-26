@@ -1,6 +1,7 @@
 // 「速さとキーをいっしょに変える」が効くかを測る。0〜6 秒が 440Hz の見本を再生しているページで動かす。
 //   steps … 速さごとの、音の高さ(hz)と波の乱れ(wobble)、動画とのずれ(drift)
 //   slide … 速さを 1 倍から 1.5 倍まで、指で動かすように少しずつ変えた間の、いちばん小さい音(quietest)と、鳴らし直した回数
+//   both … 別々に変えるとき、速さ(1 → 1.25)とキー(+2 → −3)を、1 つの点で動かすように同時に変えた間
 //   plain … 速さが 1 倍なら、元の音のままか。apart … やめたら、高さが元に戻るか
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const media = document.querySelector('video, audio'), result = { steps: [] };
@@ -44,20 +45,29 @@ const watch = new AnalyserNode(keyShift.output.context, { fftSize: 1024 }), x = 
 keyShift.output.connect(watch);
 await sleep(100);
 const loudness = () => { watch.getFloatTimeDomainData(x); return Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length); };
-const usual = loudness(), before = keyShift.status.starts;
-let quietest = usual;
-for (let i = 1; i <= 100; i++) {
-  if (i % 2 === 0) media.playbackRate = 1 + i / 200;
-  await sleep(16);
-  quietest = Math.min(quietest, loudness());
+async function slide(move) {
+  const usual = loudness(), before = keyShift.status.starts;
+  let quietest = usual;
+  for (let i = 1; i <= 100; i++) {
+    if (i % 2 === 0) move(i / 100);
+    await sleep(16);
+    quietest = Math.min(quietest, loudness());
+  }
+  const starts = keyShift.status.starts - before;
+  await sleep(800);
+  return { usual, quietest, starts, end: { ...await measure(), drift: keyShift.drift, time: media.currentTime } };
 }
-result.slide = { usual, quietest, starts: keyShift.status.starts - before };
-await sleep(800);
-result.slide.end = { ...await measure(), drift: keyShift.drift, time: media.currentTime };
+result.slide = await slide(share => { media.playbackRate = 1 + share / 2; });
 
 media.currentTime = 0.5;
 keyShift.effects({});
 keyShift.set(2);
 await sleep(1500);
 result.apart = { ...await measure(), time: media.currentTime };
+
+media.currentTime = 0.5;
+keyShift.slide(2);
+await until(() => isRunning() && media.currentTime > 0.8, 15000);
+await sleep(400);
+result.both = await slide(share => { media.playbackRate = 1 + share / 4; keyShift.slide(2 - 5 * share); });
 return JSON.stringify(result);

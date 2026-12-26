@@ -13,6 +13,7 @@ struct SoundSheet<Model: Playback>: View {
                     Spacer()
                     Button("完了") { dismiss() }.bold().frame(minWidth: 44, minHeight: 44)
                 }
+                SoundPad(playback: playback)
                 choice("速さとキーをいっしょに変える", isOn: playback.effects.isLinked, set: playback.link,
                        note: "テープを速く回したときのように、速くすると高く、遅くすると低くなります。声や楽器の感じは変わりますが、音は荒れません。")
             }

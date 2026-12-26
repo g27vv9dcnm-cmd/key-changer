@@ -192,19 +192,22 @@ final class DeliveryTests: XCTestCase {
     func testSpeedAndKeyMoveTogether() async throws {
         struct Sound: Decodable { let hz: Double?; let wobble, drift: Double?; let rate: Double?; let time: Double }
         struct Slide: Decodable { let usual, quietest: Double; let starts: Int; let end: Sound }
-        struct Result: Decodable { let plain: Bool; let steps: [Sound]; let slide: Slide; let apart: Sound }
+        struct Result: Decodable { let plain: Bool; let steps: [Sound]; let slide, both: Slide; let apart: Sound }
         for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("link-check", in: world)
             XCTAssertTrue(result.plain, "\(options): 速さが 100% なら、元の音のまま")
-            for (sound, rate) in result.steps.map({ ($0, $0.rate ?? 1) }) + [(result.slide.end, 1.5)] {
-                let name = "\(options) 速さ \(rate)", hz = try XCTUnwrap(sound.hz, name + ": 音が出ていない")
+            // 別々に変えるときの、最後の高さは −3
+            for (sound, rate) in result.steps.map({ ($0, $0.rate ?? 1) }) + [(result.slide.end, 1.5), (result.both.end, pow(2, -3 / 12.0))] {
+                let name = "\(options) 高さ \(rate) 倍", hz = try XCTUnwrap(sound.hz, name + ": 音が出ていない")
                 XCTAssertLessThan(abs(1200 * log2(hz / (440 * rate))), 10, name + ": \(hz)Hz")
                 XCTAssertLessThan(try XCTUnwrap(sound.wobble), 0.02, name + ": 音が途切れている")
                 XCTAssertLessThan(abs(try XCTUnwrap(sound.drift)), 0.08, name + ": 映像とずれている")
             }
-            XCTAssertGreaterThan(result.slide.quietest, result.slide.usual / 2, "\(options): 動かしている間に音が途切れる")
-            XCTAssertLessThanOrEqual(result.slide.starts, 4, "\(options): 動かしている間に、何度も鳴らし直している")
+            for slide in [result.slide, result.both] {
+                XCTAssertGreaterThan(slide.quietest, slide.usual / 2, "\(options): 動かしている間に音が途切れる")
+                XCTAssertLessThanOrEqual(slide.starts, 4, "\(options): 動かしている間に、何度も鳴らし直している")
+            }
             XCTAssertLessThan(abs(1200 * log2(try XCTUnwrap(result.apart.hz) / (440 * pow(2, 2 / 12.0)))), 10, "\(options): やめても、別々にならない")
         }
     }

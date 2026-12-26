@@ -380,6 +380,45 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["聴いた曲はまだありません"].waitForExistence(timeout: 5), "履歴が消えない")
     }
 
+    /// 音の効果: 1 つの点でキーと速さを同時に動かし、いっしょにも変えられること。その間も、変えた音が出ていること
+    func testSoundEffects() {
+        openVideo("KKKKKKKKKKK")
+        let page = app.webViews.firstMatch, heard = page.staticTexts["変えた音が出ている"]
+        page.buttons["再生する"].tap()
+        XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["操作を大きくする"].tap()
+        app.buttons["音の効果"].tap()
+
+        let pad = app.descendants(matching: .any)["キーと速さの点"].firstMatch
+        XCTAssertTrue(pad.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(pad.value as? String, "キー 原曲、速さ 100%")
+        let center = pad.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 40, dy: -40)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let moved = pad.value as? String ?? ""
+        XCTAssertTrue(moved.hasPrefix("キー +") && !moved.hasSuffix("速さ 100%"), "右上へ動かしても、高く・速くならない: \(moved)")
+        XCTAssertTrue(heard.waitForExistence(timeout: 20), "点を動かしても、変えた音が出ていない")
+        shoot("sound-pad")
+
+        turn("速さとキーをいっしょに変える")
+        let linked = pad.value as? String ?? ""
+        XCTAssertTrue(linked.hasPrefix("キー +") && linked != moved, "速さに合わせた高さにならない: \(linked)")
+        XCTAssertTrue(heard.waitForExistence(timeout: 20), "いっしょに変えると、変えた音が出ない")
+        shoot("sound-effects")
+        app.buttons["完了"].tap()
+        XCTAssertTrue(isGone(pad), "音の効果の画面が閉じない")
+        XCTAssertTrue(app.buttons["速さとキーを少し上げる"].exists, app.debugDescription)
+    }
+
+    /// 切り替えのつまみを押す(名前のところを押しても、切り替わらないため)
+    private func turn(_ name: String) {
+        let row = app.switches[name].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        let before = row.value as? String
+        row.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -25, dy: 0)).tap()
+        sleep(1)
+        XCTAssertNotEqual(row.value as? String, before, "「\(name)」が切り替わらない")
+    }
+
     private func openVideo(_ id: String) {
         open("https://youtu.be/\(id)", showing: "再生できます")
     }

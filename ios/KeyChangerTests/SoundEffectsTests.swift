@@ -59,6 +59,37 @@ final class SoundEffectsTests: XCTestCase {
         XCTAssertEqual(low.key.label, "−2")
     }
 
+    /// 1 つの点: 横が速さ、縦がキー。触れただけでは飛ばず、指を動かした分だけ動く
+    func testPointMovesSpeedAndKey() {
+        let player = SongPlayer(), size = CGSize(width: 200, height: 100)
+        XCTAssertEqual(player.point, SoundPoint(x: 0, y: 0))
+        XCTAssertEqual(player.point.moved(by: .zero, half: size, isLinked: false), player.point)
+
+        player.move(to: player.point.moved(by: CGSize(width: 100, height: -25), half: size, isLinked: false))
+        XCTAssertEqual(player.speed, Speed(percent: 141), "右へ動かすと速くなる")
+        XCTAssertEqual(player.key, KeyChange(3), "上へ動かすと高くなる")
+
+        player.move(to: player.point.moved(by: CGSize(width: -900, height: 900), half: size, isLinked: false))
+        XCTAssertEqual(player.speed, Speed(percent: 50), "端より先へは行かない")
+        XCTAssertEqual(player.key, KeyChange(-12))
+
+        let nearCenter = SoundPoint(x: 0.5, y: -0.5).moved(by: CGSize(width: -98, height: -51), half: size, isLinked: false)
+        XCTAssertEqual(nearCenter, SoundPoint(x: 0, y: 0), "まん中の近くでは、元の速さと高さに止まりやすい")
+    }
+
+    /// いっしょに変えるときは、斜めの線の上だけを動く
+    func testLinkedPointStaysOnLine() {
+        let player = SongPlayer(), size = CGSize(width: 200, height: 100)
+        player.link(true)
+        for distance in [CGSize(width: 100, height: -50), CGSize(width: -120, height: 0), CGSize(width: 0, height: 70)] {
+            let before = player.point
+            player.move(to: before.moved(by: distance, half: size, isLinked: true))
+            XCTAssertNotEqual(player.point, before)
+            XCTAssertEqual(player.point.x, player.point.y, accuracy: 1e-9)
+            XCTAssertEqual(player.key, player.speed.tapeKey)
+        }
+    }
+
     /// 曲ごとに覚え、次の曲には引きずらない
     func testEachSongKeepsItsOwnEffects() {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/songbook.json")
