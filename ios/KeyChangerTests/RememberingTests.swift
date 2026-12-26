@@ -6,11 +6,13 @@ import XCTest
 final class RememberingTests: XCTestCase {
     private var folder: URL!
     private var book: SongBook!
+    private var history: History!
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         book = SongBook(file: folder.appendingPathComponent("songbook.json"))
+        history = History(file: folder.appendingPathComponent("history.json"))
     }
 
     override func tearDown() async throws {
@@ -62,12 +64,69 @@ final class RememberingTests: XCTestCase {
         XCTAssertEqual(book.songs.map(\.title), ["example.com"], "題名が分からないときは、サイトの名前")
     }
 
+    /// 映像と音のずれの直しは、どの曲でも同じ値を使い、アプリを開き直しても残る
+    func testRemembersSyncForAllSongs() {
+        UserDefaults.standard.removeObject(forKey: SoundLead.savedName)
+        defer { UserDefaults.standard.removeObject(forKey: SoundLead.savedName) }
+        let page = BrowserPage(book: book)
+        XCTAssertEqual(page.lead, SoundLead())
+        page.show(.youTube(id: "AAAAAAAAAAA"))
+        page.lead = SoundLead(0.1)
+        page.show(.youTube(id: "BBBBBBBBBBB"))
+        XCTAssertEqual(page.lead, SoundLead(0.1))
+        XCTAssertEqual(book.songs, [], "ずれを直しただけの曲が、マイキー帳に足された")
+        XCTAssertEqual(BrowserPage(book: book).lead, SoundLead(0.1))
+    }
+
+    /// 歌詞は曲の名前で探すので、名前がまだ分からないうちは探せない
+    func testKnowsWhetherSongHasTitle() throws {
+        let page = BrowserPage(book: book), video = SavedSong.Source.youTube(id: "AAAAAAAAAAA")
+        page.show(video)
+        XCTAssertNil(page.songTitle)
+        XCTAssertEqual(page.currentSong?.title, "YouTubeの動画")
+        book.setFavorite(true, for: SavedSong(id: video.id, title: "わたしの曲", source: video, lastUsed: .now))
+        page.show(nil)
+        XCTAssertNil(page.songTitle)
+        page.show(video)
+        XCTAssertEqual(page.songTitle, "わたしの曲")
+    }
+
     func testReadsSongTitleFromPage() {
         XCTAssertEqual(BrowserPage.songTitle("わたしの曲 - YouTube"), "わたしの曲")
         XCTAssertEqual(BrowserPage.songTitle("A - B - YouTube"), "A - B")
         XCTAssertNil(BrowserPage.songTitle("YouTube"))
         XCTAssertNil(BrowserPage.songTitle(" - YouTube"))
         XCTAssertNil(BrowserPage.songTitle(nil))
+    }
+
+    /// お気に入りに入れるのは、いま開いている曲。名前と設定も一緒に残る
+    func testMakesOpenSongFavorite() throws {
+        let page = BrowserPage(book: book)
+        XCTAssertNil(page.currentSong)
+        page.show(.youTube(id: "AAAAAAAAAAA"))
+        book.setFavorite(true, for: try XCTUnwrap(page.currentSong))
+        page.key = KeyChange(2)
+        page.show(.youTube(id: "BBBBBBBBBBB"))
+        page.show(.youTube(id: "AAAAAAAAAAA"))
+        XCTAssertEqual(page.key, KeyChange(2))
+        XCTAssertEqual(book.favorites.map(\.id), ["youtube:AAAAAAAAAAA"])
+    }
+
+    /// ファイルは、開いただけでは履歴に残さず、再生したら残す。履歴からも開ける
+    func testFileIsInHistoryAfterPlaying() async throws {
+        let file = folder.appendingPathComponent("一曲目.wav")
+        try SampleSong.writeTone([(440, 2)], to: file)
+        let player = SongPlayer(book: book, history: history)
+        await player.open(file)
+        XCTAssertEqual(history.songs, [], "まだ聴いていない曲が残っている")
+        player.play()
+        player.pause()
+        XCTAssertEqual(history.songs.map(\.title), ["一曲目"])
+        XCTAssertEqual(book.songs, [], "設定を変えていない曲は、マイキー帳には足さない")
+        guard case .file(let bookmark) = try XCTUnwrap(history.songs.first).source else { return XCTFail("ファイルの控えがない") }
+        await player.open(bookmark: bookmark)
+        XCTAssertNil(player.errorMessage)
+        XCTAssertEqual(player.song?.title, "一曲目")
     }
 
     func testReopensFileWithItsSettings() async throws {

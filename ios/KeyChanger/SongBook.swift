@@ -16,6 +16,26 @@ struct SavedSong: Codable, Identifiable, Equatable {
     var speed = Speed(percent: 100)
     var repeatMode = Repeat.off
     var lastUsed: Date
+    var isFavorite = false
+
+    fileprivate enum CodingKeys: String, CodingKey {
+        case id, title, source, key, speed, repeatMode, lastUsed, isFavorite
+    }
+}
+
+extension SavedSong {
+    /// 前の版が書いた一覧も読めるように、あとから増えた項目は、なくてもよいことにする
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        id = try saved.decode(String.self, forKey: .id)
+        title = try saved.decode(String.self, forKey: .title)
+        source = try saved.decode(Source.self, forKey: .source)
+        key = try saved.decode(KeyChange.self, forKey: .key)
+        speed = try saved.decode(Speed.self, forKey: .speed)
+        repeatMode = try saved.decode(Repeat.self, forKey: .repeatMode)
+        lastUsed = try saved.decode(Date.self, forKey: .lastUsed)
+        isFavorite = try saved.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+    }
 }
 
 extension SavedSong.Source {
@@ -47,31 +67,41 @@ extension SavedSong.Source {
 final class SongBook {
     /// 新しく使った順
     private(set) var songs: [SavedSong] = []
-    @ObservationIgnored private let file: URL
-    @ObservationIgnored private var saving: Task<Void, Never>?
+    var favorites: [SavedSong] { songs.filter(\.isFavorite) }
+    @ObservationIgnored private let file: SavedFile<[SavedSong]>
 
     init(file: URL = URL.applicationSupportDirectory.appendingPathComponent("songbook.json")) {
-        self.file = file
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
-        do {
-            songs = try JSONDecoder().decode([SavedSong].self, from: Data(contentsOf: file))
-        } catch {
-            // 読めない中身は消さず、別の名前でよけてから、空で始める
-            let aside = file.deletingPathExtension().appendingPathExtension("broken-\(Int(Date.now.timeIntervalSince1970)).json")
-            try? FileManager.default.moveItem(at: file, to: aside)
-        }
+        self.file = SavedFile(file)
+        songs = self.file.read() ?? []
     }
 
     func song(_ id: String) -> SavedSong? { songs.first { $0.id == id } }
 
-    /// 曲の設定を覚える。何も変えていない曲は、新しくは足さない。
+    func isFavorite(_ id: String) -> Bool { song(id)?.isFavorite == true }
+
+    /// 曲の設定を覚える。何も変えていない曲は、新しくは足さない。お気に入りの印は、前のまま。
     func remember(_ song: SavedSong) {
         let isAsItIs = song.key == KeyChange(0) && song.speed == Speed(percent: 100) && song.repeatMode == .off
-        if isAsItIs && self.song(song.id) == nil { return }
+        let old = self.song(song.id)
+        if isAsItIs && old == nil { return }
+        var song = song
+        song.isFavorite = old?.isFavorite ?? false
+        put(song)
+        file.writeSoon(songs)
+    }
+
+    /// お気に入りに入れるか、外す。設定を変えていない曲も入れられる。外しても、設定は残る。
+    func setFavorite(_ isFavorite: Bool, for song: SavedSong) {
+        var song = self.song(song.id) ?? song
+        song.isFavorite = isFavorite
+        put(song)
+        save()
+    }
+
+    private func put(_ song: SavedSong) {
         songs.removeAll { $0.id == song.id }
         songs.append(song)
         songs.sort { $0.lastUsed > $1.lastUsed }
-        saveSoon()
     }
 
     func remove(_ id: String) {
@@ -79,19 +109,6 @@ final class SongBook {
         save()
     }
 
-    /// スライダーを動かしている間に何度も書かないよう、落ち着いてから書く
-    private func saveSoon() {
-        saving?.cancel()
-        saving = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(0.5))
-            if !Task.isCancelled { self?.save() }
-        }
-    }
-
     /// いますぐ書く。アプリが後ろに回るときにも呼ぶ。
-    func save() {
-        saving?.cancel()
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(songs).write(to: file, options: .atomic)
-    }
+    func save() { file.write(songs) }
 }

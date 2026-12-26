@@ -3,9 +3,11 @@ import WebKit
 
 struct BrowserView: View {
     let page: BrowserPage
+    let book: SongBook
     @State private var text = ""
     @State private var isCopied = false
     @State private var isAskingToClear = false
+    @State private var isFixingSync = false
     @State private var panelHeight: CGFloat = 0
     @FocusState private var isTyping: Bool
 
@@ -35,11 +37,12 @@ struct BrowserView: View {
         .onChange(of: page.errorMessage) { isCopied = false }
         .onChange(of: page.url, initial: true) { if !isTyping { showAddress() } }
         .onChange(of: isTyping) { if !isTyping { showAddress() } }
+        .sheet(isPresented: $isFixingSync) { SyncSheet(page: page) }
         .confirmationDialog("サイトのデータを消しますか?", isPresented: $isAskingToClear, titleVisibility: .visible) {
             Button("消す", role: .destructive) { Task { await page.clearSiteData() } }
             Button("キャンセル", role: .cancel) {}
         } message: {
-            Text("開いたサイトがこのiPhoneに残した記録(ログインの状態など)を、すべて消します。マイキー帳は消えません。")
+            Text("開いたサイトがこのiPhoneに残した記録(ログインの状態など)を、すべて消します。マイキー帳・お気に入り・履歴は消えません。")
         }
     }
 
@@ -72,16 +75,17 @@ struct BrowserView: View {
                 Task { @MainActor in open(pasted) }
             }
             .labelStyle(.iconOnly)
-            if showsPageButtons {
-                menu
-            } else {
+            // どちらか片方だけを見せる。場所は、いつも両方の分を取っておく。
+            // 打ち終わったときにメニューのボタンを作り直すと、iOS 18 では、押せる場所だけが右へずれたまま残る
+            ZStack {
                 Button("開く") { open(text) }
                     .frame(minWidth: 44, minHeight: 44)
-                    .padding(.trailing, 12)
                     .disabled(text.isEmpty)
+                    .shown(!showsPageButtons)
+                menu.shown(showsPageButtons)
             }
         }
-        .padding(.horizontal, 4) // 打つ前後で変えない。変えると、iOS 18 でメニューのボタンが、変わる前の位置に残る
+        .padding(.horizontal, 4)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
@@ -110,7 +114,18 @@ struct BrowserView: View {
     }
 
     private var menu: some View {
-        Menu {
+        let isFavorite = page.songID.map { book.isFavorite($0) } ?? false
+        return Menu {
+            Button(FavoriteButton.name(isFavorite), systemImage: isFavorite ? "star.slash" : "star") {
+                if let song = page.currentSong { book.setFavorite(!isFavorite, for: song) }
+            }
+            .disabled(page.songID == nil)
+            Button("歌詞を探す", systemImage: "text.magnifyingglass") {
+                if let title = page.songTitle { LyricsPage.open(for: title) }
+            }
+            .disabled(page.songTitle == nil)
+            Button("映像と音のずれを直す", systemImage: "slider.horizontal.3") { isFixingSync = true }
+                .disabled(page.songID == nil)
             Button("ページを読み直す", systemImage: "arrow.clockwise", action: page.reload)
             Button("サイトのデータを消す", systemImage: "trash", role: .destructive) { isAskingToClear = true }
         } label: {
@@ -154,6 +169,13 @@ struct BrowserView: View {
         isTyping = false
         // 出ている場所をそのまま開こうとしたときは、読み直す
         if page.isOpen, text == Address.label(of: page.url) { page.reload() } else { page.open(text) }
+    }
+}
+
+private extension View {
+    /// 場所を取ったまま、見せたり隠したりする。隠している間は、押せず、読み上げもしない
+    func shown(_ isShown: Bool) -> some View {
+        opacity(isShown ? 1 : 0).allowsHitTesting(isShown).accessibilityHidden(!isShown)
     }
 }
 

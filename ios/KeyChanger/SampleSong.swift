@@ -13,9 +13,17 @@ enum SampleSong {
         let book = SongBook(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json"))
         book.remember(SavedSong(id: "file:1", title: "カラオケ練習用", source: .file(bookmark: Data()), key: KeyChange(2),
                                 repeatMode: .song, lastUsed: .now.addingTimeInterval(-60)))
+        if let song = book.songs.first { book.setFavorite(true, for: song) }
         book.remember(SavedSong(id: "youtube:1", title: "とても長い名前の曲(ピアノとバイオリンのための見本)フルサイズ", source: .youTube(id: "1"),
                                 key: KeyChange(-3), speed: Speed(percent: 85), repeatMode: .part(from: 42, to: 65), lastUsed: .now))
         return book
+    }
+
+    @MainActor
+    static func history() -> History {
+        let history = History(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json"))
+        for song in book().songs.reversed() { history.heard(song) }
+        return history
     }
 
     /// 起動時に「-sampleSong」が付いていたら、見本の曲を開いた状態にする
@@ -29,6 +37,7 @@ enum SampleSong {
             player.key = KeyChange(3)
             player.speed = Speed(percent: 85)
             player.seek(to: 21)
+            player.showSampleQueue(["サンプル曲", "とても長い名前の曲(ピアノとバイオリンのための見本)フルサイズ", "3曲目"])
         } catch {
             player.show(error)
         }

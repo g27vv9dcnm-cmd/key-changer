@@ -8,12 +8,16 @@ const isRunning = () => keyShift.status.running;
 
 const canSeek = () => media.seekable.length > 0 && media.seekable.end(0) > 2.5; // 届いていない所へは移れない
 const play = () => Promise.race([media.play(), sleep(20000).then(() => { throw new Error(`再生が始まらない: readyState=${media.readyState} error=${media.error?.message}`); })]);
-if (!await until(canSeek, 3000)) { // iPhone は、再生するまで読み始めないことがある
-  media.play().catch(() => {});
-  await until(canSeek, 10000);
+const isHeadMissing = location.search.includes('late'); // 曲の頭がまだ届いていないページでは、頭からは再生できない
+// iPhone は、HLS の再生が始まる前に位置を移すと、そのまま動かなくなることがある(iOS 18・27 のシミュレーター)。先に少し再生してから移す
+if (!isHeadMissing) {
+  await play();
+  await until(() => media.currentTime > 0.1, 10000);
 }
+await until(canSeek, 10000);
 await seek(2.5);
-await play();
+if (isHeadMissing) await play();
+if (!await until(() => !media.seeking && media.currentTime > 2.55, 20000)) throw new Error(`位置を移したあと、再生が進まない: readyState=${media.readyState} seeking=${media.seeking} time=${media.currentTime}`);
 keyShift.set(3);
 result.started = await until(isRunning, 30000);
 if (!result.started) return JSON.stringify(result);

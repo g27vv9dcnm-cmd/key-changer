@@ -1,0 +1,45 @@
+// 映像と音のずれを直す値が、入れたとおりに効くかを測る。6 秒の所で音の高さが変わる見本を再生しているページで動かす。
+//   plain・early・late … 音を 0・+0.2・−0.2 秒早めたとき、動画の何秒の所で音が変わるか
+//   earphone           … 途中で、耳に届くまでの遅れが 0.25 秒に増えたとき(Bluetooth のイヤホンをつないだ)
+//   lateness           … そのまえの、耳に届くまでの遅れ
+//   backAgain          … 値を 0 に戻したとき
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const media = document.querySelector('video, audio'), result = {};
+const until = async (is, ms) => { for (const from = performance.now(); performance.now() - from < ms; await sleep(5)) if (is()) return true; return false; };
+
+media.loop = true;
+await media.play();
+keyShift.set(3);
+result.started = await until(() => keyShift.status.running, 30000);
+const { context } = keyShift.output, rate = context.sampleRate, size = 2048;
+const meter = new AnalyserNode(context, { fftSize: size }), wave = new Float32Array(size);
+keyShift.output.connect(meter);
+
+// いま出ている音の高さ(0 を横切る回数から)
+function pitch() {
+  meter.getFloatTimeDomainData(wave);
+  let first = -1, last = -1, count = 0;
+  for (let i = 1; i < size; i++) if (wave[i - 1] < 0 && wave[i] >= 0) { if (first < 0) first = i; last = i; count++; }
+  return count > 1 ? (count - 1) * rate / (last - first) : 0;
+}
+const middle = Math.sqrt(440 * 660) * 2 ** (3 / 12);
+
+// 音の高さが変わったとき、動画は何秒の所か。見ている長さ(size)の半分だけ、前に起きたことになる
+async function changeAt(prepare) {
+  media.currentTime = 4;
+  await until(() => !media.seeking && media.currentTime > 4.2, 8000);
+  const before = keyShift.status.starts;
+  await prepare();
+  await until(() => media.currentTime > 5.2, 8000);
+  const starts = keyShift.status.starts - before;
+  if (!await until(() => pitch() > middle, 3000)) return { at: null, starts };
+  return { at: media.currentTime - size / 2 / rate, starts, drift: keyShift.drift };
+}
+
+result.lateness = context.outputLatency || 0;
+result.plain = await changeAt(() => {});
+result.early = await changeAt(() => keyShift.lead(0.2));
+result.late = await changeAt(() => keyShift.lead(-0.2));
+result.backAgain = await changeAt(() => keyShift.lead(0));
+result.earphone = await changeAt(() => Object.defineProperty(context, 'outputLatency', { get: () => 0.25, configurable: true }));
+return JSON.stringify(result);

@@ -41,9 +41,9 @@ for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]])
     if (media.paused) await play();
     keyShift.set(semitones);
     await until(() => keyShift.status.running, 15000);
-    await sleep(1050);
+    await sleep(900); // 測る波(0.37 秒)より前に始まった合わせ直しも、0.1 秒ほど遅れて波に入る。その分も含めて見張る
     const { starts } = keyShift.status;
-    await sleep(450);
+    await sleep(600);
     const step = { semitones, rate, tries, time: media.currentTime, ...measure(), drift: keyShift.drift, reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null };
     isClean = keyShift.status.starts === starts && !media.ended && !(step.time > 6 && step.time < 6 + 0.5 * rate);
     if (isClean || tries === 3) result.steps.push(step);

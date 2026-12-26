@@ -11,6 +11,8 @@ final class BrowserPage: NSObject, Playback {
     private(set) var isPlaying = false
     /// いまの曲がどこのものか。YouTube の動画のページか、音の出る再生が始まったページ
     private(set) var source: SavedSong.Source?
+    /// いまの曲の名前。まだ分からなければ nil
+    private(set) var songTitle: String?
     private(set) var errorMessage: String?
     /// いま開いているページ
     private(set) var url: URL?
@@ -45,10 +47,18 @@ final class BrowserPage: NSObject, Playback {
         }
     }
 
+    /// 映像と音のずれの直し。曲ごとではなく、つないでいるイヤホンなどによるので、1 つだけ覚える
+    var lead = SoundLead.saved {
+        didSet {
+            lead.save()
+            sendKey()
+        }
+    }
+
     @ObservationIgnored private let book: SongBook?
+    @ObservationIgnored private let history: History?
     /// 覚えておいた設定を当てている間は、覚え直さない
     @ObservationIgnored private var isApplying = false
-    @ObservationIgnored private var title: String?
     @ObservationIgnored private var titleCheck: Task<Void, Never>?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private let keySender = LatestOnly()
@@ -58,8 +68,9 @@ final class BrowserPage: NSObject, Playback {
     /// そこで最後に始まった曲の番号
     @ObservationIgnored private var songNumber = 0
 
-    init(book: SongBook? = nil) {
+    init(book: SongBook? = nil, history: History? = nil) {
         self.book = book
+        self.history = history
     }
 
     /// ページを表示する部品。動画を開くときに初めて作る。
@@ -124,6 +135,7 @@ final class BrowserPage: NSObject, Playback {
     /// 開いたサイトが iPhone に残したもの(クッキーなど)をすべて消し、いまのページを読み直す
     func clearSiteData() async {
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        LyricsPage.clearData()
         if isOpen { reload() }
     }
 
@@ -157,32 +169,44 @@ final class BrowserPage: NSObject, Playback {
     private func startedSong() {
         clearError()
         guard let url, YouTubeLink.videoID(of: url) == nil, !YouTubeLink.isYouTube(url) else { return }
-        show(.page(url: url))
+        show(Self.source(of: url))
     }
+
+    /// 覚えるときの、ページの場所
+    private static func source(of url: URL) -> SavedSong.Source { .page(url: Address.withoutSecrets(url)) }
 
     /// 別の曲へ移ったら、その曲で覚えた設定(初めての曲なら元のまま)に変える
     func show(_ source: SavedSong.Source?) {
         guard source?.id != songID else { return }
         self.source = source
         let saved = songID.flatMap { book?.song($0) }
-        title = saved?.title ?? currentTitle
+        songTitle = saved?.title ?? currentTitle
         isApplying = true
         apply(saved)
         isApplying = false
         remember()
     }
 
+    var currentSong: SavedSong? {
+        source.map { SavedSong(id: $0.id, title: songTitle ?? $0.fallbackTitle, source: $0,
+                               key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now) }
+    }
+
     /// いまの曲の設定をマイキー帳に残す
     private func remember() {
-        guard !isApplying, !isSlidingKey, let source else { return }
-        book?.remember(SavedSong(id: source.id, title: title ?? source.fallbackTitle, source: source,
-                                 key: key, speed: speed, repeatMode: repeatMode, lastUsed: .now))
+        guard !isApplying, !isSlidingKey, let currentSong else { return }
+        book?.remember(currentSong)
+    }
+
+    /// 音が鳴っている間だけ、いまの曲を履歴に残す
+    private func noteHeard() {
+        if isPlaying, let currentSong { history?.heard(currentSong) }
     }
 
     /// いまのページの題名。いまの曲のページでなければ nil(聴いたまま別のページへ移ったとき、曲の名前が変わらないように)
     private var currentTitle: String? {
         switch source {
-        case .page(let page) where SavedSong.Source.page(url: page).id != url.map({ SavedSong.Source.page(url: $0).id }): nil
+        case .page where songID != url.map({ Self.source(of: $0).id }): nil
         case .page: Self.songTitle(isOpen ? webView.title : nil)
         default: nil  // YouTube は、場所のほうが先に変わるので、少し待ってから読む(checkTitleSoon)
         }
@@ -197,8 +221,9 @@ final class BrowserPage: NSObject, Playback {
             var title = self.currentTitle
             if case .youTube = source { title = Self.songTitle(self.webView.title) }
             guard let title else { return }
-            self.title = title
+            self.songTitle = title
             self.remember()
+            self.noteHeard()
         }
     }
 
@@ -241,7 +266,10 @@ final class BrowserPage: NSObject, Playback {
     private func sendKey() {
         keySender.run { [weak self] in
             guard let self, self.isOpen else { return }
-            let script = "globalThis.keyShift?.\(self.isSlidingKey ? "slide" : "set")(\(self.key.semitones))"
+            let script = """
+                globalThis.keyShift?.lead(\(self.lead.seconds));
+                globalThis.keyShift?.\(self.isSlidingKey ? "slide" : "set")(\(self.key.semitones))
+                """
             // 音の届き方によって、受け持つ場所が違う。どちらにも伝える。
             _ = try? await self.call(script, in: PageScript.page)
             _ = try? await self.call(script, in: PageScript.apart)
@@ -258,7 +286,7 @@ final class BrowserPage: NSObject, Playback {
             キー変更 \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))
             iOS \(UIDevice.current.systemVersion)
             ページ \(webView.url?.host() ?? "なし")\(frame == nil ? "" : " の中の \(frame?.securityOrigin.host ?? "?")")
-            キー \(key.semitones)、速さ \(speed.label)
+            キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)
             \(page ?? "音の情報なし")
             \(apart ?? "音の情報なし")
             """
@@ -309,6 +337,7 @@ final class BrowserPage: NSObject, Playback {
         }
         guard isCurrent(other) else { return }
         isPlaying = isHeard
+        noteHeard()
         // ページが読み直されても、選んだ設定を保つ
         sendKey()
         sendSpeed()
