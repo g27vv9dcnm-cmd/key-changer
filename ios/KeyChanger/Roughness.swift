@@ -32,6 +32,7 @@ extension Playback {
     /// 曲の途中でキーが変わるなら、いちばん荒れやすい所で決める。
     var roughness: Roughness {
         let usual = effects.isLinked ? 0 : key.semitones - 12 * speed.position
-        return Roughness(semitones: effects.turns.map { usual + Double($0.semitones) }.reduce(usual) { abs($1) > abs($0) ? $1 : $0 })
+        let later = effects.turns.map { usual + Double($0.semitones) }
+        return Roughness(semitones: later.reduce(usual) { abs($1) > abs($0) ? $1 : $0 })
     }
 }

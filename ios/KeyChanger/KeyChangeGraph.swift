@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 
 /// 「曲を鳴らす部品 → テープのように速く回す部品 → キーと速さを変える部品 → 左右の 2 つにそろえる部品 → 低音 → 響き → 天井を超えないように押さえる部品 → 出口」
@@ -65,7 +66,8 @@ final class KeyChangeGraph {
 
     /// 曲の途中でキーが変わる所を通ったら、高さを変える
     func follow() {
-        let turn = effects.turns.isEmpty ? 0 : effects.turn(at: position.map { Double($0) / (playing?.sampleRate ?? 1) } ?? 0)
+        let time = Double(position ?? 0) / (playing?.sampleRate ?? 1)
+        let turn = effects.turns.isEmpty ? 0 : effects.turn(at: time)
         let cents = effects.isLinked ? Float(turn * 100) : KeyChange(key.semitones + Double(turn)).cents
         if pitch.pitch != cents { pitch.pitch = cents }
     }

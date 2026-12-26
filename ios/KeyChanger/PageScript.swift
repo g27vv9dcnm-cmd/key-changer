@@ -69,7 +69,7 @@ enum PageScript {
 extension SoundEffects {
     /// key-engine.js の effects に渡す書き方
     var script: String {
-        let turns = turns.map { "{ from: \($0.time), by: \($0.semitones) }" }.joined(separator: ", ")
+        let turns = self.turns.map { "{ from: \($0.time), by: \($0.semitones) }" }.joined(separator: ", ")
         return "{ isLinked: \(isLinked), keepsVoice: \(keepsVoice), center: \(quietVoice.centerCut), bass: \(bass.decibels), echo: \(echo.echoSize), turns: [\(turns)] }"
     }
 }

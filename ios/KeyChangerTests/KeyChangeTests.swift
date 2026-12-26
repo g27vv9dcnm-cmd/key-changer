@@ -108,7 +108,8 @@ final class KeyChangeTests: XCTestCase {
     /// 低音を強くすると、高い音に比べて低い音だけが大きくなり、大きい曲でも音が割れないこと
     func testBassGetsStronger() async throws {
         let usual = try await render([(60, 1), (880, 1)], seconds: 2.2) { _ in }
-        for (bass, wanted) in [(EffectLevel.low, 2.4), (.middle, 4.5), (.high, 6.5)] {
+        let levels: [(EffectLevel, Double)] = [(.low, 2.4), (.middle, 4.5), (.high, 6.5)]
+        for (bass, wanted) in levels {
             let output = try await render([(60, 1), (880, 1)], seconds: 2.2) { $0.effects.bass = bass }
             let change = { (from: Double) in 20 * log10(self.loudness(output, from: from) / self.loudness(usual, from: from)) }
             print("MEASURE 低音 \(bass): 低い音 \(change(0.4))dB、高い音 \(change(1.5))dB、最大 \(output.map(abs).max() ?? 0)")

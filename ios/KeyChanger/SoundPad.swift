@@ -51,6 +51,7 @@ struct SoundPad<Model: Playback>: View {
             }
             GeometryReader { geometry in
                 let half = CGSize(width: max((geometry.size.width - thumb) / 2, 1), height: max((geometry.size.height - thumb) / 2, 1))
+                let place = CGSize(width: half.width * CGFloat(playback.point.x), height: -half.height * CGFloat(playback.point.y))
                 ZStack {
                     RoundedRectangle(cornerRadius: 14).fill(Theme.accentSoft)
                     lines(half)
@@ -60,7 +61,7 @@ struct SoundPad<Model: Playback>: View {
                         .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                         .frame(width: thumb, height: thumb)
                         .scaleEffect(isTouching ? 1.15 : 1)
-                        .offset(x: half.width * playback.point.x, y: -half.height * playback.point.y)
+                        .offset(place)
                 }
                 .contentShape(.rect)
                 .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
