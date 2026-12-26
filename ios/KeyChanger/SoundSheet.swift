@@ -19,6 +19,7 @@ struct SoundSheet<Model: Playback>: View {
         .tint(Theme.accent)
         .presentationDetents([.medium, .large])
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        .presentationContentInteraction(.scrolls)  // 中を送っても、画面いっぱいに広がらない(後ろの動画が隠れないように)
     }
 
     private var choices: some View {
