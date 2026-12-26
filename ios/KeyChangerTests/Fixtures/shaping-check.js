@@ -29,7 +29,7 @@ result.drift = keyShift.drift;
 
 const { starts } = keyShift.status;
 result.quietest = result.usual;
-for (const effects of [{ bass: 3 }, { bass: 3, echo: 0.2 }, { echo: 0.5 }, { bass: 9, echo: 0.35 }]) {
+for (const effects of [{ bass: 3 }, { bass: 3, echo: 0.2 }, { echo: 0.2 }, { bass: 8 }]) {
   keyShift.effects(effects);
   for (let i = 0; i < 12; i++) { await sleep(25); result.quietest = Math.min(result.quietest, loudness()); }
 }

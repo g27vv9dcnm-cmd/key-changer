@@ -227,7 +227,7 @@ final class DeliveryTests: XCTestCase {
             XCTAssertTrue(result.starts, "\(options): 低音を強くしても、変えた音にならない")
             XCTAssertEqual(result.hz, 440, accuracy: 1, "\(options): 高さまで変わった")
             XCTAssertLessThan(abs(result.drift), 0.08, "\(options): 映像とずれている")
-            XCTAssertGreaterThan(result.quietest, result.usual / 6, "\(options): 強さを変えると、音が途切れる")
+            XCTAssertGreaterThan(result.quietest, result.usual / 3, "\(options): 強さを変えると、音が途切れる")
             XCTAssertEqual(result.restarts, 0, "\(options): 強さを変えるたびに、鳴らし直している")
             if let hz = result.changedHz { XCTAssertEqual(hz, 440 * pow(2, 3 / 12.0), accuracy: 2, "\(options): キーも変えられない") }
             XCTAssertTrue(result.stops, "\(options): 全部やめても、元の音に戻らない")

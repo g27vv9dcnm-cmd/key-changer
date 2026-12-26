@@ -50,7 +50,8 @@ function soundShaper(context, exit) {
         wave[i] = (dull - low) * Math.min(t / 0.01, 1) * 10 ** (-3 * t / LONG);
         power += wave[i] ** 2;
       }
-      for (let i = 0; i < wave.length; i++) wave[i] /= Math.sqrt(power); // 響きの大きさを、元の音と同じにそろえる
+      // 響きの大きさを、元の音と同じにそろえる。低い音と高い音は弱くしてあるので、声や楽器の高さ(250〜4000Hz)で比べて 1.65 倍になる分も引く
+      for (let i = 0; i < wave.length; i++) wave[i] /= Math.sqrt(power) * 1.65;
     }
     return buffer;
   }
