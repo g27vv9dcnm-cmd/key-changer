@@ -319,3 +319,9 @@ tests = [
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects",
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 測っている途中で動画がひとりでに止まると、テストが永久に待ち続け、残りのテストが 1 つも動かないまま 40 分の時間切れになる(6 回目の検査、iOS 26 の部品のテスト)"
+cause = "「再生位置が決めた所に来るまで待つ」くり返しに、上限がなかった。180 秒で待つのをやめ、動画の様子(止まった所・届いているデータの範囲など)を書いて、そのテストだけを落とすようにした。動画が止まった原因は、まだ分からない(iOS 27 でも 1 回。アプリは止めていない)。次に起きたら、この記録で調べる"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testGivesUpWhenCheckNeverEnds"]

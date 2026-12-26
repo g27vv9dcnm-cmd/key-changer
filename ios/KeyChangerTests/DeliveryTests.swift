@@ -379,6 +379,17 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 測るプログラムがいつまでも終わらないときは、待つのをやめて、動画の様子を書いて落とすこと(ほかのテストまで巻きぞえにしない)
+    func testGivesUpWhenCheckNeverEnds() async throws {
+        try await page.open("https://media.test/play?how=mse&src=/media/mixed.mp4")
+        do {
+            _ = try await page.run("await new Promise(() => {});", in: PageScript.page, within: 1)
+            XCTFail("終わらないプログラムを、待つのをやめない")
+        } catch let problem as TestPage.TookTooLong {
+            XCTAssertTrue(problem.description.contains("届いた所"), "動画の様子が書かれていない: \(problem)")
+        }
+    }
+
     /// 曲の途中で、決めた時刻にキーが変わること。変わり目で音が途切れず、前に戻せば、前のキーに戻ること
     func testChangesKeyInTheMiddleOfSong() async throws {
         struct Pass: Decodable { let rate, quietest: Double; let restarts: Int; let seen: [[Double]] }

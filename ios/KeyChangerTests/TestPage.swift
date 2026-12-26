@@ -15,6 +15,11 @@ final class TestPage {
           content="script-src 'self'; worker-src 'self'; require-trusted-types-for 'script'"><body><video playsinline></video>
         """
 
+    /// 動画の様子を 1 行にしたもの(届いているデータの範囲も入れる。iPhone は、メモリが足りないと、届いたデータを捨てることがある)
+    private static let videoState = """
+        const describe = v => `${v.currentTime.toFixed(2)} 秒 / 長さ ${v.duration} / paused ${v.paused} / ended ${v.ended} / seeking ${v.seeking} / 準備 ${v.readyState} / 通信 ${v.networkState} / エラー ${v.error?.message ?? "なし"} / 画面 ${document.visibilityState} / 届いた所 ${Array.from({ length: v.buffered.length }, (_, i) => `${v.buffered.start(i).toFixed(2)}〜${v.buffered.end(i).toFixed(2)}`).join("、") || "なし"}`;
+        """
+
     /// 誰も pause() を呼んでいないのに動画が止まったら、その所を <html data-paused-alone> に残す。落ちたときに原因を探すための記録で、合否には使わない
     private static let notesPauseCalls = """
         {
@@ -26,11 +31,14 @@ final class TestPage {
         }
         """
     private static let notesPauses = """
-        document.addEventListener("pause", ({ target }) => {
-          const notes = document.documentElement.dataset;
-          if (!notes.pauseCalled && !target.ended && target.readyState) notes.pausedAlone = `${target.currentTime.toFixed(2)} 秒(準備 ${target.readyState}、画面 ${document.visibilityState})`;
-          delete notes.pauseCalled;
-        }, true);
+        {
+          \(videoState)
+          document.addEventListener("pause", ({ target }) => {
+            const notes = document.documentElement.dataset;
+            if (!notes.pauseCalled && !target.ended && target.readyState) notes.pausedAlone = describe(target);
+            delete notes.pauseCalled;
+          }, true);
+        }
         """
 
     init() throws {
@@ -75,12 +83,57 @@ final class TestPage {
 
     /// 読み込みを待つ。組み込めていなければ、原因の分かる形で失敗させる
     private func waitUntilInstalled() async throws {
-        while view.isLoading { try await Task.sleep(for: .milliseconds(100)) }
+        let limit = Date.now + 60
+        while view.isLoading {
+            guard Date.now < limit else { throw TookTooLong(what: "ページを開き終わらない: \(view.url?.absoluteString ?? "")") }
+            try await Task.sleep(for: .milliseconds(100))
+        }
         for world in [PageScript.page, PageScript.apart] {
             let problem = try await view.callAsyncJavaScript("""
                 return globalThis.keyShift ? "" : globalThis.scriptErrors?.join(" / ") || "組み込まれていない: " + location.href;
                 """, contentWorld: world) as? String
             XCTAssertEqual(problem, "")
+        }
+    }
+
+    /// いつまでも終わらないときに、様子を書いて、そのテストだけを落とすための理由。
+    /// 上限がないと、残りのテストが 1 つも動かないまま、検査の仕事が時間切れになる
+    struct TookTooLong: Error, CustomStringConvertible {
+        let what: String
+        var description: String { what }
+    }
+    /// 返事は 1 回だけ受け取る。間に合わなかった返事は捨てる(使うのは、いつも画面を動かす係の中だけ)
+    private final class Reply: @unchecked Sendable {
+        private var done: CheckedContinuation<String?, Error>?
+        init(_ done: CheckedContinuation<String?, Error>) { self.done = done }
+        func finish(_ result: Result<String?, Error>) {
+            done?.resume(with: result)
+            done = nil
+        }
+    }
+
+    /// ページの中でプログラムを動かし、文の返事を待つ。決めた秒数で終わらなければ、待つのをやめて、動画の様子を書いて落とす。
+    /// 様子を尋ねても返事がなければ、ページそのものが固まっている(プログラムの、終わらないくり返しなど)
+    func run(_ source: String, _ arguments: [String: Any] = [:], in world: WKContentWorld, within seconds: Double) async throws -> String? {
+        do {
+            return try await answer(source, arguments, in: world, within: seconds)
+        } catch let problem as TookTooLong {
+            let state = try? await answer("""
+                \(Self.videoState)
+                return [...document.querySelectorAll("video, audio")].map(describe).join(" | ") + " " + JSON.stringify(globalThis.keyShift?.status ?? null);
+                """, [:], in: world, within: 5)
+            throw TookTooLong(what: "\(problem)。\(state ?? "ページが、何を尋ねても返事をしない")")
+        }
+    }
+    private func answer(_ source: String, _ arguments: [String: Any], in world: WKContentWorld, within seconds: Double) async throws -> String? {
+        try await withCheckedThrowingContinuation { done in
+            let reply = Reply(done)
+            view.callAsyncJavaScript(source, arguments: arguments, in: nil, in: world) { result in
+                reply.finish(result.map { $0 as? String })
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                reply.finish(.failure(TookTooLong(what: "\(Int(seconds)) 秒たっても、測り終わらない")))
+            }
         }
     }
 
@@ -94,12 +147,12 @@ final class TestPage {
             DecoderWatch.shared.start()
             var text: String?, problem: Error?
             do {
-                text = try await view.callAsyncJavaScript(source, arguments: arguments, contentWorld: world) as? String
+                text = try await run(source, arguments, in: world, within: 180)
             } catch {
                 problem = error
             }
             let wasStuck = await DecoderWatch.shared.stop()
-            let pausedAlone = try? await view.callAsyncJavaScript("return document.documentElement.dataset.pausedAlone ?? ''", contentWorld: world) as? String
+            let pausedAlone = try? await answer("return document.documentElement.dataset.pausedAlone ?? ''", [:], in: world, within: 5)
             print("MEASURE", text ?? "\(String(describing: problem))", sounds, playings.map { "\($0.isPlaying) \($0.song)" },
                   pausedAlone.map { $0.isEmpty ? "" : "誰も止めていないのに、動画が止まった: \($0)" } ?? "")
             if wasStuck, triesLeft > 0, let again = reopen {
