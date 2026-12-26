@@ -131,6 +131,8 @@ class Pieces {
   endOf(piece) { return piece.to + (piece.extra ?? 0); }
   // 前の切れがないまま波に戻した切れ(isBare)は、頭の音が乱れる。前の切れが手に入ったら、もう一度波に戻させる(isRough: まだ乱れたまま)
   redo(piece) { if (piece?.isBare) Object.assign(piece, { isBare: false, isRough: true, sound: null }); }
+  // この切れを波に戻している間に、次の切れのデータを取りに行っておく。初めから手元にあるときは、することがない(FarPieces を参照)
+  fetchNext(piece) {}
 }
 
 // 細切れで届く、1本の音の流れ。好きな所で区切って渡されるので、つなぎ直して1切れずつにする。

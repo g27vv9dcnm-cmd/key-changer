@@ -384,3 +384,12 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
   "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
 ]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 動画や音声のファイルを開くページで、通信の返事が 1 回だけ 1 秒ほど遅れると、キーを変えて鳴り始めたすぐあとに、変えた音が一瞬途切れる(8 回目の検査で iOS 27 に 1 回。0.3 から)"
+cause = "次の分のデータを、波に戻す直前になってから頼んでいた。返事が 0.6 秒遅れただけで、作っておいた分が先になくなる。手元で返事を 0.8 秒遅らせると 9 回中 9 回途切れ、検査の記録と同じ数字になった。今の分を波に戻している間に、次の分を取りに行っておくようにして、9 回中 9 回途切れなくなった。取りに行くデータは、いちばん先の 1 つ分だけ増える"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenOneReplyIsLate",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow",
+]

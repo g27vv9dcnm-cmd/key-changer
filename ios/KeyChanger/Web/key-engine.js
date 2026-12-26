@@ -72,6 +72,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   let decoder = null;
   const toWave = async (track, piece) => {
     const data = await track.encoded(piece);
+    track.fetchNext(piece);
     if (!data) return null;
     const ask = bytes => (decoder ??= new OfflineAudioContext(2, 1, RATE)).decodeAudioData(bytes.buffer);
     const timers = [], later = (ms, act) => new Promise((done, fail) => { timers.push(setTimeout(() => act().then(done, fail), ms)); });

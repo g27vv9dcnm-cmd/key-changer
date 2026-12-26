@@ -26,7 +26,7 @@ enum PageScript {
     ]
 
     /// ページの中のページ(埋め込みの動画など)にも入れる。どこからの知らせかは WKFrameInfo で分かる。
-    static func install(in controller: WKUserContentController, loader: MediaLoader,
+    static func install(in controller: WKUserContentController, loader: any WKScriptMessageHandlerWithReply,
                         onSound: @escaping @MainActor (Sound, WKFrameInfo) -> Void,
                         onPlaying: @escaping @MainActor (Playing, WKFrameInfo) -> Void) {
         for (world, files) in parts {

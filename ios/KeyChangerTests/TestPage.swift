@@ -6,6 +6,7 @@ import XCTest
 @MainActor
 final class TestPage {
     let view: WKWebView
+    let loader = LateLoader()
     private(set) var sounds: [PageScript.Sound] = []
     private(set) var playings: [PageScript.Playing] = []
 
@@ -57,7 +58,7 @@ final class TestPage {
             config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         }
         view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
-        PageScript.install(in: config.userContentController, loader: MediaLoader()) { [weak self] sound, frame in
+        PageScript.install(in: config.userContentController, loader: loader) { [weak self] sound, frame in
             if frame.isMainFrame { self?.sounds.append(sound) }
         } onPlaying: { [weak self] playing, frame in
             if frame.isMainFrame { self?.playings.append(playing) }
@@ -74,6 +75,7 @@ final class TestPage {
 
     func open(_ url: String) async throws {
         await DecoderWatch.shared.waitUntilAnswers()
+        loader.startOver()
         view.load(URLRequest(url: try XCTUnwrap(URL(string: url))))
         try await waitUntilInstalled()
         reopen = { try await $0.open(url) }
@@ -178,6 +180,30 @@ final class TestPage {
     /// 細切れで届く音の見本
     static func tone() throws -> String {
         try Data(contentsOf: fixture("tone-fragmented", "mp4")).base64EncodedString()
+    }
+}
+
+/// アプリと同じようにデータを取りに行き、ページを開くたびに 1 回だけ、決めた分の返事を遅らせる(通信のゆらぎをまねる)
+@MainActor
+final class LateLoader: NSObject, WKScriptMessageHandlerWithReply {
+    /// どのファイルの、何バイト目から後ろを頼まれたら、何秒遅らせるか
+    var late: (file: String, from: Int, seconds: Double)?
+    private(set) var wasLate = false
+    private let loader = MediaLoader()
+
+    func startOver() { wasLate = false }
+
+    func userContentController(_ controller: WKUserContentController,
+                               didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        let body = message.body as? [String: Any], url = body?["url"] as? String ?? "", from = body?["from"] as? Int ?? 0
+        var wait = 0.0
+        if let late, !wasLate, url.hasSuffix(late.file), from >= late.from {
+            wasLate = true
+            wait = late.seconds
+        }
+        let reply = await loader.userContentController(controller, didReceive: message)
+        if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        return reply
     }
 }
 

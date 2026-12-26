@@ -4,6 +4,14 @@
 // 通信して取ってくる切れの一覧
 class FarPieces extends Pieces {
   get isLoading() { return RemoteFile.waiting > 0; }
+  // 要るときになってから頼むと、返事が 1 回だけ 1 秒ほど遅れただけで、間に合わずに音が途切れる。
+  // 先に頼んだ分に失敗しても、ここでは何もしない。使うときに、もう一度頼む
+  fetchNext(piece) {
+    const next = this.pieces[this.pieces.indexOf(piece) + 1];
+    if (next && !next.sound) this.fetch(next).catch(() => {});
+  }
+  // 切れのデータを取りに行き、すぐ使えるように覚えておく
+  async fetch(piece) {}
 }
 
 const letters = (data, from, count) => String.fromCharCode(...data.subarray(from, from + count));
@@ -88,14 +96,16 @@ class SampleTrack extends FarPieces {
     this.pieces = cut(count, i => ticks[i] / init.timescale + shift);
     file.ahead = sizes.reduce((sum, s) => sum + s, 0) > file.size / 2 ? 8 : 1; // ほとんどが音なら、先の分もまとめて取る
   }
-  async encoded({ first, last }) {
-    first = Math.max(first - LEAD, 0);
+  async fetch({ first, last }) {
     const runs = []; // 続いている所は、まとめて取る
-    for (let i = first; i < last; i++) {
+    for (let i = Math.max(first - LEAD, 0); i < last; i++) {
       if (runs.at(-1)?.[1] === this.places[i]) runs.at(-1)[1] += this.sizes[i];
       else runs.push([this.places[i], this.places[i] + this.sizes[i]]);
     }
-    const bytes = join(await Promise.all(runs.map(([from, to]) => this.file.read(from, to))));
+    return join(await Promise.all(runs.map(([from, to]) => this.file.read(from, to))));
+  }
+  async encoded(piece) {
+    const first = Math.max(piece.first - LEAD, 0), last = piece.last, bytes = await this.fetch(piece);
     const durations = Array.from({ length: last - first }, (_, i) => this.ticks[first + i + 1] - this.ticks[first + i]);
     return pack(this.init, [{ sizes: this.sizes.subarray(first, last), durations, bytes }]);
   }
@@ -154,10 +164,13 @@ class SteadyMp3 extends FarPieces {
     Object.assign(this, { file, start, frame, count });
     file.ahead = 8;
   }
+  range(piece) { return { first: Math.max(piece.first - LEAD, 0), last: Math.min(piece.last + 1, this.count) }; }
+  async fetch(piece) {
+    const { first, last } = this.range(piece), from = Math.max(this.start + Math.floor(first * this.frame.exact) - 1, this.start);
+    return this.file.read(from, this.start + Math.ceil(last * this.frame.exact) + 1);
+  }
   async encoded(piece) {
-    const first = Math.max(piece.first - LEAD, 0), last = Math.min(piece.last + 1, this.count);
-    const from = Math.max(this.start + Math.floor(first * this.frame.exact) - 1, this.start);
-    const data = await this.file.read(from, this.start + Math.ceil(last * this.frame.exact) + 1);
+    const { first, last } = this.range(piece), data = await this.fetch(piece);
     const at = mp3Start(data, 0, this.frame.exact);
     if (at < 0) {
       if (first === 0) throw new Error('mp3 の切れ目が見つかりません');
@@ -254,6 +267,20 @@ class HlsTrack extends FarPieces {
     this.maps = new Map();
     this.keys = new Map();
     this.starts = new Map(); // つながった一続き(group)ごとの、時計の始まり
+    this.coming = null;      // 先に取りに行った切れと、そのデータ。1 つだけ覚えておく
+  }
+
+  async fetch(piece) {
+    if (this.coming?.piece === piece) return;
+    const coming = this.coming = { piece, data: this.data(piece) };
+    try { await coming.data; } catch { if (this.coming === coming) this.coming = null; }
+  }
+  // 先に取りに行ってあれば、それを使う
+  take(piece) {
+    const { coming } = this;
+    if (coming?.piece !== piece) return this.data(piece);
+    this.coming = null;
+    return coming.data;
   }
 
   async data({ url, bytes, key, number }) {
@@ -271,9 +298,9 @@ class HlsTrack extends FarPieces {
     if (piece.map) {
       const name = JSON.stringify(piece.map);
       if (!this.maps.has(name)) this.maps.set(name, this.data({ ...piece.map, key: null }).then(data => { const track = new Track(); track.append(data); return track.init; }));
-      return readMp4Segment(await this.maps.get(name), await this.data(piece));
+      return readMp4Segment(await this.maps.get(name), await this.take(piece));
     }
-    return readSegment(await this.data(piece));
+    return readSegment(await this.take(piece));
   }
 
   async encoded(piece) {

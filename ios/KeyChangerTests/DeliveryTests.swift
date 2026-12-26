@@ -178,6 +178,25 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 通信の返事が 1 回だけ遅れても、キーを変えたあとの音が途切れない(次の分を、要る前に取りに行っておく)
+    func testStartsWithoutGapWhenOneReplyIsLate() async throws {
+        struct Result: Decodable { let startTook, quietest, pace: Double?; let gaps: Int? }
+        // 遅らせるのは、曲の 4 秒あたりからの分。1 つのファイルでは 65536 バイト目から、HLS では 3 つ目のファイルに入っている
+        for (options, file, from) in [("src=/media/head.mp4", "head.mp4", 65536), ("src=/media/ts/index.m3u8", "ts/s2.ts", 0)] {
+            page.loader.late = (file, from, 0.8)
+            var result: Result, tries = 0
+            repeat { // Mac が忙しくて、まねたい遅さ(0.45)よりずっと遅かった回は、測り直す(3 回まで。合格の条件は同じ)
+                try await page.open("https://media.test/play?" + options)
+                result = try await page.measure("slow-start-check", in: PageScript.apart)
+                tries += 1
+            } while (result.pace ?? 0) > 0.6 && tries < 3
+            XCTAssertTrue(page.loader.wasLate, "\(options): 遅らせる分を、頼んでいない")
+            XCTAssertNotNil(result.startTook, "\(options): 変えた音が鳴らない")
+            XCTAssertEqual(result.gaps, 0, "\(options): 鳴り始めたあと、変えた音が止まっている")
+            XCTAssertGreaterThan(try XCTUnwrap(result.quietest, options), 0.5, "\(options): 返事が 1 回遅れただけで、音が途切れている")
+        }
+    }
+
     /// 細切れの音が、前の切れと少し重なって届いても、重なった所だけが入れ替わり、音の欠ける所ができない
     func testKeepsSoundWhenPiecesOverlap() async throws {
         struct Seen: Decodable { let pieces: Int; let hole, overlap, length: Double }
