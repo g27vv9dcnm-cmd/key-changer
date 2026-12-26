@@ -76,10 +76,10 @@ enum EffectLevel: Int, Codable, CaseIterable {
 }
 
 extension SoundEffects {
-    /// 前の版が書いた記録も読めるように、どの項目も、なくてもよいことにする
+    /// 前の版が書いた記録も読めるように、どの項目も、なくても、読めなくてもよいことにする
     init(from decoder: Decoder) throws {
         let saved = try decoder.container(keyedBy: CodingKeys.self)
-        isLinked = try saved.decodeIfPresent(Bool.self, forKey: .isLinked) ?? false
+        isLinked = (try? saved.decode(Bool.self, forKey: .isLinked)) ?? false
         keepsVoice = (try? saved.decode(Bool.self, forKey: .keepsVoice)) ?? false
         quietVoice = (try? saved.decode(EffectLevel.self, forKey: .quietVoice)) ?? .off
         bass = (try? saved.decode(EffectLevel.self, forKey: .bass)) ?? .off

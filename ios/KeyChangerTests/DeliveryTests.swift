@@ -263,6 +263,22 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 効果を全部重ねても、大きく作った曲の音が割れず、途切れず、映像とずれないこと。作るのが、鳴らすのに間に合うこと
+    func testAllEffectsTogether() async throws {
+        struct Result: Decodable { let peak, quietest, usual, hz, busy: Double; let drift: Double?; let restarts: Int; let stops: Bool }
+        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("all-effects-check", in: world)
+            XCTAssertLessThanOrEqual(result.peak, 1, "\(options): 音が割れる")
+            XCTAssertGreaterThan(result.quietest, result.usual / 3, "\(options): 音が途切れる")
+            XCTAssertEqual(result.restarts, 0, "\(options): 途中で鳴らし直している")
+            XCTAssertLessThan(abs(try XCTUnwrap(result.drift)), 0.08, "\(options): 映像とずれている")
+            XCTAssertEqual(result.hz, 700 * pow(2, 5 / 12.0), accuracy: 12, "\(options): 途中で変えたあとの高さ")
+            XCTAssertLessThan(result.busy, 0.7, "\(options): 音を作るのが、鳴らすのに間に合わなくなる")
+            XCTAssertTrue(result.stops, "\(options): 全部やめても、元の音に戻らない")
+        }
+    }
+
     /// 曲の途中で、決めた時刻にキーが変わること。変わり目で音が途切れず、前に戻せば、前のキーに戻ること
     func testChangesKeyInTheMiddleOfSong() async throws {
         struct Pass: Decodable { let rate, quietest: Double; let restarts: Int; let seen: [[Double]] }

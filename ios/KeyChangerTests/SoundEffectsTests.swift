@@ -183,6 +183,9 @@ final class SoundEffectsTests: XCTestCase {
         XCTAssertEqual(unknown.bass, .off, "知らない強さは、切ったことにする")
         XCTAssertFalse(unknown.keepsVoice, "書いてなければ、使わない")
         XCTAssertTrue(unknown.isLinked, "ほかの項目まで捨てている")
+        let strange = try JSONDecoder().decode(SoundEffects.self, from: Data(#"{"isLinked":"x","keepsVoice":1,"quietVoice":2}"#.utf8))
+        XCTAssertFalse(strange.isLinked)
+        XCTAssertEqual(strange.quietVoice, .middle)
         var all = SoundEffects()
         all.isLinked = true
         all.keepsVoice = true

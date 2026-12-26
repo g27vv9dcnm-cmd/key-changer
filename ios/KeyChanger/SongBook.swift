@@ -33,7 +33,7 @@ extension SavedSong {
         source = try saved.decode(Source.self, forKey: .source)
         key = try saved.decode(KeyChange.self, forKey: .key)
         speed = try saved.decode(Speed.self, forKey: .speed)
-        effects = try saved.decodeIfPresent(SoundEffects.self, forKey: .effects) ?? SoundEffects()
+        effects = (try? saved.decode(SoundEffects.self, forKey: .effects)) ?? SoundEffects()
         repeatMode = try saved.decode(Repeat.self, forKey: .repeatMode)
         lastUsed = try saved.decode(Date.self, forKey: .lastUsed)
         isFavorite = try saved.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
