@@ -46,9 +46,11 @@ struct BrowserView: View {
     // MARK: - 上の欄
 
     /// 打っている間は「開く」だけにして、欄を広く使う
+    private var showsPageButtons: Bool { page.isOpen && !isTyping }
+
     private var addressRow: some View {
         HStack(spacing: 4) {
-            if page.isOpen && !isTyping {
+            if showsPageButtons {
                 iconButton("戻る", "chevron.left", isEnabled: page.canGoBack, action: page.goBack)
                 iconButton("進む", "chevron.right", isEnabled: page.canGoForward, action: page.goForward)
             }
@@ -64,20 +66,22 @@ struct BrowserView: View {
             }
             .background(Theme.card, in: .rect(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.track))
+            .padding(.leading, showsPageButtons ? 0 : 12)
             PasteButton(payloadType: String.self) { strings in
                 guard let pasted = strings.first else { return }
                 Task { @MainActor in open(pasted) }
             }
             .labelStyle(.iconOnly)
-            if isTyping || !page.isOpen {
+            if showsPageButtons {
+                menu
+            } else {
                 Button("開く") { open(text) }
                     .frame(minWidth: 44, minHeight: 44)
+                    .padding(.trailing, 12)
                     .disabled(text.isEmpty)
-            } else {
-                menu
             }
         }
-        .padding(.horizontal, page.isOpen && !isTyping ? 4 : 16)
+        .padding(.horizontal, 4) // 打つ前後で変えない。変えると、iOS 18 でメニューのボタンが、変わる前の位置に残る
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 

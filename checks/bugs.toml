@@ -142,3 +142,9 @@ date = 2026-12-26
 what = "iPhone版: 5秒戻る・進むのあと、音が一瞬二重になる"
 cause = "位置を移したすぐあとは「再生中」でも動画の時計が止まっていることがある。その間に鳴らし始め、動き出してから何度も合わせ直していた"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundStartsOnceAfterSkip"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: iOS 18 で、ページのメニューのボタンが右へ 12 ずれ、押しても開かない(配る前に見つけた)"
+cause = "上の欄に打ち終わると、行の左右のすき間が 16 から 4 に変わる。iOS 18 では、メニューのボタンだけが、変わる前の位置に残る"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSearchesAndClearsSiteData"]
