@@ -5,9 +5,11 @@ import XCTest
 /// アプリは曲ごとに設定を覚えるので、テストごとに違う動画を開く。
 final class OpenPageTests: XCTestCase {
     private let app = XCUIApplication()
+    private var started = Date.now
 
     override func setUp() {
         continueAfterFailure = false
+        started = .now
         app.launch()
     }
 
@@ -557,8 +559,10 @@ final class OpenPageTests: XCTestCase {
         checkNoError()
     }
 
-    /// 画面の画像を、Mac 側のフォルダに残す(シミュレーターからは Mac のフォルダに書ける)
+    /// 画面の画像を、Mac 側のフォルダに残す(シミュレーターからは Mac のフォルダに書ける)。
+    /// 時間切れになったときに遅い所が分かるように、テストを始めてからの秒数も記録に出す。
     private func shoot(_ name: String) {
+        print("** \(name): \(Int(Date.now.timeIntervalSince(started))) 秒")
         guard let folder = ProcessInfo.processInfo.environment["SHOTS"] else { return }
         let url = URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url)

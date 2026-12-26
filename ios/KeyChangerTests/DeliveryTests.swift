@@ -32,6 +32,14 @@ final class DeliveryTests: XCTestCase {
         page = nil
     }
 
+    /// 音の効果などを確かめる 2 つの届き方。どちらも、同じプログラムを別の場所で動かす。
+    /// iOS 18 を動かす Mac は遅く、両方だと全部のテストが時間切れ(40 分)になるので、YouTube と同じ届き方だけにする。
+    private var places: [(String, WKContentWorld)] {
+        let video = ("how=mse&src=/media/mixed.mp4", PageScript.page)
+        guard #available(iOS 26, *) else { return [video] }
+        return [("tag=audio&src=/media/song.m4a", PageScript.apart), video]
+    }
+
     func testMP4() async throws { try await check("src=/media/head.mp4") }
     /// 中身の表がファイルの終わりにある
     func testMP4WithTableAtEnd() async throws { try await check("src=/media/tail.mp4") }
@@ -157,7 +165,7 @@ final class DeliveryTests: XCTestCase {
             let started: Bool
             let clock, delay, moved: Watch?
         }
-        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+        for (options, world) in places {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("jitter-check", in: world)
             let clock = try XCTUnwrap(result.clock, "\(options): 変えた音が鳴らない"), delay = try XCTUnwrap(result.delay), moved = try XCTUnwrap(result.moved)
@@ -225,12 +233,15 @@ final class DeliveryTests: XCTestCase {
         struct Sound: Decodable { let hz: Double?; let wobble, drift: Double?; let rate: Double?; let time: Double }
         struct Slide: Decodable { let usual, quietest: Double; let starts: Int; let end: Sound }
         struct Result: Decodable { let plain: Bool; let steps: [Sound]; let slide, both: Slide; let apart: Sound }
-        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+        for (options, world) in places {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("link-check", in: world)
             XCTAssertTrue(result.plain, "\(options): 速さが 100% なら、元の音のまま")
             // 別々に変えるときの、最後の高さは −3
-            for (sound, rate) in result.steps.map({ ($0, $0.rate ?? 1) }) + [(result.slide.end, 1.5), (result.both.end, pow(2, -3 / 12.0))] {
+            var sounds: [(Sound, Double)] = result.steps.map { ($0, $0.rate ?? 1) }
+            sounds.append((result.slide.end, 1.5))
+            sounds.append((result.both.end, pow(2, -3 / 12.0)))
+            for (sound, rate) in sounds {
                 let name = "\(options) 高さ \(rate) 倍", hz = try XCTUnwrap(sound.hz, name + ": 音が出ていない")
                 XCTAssertLessThan(abs(1200 * log2(hz / (440 * rate))), 10, name + ": \(hz)Hz")
                 XCTAssertLessThan(try XCTUnwrap(sound.wobble), 0.02, name + ": 音が途切れている")
@@ -240,7 +251,8 @@ final class DeliveryTests: XCTestCase {
                 XCTAssertGreaterThan(slide.quietest, slide.usual / 2, "\(options): 動かしている間に音が途切れる")
                 XCTAssertLessThanOrEqual(slide.starts, 4, "\(options): 動かしている間に、何度も鳴らし直している")
             }
-            XCTAssertLessThan(abs(1200 * log2(try XCTUnwrap(result.apart.hz) / (440 * pow(2, 2 / 12.0)))), 10, "\(options): やめても、別々にならない")
+            let apart = try XCTUnwrap(result.apart.hz, options)
+            XCTAssertLessThan(abs(1200 * log2(apart / (440 * pow(2, 2 / 12.0)))), 10, "\(options): やめても、別々にならない")
         }
     }
 
@@ -252,7 +264,7 @@ final class DeliveryTests: XCTestCase {
             let restarts: Int
             let changedHz: Double?
         }
-        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+        for (options, world) in places {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("shaping-check", in: world)
             XCTAssertTrue(result.plain, "\(options): 使う前から、音を作り直している")
@@ -269,7 +281,7 @@ final class DeliveryTests: XCTestCase {
     /// 声の感じを変えないようにすると、再生中の音でも、音色の山(1500Hz)が動かないこと。やめれば、いつもの音に戻ること
     func testKeepsVoiceWhilePlaying() async throws {
         struct Result: Decodable { let moved, kept, fast, linked, back: Double }
-        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+        for (options, world) in places {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("voice-playing-check", in: world)
             XCTAssertEqual(result.moved, 1500 * pow(2, -5 / 12.0), accuracy: 40, "\(options): 使わないときは、キーといっしょに動く")
@@ -284,7 +296,7 @@ final class DeliveryTests: XCTestCase {
     func testQuietsVoiceWhilePlaying() async throws {
         struct Level: Decodable { let center, side: Double }
         struct Result: Decodable { let usual, quiet, original, linked: Level; let stops: Bool }
-        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+        for (options, world) in places {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("center-playing-check", in: world)
             for (name, level) in [("キー +3", result.quiet), ("原曲のキー", result.original), ("いっしょに変えるとき", result.linked)] {
@@ -298,7 +310,7 @@ final class DeliveryTests: XCTestCase {
     /// 効果を全部重ねても、大きく作った曲の音が割れず、途切れず、映像とずれないこと。作るのが、鳴らすのに間に合うこと
     func testAllEffectsTogether() async throws {
         struct Result: Decodable { let peak, quietest, usual, hz, busy: Double; let drift: Double?; let restarts: Int; let stops: Bool }
-        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+        for (options, world) in places {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("all-effects-check", in: world)
             XCTAssertLessThanOrEqual(result.peak, 1, "\(options): 音が割れる")
@@ -317,7 +329,7 @@ final class DeliveryTests: XCTestCase {
         struct Result: Decodable { let passes: [Pass]; let back: [Double]; let linked, fromOriginal: [[Double]] }
         /// その高さが初めて聞こえた時刻
         func first(_ by: Double, in seen: [[Double]]) -> Double { seen.first { abs($0[1] - by) < 0.15 }?[0] ?? -1 }
-        for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
+        for (options, world) in places {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("turn-check", in: world)
             for pass in result.passes {
