@@ -10,15 +10,7 @@ const until = async (is, ms) => { for (const from = performance.now(); performan
 
 const decode = BaseAudioContext.prototype.decodeAudioData;
 let asks = 0, arrivedAt = null;
-// 波に戻す部品は、初めて使うときや、仮想の iPhone が忙しいときには、返事が何秒も遅れる。始めの切れでそうなると、アプリはゆとりを見て
-// 鳴らし始めるのを遅らせるので、まねたい場面にならない。このページから頼んで、3 回続けてすぐに返事が来るのを待ってから始める
-const file = await (await fetch(new URLSearchParams(location.search).get('src'))).arrayBuffer(), from = performance.now();
-result.replies = [];
-while (!(result.replies.length > 2 && result.replies.slice(-3).every(ms => ms < 400)) && performance.now() - from < 30000) {
-  const asked = performance.now();
-  await Promise.race([new OfflineAudioContext(2, 1, 44100).decodeAudioData(file.slice(0)), sleep(5000)]);
-  result.replies.push(Math.round(performance.now() - asked));
-}
+result.replies = await untilDecoderIsQuick(30000); // 始めの切れで返事が遅いと、まねたい場面にならない
 await media.play();
 // 初めて再生したときは、波に戻す部品の下準備に 1 回使う。それを数えないように、済むのを待ってから、頭に戻って始める
 await until(() => keyShift.status.warm, 2000);

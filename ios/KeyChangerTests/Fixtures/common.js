@@ -32,6 +32,18 @@ const findChange = async (media, hz) => {
 };
 const isExact = found => isSteady(found.changeLag) && found.changeGap < 0.05;
 
+// 波に戻す部品は、初めて使うときや、仮想の iPhone が忙しいときには、返事が何秒も遅れる。そうなると、アプリはゆとりを見て鳴らし始めるのを遅らせる。
+// このページから頼んで、3 回続けてすぐに返事が来るまで待つ(limit ミリ秒まで)。返すのは、返事にかかったミリ秒の並び
+const untilDecoderIsQuick = async limit => {
+  const file = await (await fetch(new URLSearchParams(location.search).get('src'))).arrayBuffer(), from = performance.now(), replies = [];
+  while (!(replies.length > 2 && replies.slice(-3).every(ms => ms < 400)) && performance.now() - from < limit) {
+    const asked = performance.now();
+    await Promise.race([new OfflineAudioContext(2, 1, 44100).decodeAudioData(file.slice(0)), new Promise(done => globalThis.setTimeout(done, 5000))]);
+    replies.push(Math.round(performance.now() - asked));
+  }
+  return replies;
+};
+
 // 始めの再生だけを見張る。仮想の iPhone では、動画の情報が 1 つも読み込まれないまま、再生が始まらないことがある(11 回目の検査の iOS 18)。
 // アプリはまだ何もしていない所なので、TestPage の measure が、この文を見て、ページを開き直す。
 // 情報が読み込まれているのに始まらないときは、アプリのせいかもしれないので、見張らない

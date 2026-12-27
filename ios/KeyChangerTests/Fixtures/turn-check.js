@@ -17,11 +17,12 @@ function sound() {
   return { by: 12 * Math.log2(hz / 440), size: Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length) };
 }
 // 忙しい Mac では、変わり目と関係なく、映像とのずれを合わせ直したり、鳴り始めが遅れたりすることがある。
-// そのときの記録は調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
+// そのときの記録は調べたいものではないので、音を波に戻す部品が落ち着くのを待って、6 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
 async function follow(from, to) {
   for (let tries = 1; ; tries++) {
-    const pass = { ...await followOnce(from, to), tries };
-    if (tries === 3 || pass.restarts === 0 && pass.seen[0]?.[0] < from + 1.2) return pass;
+    const pass = { ...await followOnce(from, to), tries, slowness: keyShift.status.slowness };
+    if (tries === 6 || pass.restarts === 0 && pass.seen[0]?.[0] < from + 1.2) return pass;
+    await untilDecoderIsQuick(15000);
   }
 }
 async function followOnce(from, to) {

@@ -506,3 +506,9 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenOneReplyIsLate",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、曲の途中でキーを変える所で、「鳴り始めが遅い」と出て落ちる(13 回目の検査で 1 本。2.3 秒までのところ 2.35 秒。ほかの回は 1.73〜1.85 秒)"
+cause = "見立て: すぐ前に、音を波に戻す部品が 2 回止まっていた。返事が遅い間は、アプリがゆとりを見て鳴らし始めを遅らせる(そう作ってある)。テストは、遅れた回を 3 回まで測り直す決まりだったが、待たずにすぐ測り直すので、3 回とも部品が遅いままだった。手元で部品の返事を 25 秒の間 0.75 秒ずつ遅らせると、同じように 3 回とも遅れて落ちる。測り直す前に、部品が 3 回続けてすぐ返事をするのを待ち、6 回まで測り直す(2.3 秒などの合格の条件は同じ)。いつも遅いなら、これまでどおり落ちる"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testChangesKeyInTheMiddleOfSong"]
