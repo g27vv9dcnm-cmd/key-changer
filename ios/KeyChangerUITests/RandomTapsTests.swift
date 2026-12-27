@@ -9,6 +9,8 @@ final class RandomTapsTests: XCTestCase {
     private var dice = Dice(seed: 0)
     private var history: [String] = []
     private var unreadable = 0
+    /// 前の操作が終わった時刻
+    private var lastStepAt = Date.distantPast
 
     override func setUp() {
         continueAfterFailure = false
@@ -60,6 +62,7 @@ final class RandomTapsTests: XCTestCase {
     // MARK: - 1 回の操作
 
     private func step() {
+        defer { lastStepAt = .now }
         guard let screen = readScreen() else { return }
         switch Int.random(in: 0..<100, using: &dice) {
         case 0..<4:
@@ -96,12 +99,26 @@ final class RandomTapsTests: XCTestCase {
         case .textField, .searchField:
             let text = Self.texts.randomElement(using: &dice)!
             note("文字を入れる「\(part.name)」 \(text)")
-            point(center).tap()
+            guard let field = settled(part) else { return }
+            point(field).tap()
             if keyboardStays() { app.typeText(text + "\n") }
         default:
             note("押す「\(part.name)」")
             point(center).tap()
         }
+    }
+
+    /// 前の操作(アドレスを入れる、リンクを押すなど)でページの移動が始まっていると、文字を入れる直前に、ページごと欄がなくなり、文字を入れられずに
+    /// 落ちる(16 回目の検査の iOS 18)。前の操作から 6 秒たって、ページが替わり終わってから、欄をもう一度探す。なくなっていたら nil
+    private func settled(_ part: Part) -> CGPoint? {
+        let rest = lastStepAt.addingTimeInterval(6).timeIntervalSinceNow
+        if rest > 0 { Thread.sleep(forTimeInterval: rest) }
+        guard let found = readScreen()?.first(where: { $0.kind == part.kind && $0.name == part.name }) else {
+            print("でたらめ操作 \(history.count) 回目: 文字を入れる前に、ページが替わって、欄がなくなった")
+            return nil
+        }
+        let frame = found.frame.intersection(app.frame)
+        return CGPoint(x: frame.midX, y: frame.midY)
     }
 
     /// キーボードが出て、そのまま残るか。欄を押したすぐあとにページが切り替わると、欄から外れて、キーボードが閉じていく。

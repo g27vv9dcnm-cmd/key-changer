@@ -563,3 +563,9 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 18 のでたらめ操作が、前の操作で始まったページの移動と重なると、文字を入れる所で「入れる欄が選ばれていない」と出て落ちる(16 回目の検査で 1 回。種 49。原因は記録と写真からの見立て)"
+cause = "ひとつ前の操作で「https://blog.test/」を開き、そのページが出る前に、まだ残っている前のページの検索の欄を押した。0.7 秒あけて見たときはキーボードがあったが、文字を入れる直前にページが替わり、欄ごとなくなったとみている。落ちたときの写真には、開き終わったブログと、閉じたキーボードが写っている。アプリは落ちていない。文字を入れるときだけ、前の操作から 6 秒たって、ページが替わり終わってから、欄をもう一度探して押す。欄がなくなっていたら、記録に残して次の操作へ進む。Swift なので手元では動かせず、Mac で確かめる"
+tests = ["ios/KeyChangerUITests/RandomTapsTests.swift::RandomTapsTests.testNewOrderEveryTime"]
