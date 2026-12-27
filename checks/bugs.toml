@@ -441,3 +441,12 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testWaitsQuietlyUntilVideoStartsMoving",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、「止めても音が残っている」と出て落ちる(10 回目の検査で 1 本。4 回目の iOS 18 でも 1 本)"
+cause = "動画を止めた直後に、仮想の iPhone のページが 0.4 秒以上固まった。その間は、止めたことがアプリのプログラムに届かず、音の時計だけが進む。測るプログラムは、音の時計で 0.4 秒待つので、動き出した瞬間、まだ止める番が来ていないうちに測っていた。固まった回だけ、動き出してからもう一度待つようにした。手元で 0.6 秒固まらせると、直す前は同じ大きさの音(0.363)が残り、直したあとは 0。止めても音を止めないように書き換えたアプリは、直したあとも落ちる"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSWithSeparateSound",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+]

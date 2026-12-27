@@ -34,6 +34,18 @@ const measure = () => {
 };
 // 忙しい Mac では、音の出口の時計が、本当の時間より遅れて進むことがある。測る波がたまるのは、出口の時計で待つ
 const listen = seconds => { const { context } = meter, from = context.currentTime; return until(() => context.currentTime - from >= seconds, 10000); };
+// ページが固まっている間は、動画を止めたことも、元のキーに戻したことも、アプリのプログラムに届かないまま、音の時計だけが進む。
+// 固まったすぐあとに測ると、まだ止める番が来ていないだけの音を測ってしまう。固まった回は、動き出してから、もう一度待つ(3 回まで)。
+// 返すのは、待つ間にページが固まった長さ(ミリ秒)。落ちたときに原因を探すための記録
+const listenAwake = async seconds => {
+  for (const { context } = meter, freezes = []; ;) {
+    const from = context.currentTime;
+    let seen = performance.now(), longest = 0;
+    await until(() => { const now = performance.now(); longest = Math.max(longest, now - seen); seen = now; return context.currentTime - from >= seconds; }, 10000);
+    freezes.push(Math.round(longest));
+    if (longest < 100 || freezes.length === 3) return freezes;
+  }
+};
 for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]]) {
   // 遅い Mac では、測っている 0.4 秒の間に、動画に合わせ直すこと、曲が終わること、音の高さが変わる 6 秒の所を通ることがある。
   // 音の時計が止まることもある(common.js)。そのときの乱れは調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
@@ -68,11 +80,12 @@ for (let tries = 1; tries <= 3; tries++) { // 鳴り始めが遅くて、もう 
 }
 
 media.pause();
-await listen(0.4);
+result.freezes = [await listenAwake(0.4)];
+result.pausedAt = `paused=${media.paused} time=${media.currentTime}`;
 result.peakWhenPaused = measure().peak;
 await play();
 keyShift.set(0);
-await listen(0.6);
+result.freezes.push(await listenAwake(0.6));
 result.after = { reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null, peak: measure().peak };
 result.status = keyShift.status;
 return JSON.stringify(result);
