@@ -23,7 +23,10 @@ final class MediaLoader: NSObject, WKScriptMessageHandlerWithReply {
     nonisolated static let mostWhole = 50 << 20, mostUnknown = 4 << 20
 
     private let cookies: HTTPCookieStorage?
-    private let session: URLSession
+    /// ふだん使うつながりと、その返事が来ないときに使う、別のつながり
+    private var session: URLSession, spare: URLSession
+    /// 返事が届き始めている頼みごと
+    private var arriving: Set<String> = []
 
     init(configuration: URLSessionConfiguration = .ephemeral) {
         configuration.httpMaximumConnectionsPerHost = 4
@@ -32,6 +35,7 @@ final class MediaLoader: NSObject, WKScriptMessageHandlerWithReply {
         configuration.urlCache = nil  // 受け取ったデータは、使う側(remote-file.js)が少しの間だけ覚えておく
         cookies = configuration.httpCookieStorage
         session = URLSession(configuration: configuration)
+        spare = URLSession(configuration: configuration)
     }
 
     func userContentController(_ controller: WKUserContentController,
@@ -41,7 +45,8 @@ final class MediaLoader: NSObject, WKScriptMessageHandlerWithReply {
               from >= 0, to > from, to - from <= Self.most else { return (nil, "頼み方が正しくありません") }
         if let store = message.webView?.configuration.websiteDataStore.httpCookieStore { keep(await store.allCookies()) }
         do {
-            let piece = try await load(url, from..<to, page: message.frameInfo.request.url, agent: body["agent"] as? String)
+            let piece = try await load(url, from..<to, page: message.frameInfo.request.url, agent: body["agent"] as? String,
+                                       again: body["again"] as? Bool ?? false)
             return (["data": piece.data.base64EncodedString(), "from": piece.from, "total": piece.total] as [String: Any], nil)
         } catch {
             return (nil, error.localizedDescription)
@@ -54,17 +59,26 @@ final class MediaLoader: NSObject, WKScriptMessageHandlerWithReply {
         for cookie in fresh { cookies?.setCookie(cookie) }
     }
 
-    func load(_ url: URL, _ range: Range<Int>, page: URL?, agent: String?) async throws -> Piece {
+    /// again は、同じことを頼んだのに返事が来ないとき。つながりが切れているのかもしれないので、別のつながりで頼み、受け取れたら、これからはそちらを使う。
+    /// 遅いだけで届き始めているなら、同じものを二重に受け取らないように断る
+    func load(_ url: URL, _ range: Range<Int>, page: URL?, agent: String?, again: Bool = false) async throws -> Piece {
         guard Self.isAllowed(url) else { throw Refused(reason: "この場所からは取れません") }
+        let name = "\(range) \(url)"
+        if again, arriving.contains(name) { throw Refused(reason: "もう届き始めています") }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")  // 圧縮されると、場所がずれる
         if let agent { request.setValue(agent, forHTTPHeaderField: "User-Agent") }
         if let referer = Self.referer(from: page, to: url) { request.setValue(referer, forHTTPHeaderField: "Referer") }
-        return try await Self.receive(request, by: session)
+        let used = again ? spare : session
+        defer { arriving.remove(name) }
+        let piece = try await Self.receive(request, by: used) { self.arriving.insert(name) }
+        if again, used !== session { (session, spare) = (used, session) }
+        return piece
     }
 
-    private nonisolated static func receive(_ request: URLRequest, by session: URLSession) async throws -> Piece {
+    private nonisolated static func receive(_ request: URLRequest, by session: URLSession,
+                                            started: @MainActor @Sendable () -> Void) async throws -> Piece {
         let (bytes, response) = try await session.bytes(for: request, delegate: RedirectGuard())
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 || http.statusCode == 206 else {
@@ -75,6 +89,7 @@ final class MediaLoader: NSObject, WKScriptMessageHandlerWithReply {
            kind.hasSuffix("html") || kind.hasSuffix("json") || kind.hasSuffix("javascript") || kind == "text/css" {
             throw Refused(reason: "音のデータではありません(\(kind))")
         }
+        await started()
         var from = 0, total: Int?
         if http.statusCode == 206 {
             guard let found = http.value(forHTTPHeaderField: "Content-Range")?.wholeMatch(of: /bytes (\d+)-\d+\/(\d+)/),

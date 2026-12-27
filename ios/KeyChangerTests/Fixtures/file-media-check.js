@@ -32,20 +32,34 @@ const measure = () => {
   // 音が途切れたり、つなぎ目で雑音が出たりすると、波の間隔が乱れる
   return { hz: meter.context.sampleRate / mean, wobble: Math.max(...gaps.map(g => Math.abs(g / mean - 1))), peak };
 };
+// 忙しい Mac では、音の出口の時計が、本当の時間より遅れて進むことがある。測る波がたまるのは、出口の時計で待つ
+const listen = seconds => { const { context } = meter, from = context.currentTime; return until(() => context.currentTime - from >= seconds, 10000); };
+// ページが固まっている間は、動画を止めたことも、元のキーに戻したことも、アプリのプログラムに届かないまま、音の時計だけが進む。
+// 固まったすぐあとに測ると、まだ止める番が来ていないだけの音を測ってしまう。固まった回は、動き出してから、もう一度待つ(3 回まで)。
+// 返すのは、待つ間にページが固まった長さ(ミリ秒)。落ちたときに原因を探すための記録
+const listenAwake = async seconds => {
+  for (const { context } = meter, freezes = []; ;) {
+    const from = context.currentTime;
+    let seen = performance.now(), longest = 0;
+    await until(() => { const now = performance.now(); longest = Math.max(longest, now - seen); seen = now; return context.currentTime - from >= seconds; }, 10000);
+    freezes.push(Math.round(longest));
+    if (longest < 100 || freezes.length === 3) return freezes;
+  }
+};
 for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]]) {
   // 遅い Mac では、測っている 0.4 秒の間に、動画に合わせ直すこと、曲が終わること、音の高さが変わる 6 秒の所を通ることがある。
-  // そのときの乱れは調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
+  // 音の時計が止まることもある(common.js)。そのときの乱れは調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
   for (let tries = 1, isClean = false; tries <= 3 && !isClean; tries++) {
     media.playbackRate = rate;
     if (at !== null || tries > 1) { media.currentTime = at ?? 1; await until(() => !media.seeking, 10000); }
     if (media.paused) await play();
     keyShift.set(semitones);
     await until(() => keyShift.status.running, 15000);
-    await sleep(900); // 測る波(0.37 秒)より前に始まった合わせ直しも、0.1 秒ほど遅れて波に入る。その分も含めて見張る
-    const { starts } = keyShift.status;
-    await sleep(600);
-    const step = { semitones, rate, tries, time: media.currentTime, ...measure(), drift: keyShift.drift, reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null };
-    isClean = keyShift.status.starts === starts && !media.ended && !(step.time > 6 && step.time < 6 + 0.5 * rate);
+    await listen(0.9); // 測る波(0.37 秒)より前に始まった合わせ直しも、0.1 秒ほど遅れて波に入る。その分も含めて見張る
+    const { starts } = keyShift.status, lag = watchClock();
+    await listen(0.6);
+    const step = { semitones, rate, tries, lag: lag(), time: media.currentTime, ...measure(), drift: keyShift.drift, reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null };
+    isClean = keyShift.status.starts === starts && isSteady(step.lag) && !media.ended && !(step.time > 6 && step.time < 6 + 0.5 * rate);
     if (isClean || tries === 3) result.steps.push(step);
   }
 }
@@ -54,22 +68,24 @@ for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]])
 media.playbackRate = 1;
 keyShift.set(12);
 meter.fftSize = 2048;
-for (let tries = 1; tries <= 3; tries++) { // 鳴り始めが遅くて、もう 6 秒の近くまで進んでいたら、やり直す
+result.changeAt = null;
+for (let tries = 1; tries <= 3; tries++) { // 鳴り始めが遅くて、もう 6 秒の近くまで進んでいたとき、音の時計やページが止まったときは、やり直す
   media.currentTime = 4.8;
   if (media.paused) await play();
   await until(() => !media.seeking, 10000);
   await until(() => media.currentTime >= 5.4 && keyShift.status.running, 15000);
-  if (media.currentTime < 5.8) break;
+  if (media.currentTime >= 5.8 && tries < 3) continue;
+  Object.assign(result, await findChange(media, () => measure().hz));
+  if (isExact(result)) break;
 }
-result.changeAt = null;
-await until(() => { const now = media.currentTime; if (measure().hz > 1100) { result.changeAt = now; return true; } return now > 6.6; }, 10000);
 
 media.pause();
-await sleep(400);
+result.freezes = [await listenAwake(0.4)];
+result.pausedAt = `paused=${media.paused} time=${media.currentTime}`;
 result.peakWhenPaused = measure().peak;
 await play();
 keyShift.set(0);
-await sleep(600);
+result.freezes.push(await listenAwake(0.6));
 result.after = { reallyMuted: reallyMuted(), seenMuted: document.body.dataset.muted ?? null, peak: measure().peak };
 result.status = keyShift.status;
 return JSON.stringify(result);

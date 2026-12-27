@@ -13,6 +13,9 @@ protocol Playback: AnyObject, Observable {
     /// キーのスライダーに指が触れているか
     var isSlidingKey: Bool { get set }
     var speed: Speed { get set }
+    var effects: SoundEffects { get set }
+    /// 音を高さごとに分けて作り直す効果(声の感じを変えない、声を小さくする)を使えるか
+    var canReshapeSound: Bool { get }
     var repeatMode: Repeat { get set }
 
     func togglePlay()
@@ -22,8 +25,9 @@ protocol Playback: AnyObject, Observable {
 }
 
 extension Playback {
-    /// 覚えておいた設定に変える。初めての曲なら、元のまま(原曲・100%・くり返しなし)にする。
+    /// 覚えておいた設定に変える。初めての曲なら、元のまま(原曲・100%・効果なし・くり返しなし)にする。
     func apply(_ saved: SavedSong?) {
+        effects = saved?.effects ?? SoundEffects()
         key = saved?.key ?? KeyChange(0)
         speed = saved?.speed ?? Speed(percent: 100)
         repeatMode = saved?.repeatMode ?? .off

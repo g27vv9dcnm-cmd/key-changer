@@ -19,12 +19,15 @@ final class PageControlsTests: XCTestCase {
                 self.init(try list.decode(Double.self), try list.decode(Double.self), try list.decode(Bool.self))
             }
         }
+        struct Slide: Decodable { let sets: Int; let took: Double; let end, back: Speeds }
         let skips: [Double]
         let playing, pausedAgain: Bool
-        let time, pageSpeed, beforePart, lastPartTime: Double
+        let time, pageSpeed, beforePart, beforePartTook, lastPartTime: Double
+        let beforePartMoves: Int
         let speed, speedKept, speedBack: Speeds
         let part, lastPart, song, off: Watch
         let ad, afterAd: Ad
+        let slide: Slide
     }
 
     func testControlsVideoInPage() async throws {
@@ -41,10 +44,14 @@ final class PageControlsTests: XCTestCase {
         XCTAssertEqual(result.speed, .init(0.7, 0.7, true))
         XCTAssertEqual(result.speedKept, .init(0.7, 0.7, true), "ページに速さを戻された")
         XCTAssertEqual(result.speedBack, .init(1, 1, true))
+        XCTAssertLessThanOrEqual(Double(result.slide.sets), result.slide.took / 400 + 2, "指で動かしている間、動画の速さを細かく変えすぎている(iPhone では、動画の時計が止まって見える)")
+        XCTAssertEqual(result.slide.end, .init(1.5, 1.5, true), "指を離したときの速さにならない")
+        XCTAssertEqual(result.slide.back, .init(1, 1, true))
 
         XCTAssertLessThan(result.part.latest, 4.3, "区間の終わりを行きすぎた")
         XCTAssertGreaterThanOrEqual(result.part.wraps, 2)
-        XCTAssertLessThan(result.beforePart, 1.9, "区間より前へ動かしたのに、区間に戻された")
+        XCTAssertEqual(result.beforePartMoves, 1, "区間より前へ動かしたのに、区間に戻された")
+        XCTAssertLessThan(result.beforePart, 1.1 + result.beforePartTook / 1000, "区間より前へ動かしたのに、時間がたった分より先にいる")
         XCTAssertEqual(result.lastPart.ended, 0, "曲の終わりまでの区間で、曲が終わってしまった")
         XCTAssertGreaterThanOrEqual(result.lastPart.wraps, 2)
         XCTAssertGreaterThan(result.lastPartTime, 10.7)

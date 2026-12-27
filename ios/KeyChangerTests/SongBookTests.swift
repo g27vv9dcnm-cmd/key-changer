@@ -70,6 +70,16 @@ final class SongBookTests: XCTestCase {
         XCTAssertEqual(SongBook(file: file).songs, [])
     }
 
+    /// 音の効果だけを変えた曲も覚える
+    func testRemembersEffects() {
+        let book = SongBook(file: file)
+        var changed = song("A")
+        changed.effects.isLinked = true
+        book.remember(changed)
+        book.save()
+        XCTAssertEqual(SongBook(file: file).songs, [changed])
+    }
+
     /// 前の版(0.2)が書いた一覧を、そのまま読める
     func testReadsBookOfOlderVersion() throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

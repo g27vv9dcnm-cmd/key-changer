@@ -64,13 +64,19 @@ result.quietBeforeChange = keyShift.output === null; // まだ音の出口は作
 }
 for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1.5],
   [-5, 1, 0.7], [4.4, 2, 0.85], [-2, 1, 1.37], [12, 1, 0.5], [-12, 7, 2]]) {
-  video.playbackRate = rate;
-  if (Math.abs(video.currentTime - at) > 1.5) video.currentTime = at;
-  keyShift.set(semitones);
-  await sleep(600);
-  measure();
-  await sleep(900);
-  result.steps.push({ semitones, rate, time: video.currentTime, ...measure(), drift: keyShift.drift, muted: video.muted, reallyMuted: reallyMuted(), status: keyShift.status });
+  for (let tries = 1; tries <= 3; tries++) { // 音の時計が止まったら測り直す(common.js)
+    video.playbackRate = rate;
+    if (tries > 1 || Math.abs(video.currentTime - at) > 1.5) video.currentTime = at;
+    keyShift.set(semitones);
+    await sleep(600);
+    measure();
+    const lag = watchClock();
+    await sleep(900);
+    const step = { semitones, rate, tries, lag: lag(), time: video.currentTime, ...measure(), drift: keyShift.drift, muted: video.muted, reallyMuted: reallyMuted(), status: keyShift.status };
+    if (!isSteady(step.lag) && tries < 3) continue;
+    result.steps.push(step);
+    break;
+  }
 }
 // スライダーを動かしている間、音が途切れずに高さだけが変わるか
 {
@@ -96,9 +102,14 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   await watching(700);
   slide.held = await measureAwayFromChange();
   keyShift.set(-4.6); // 指を離した(半音の間で止める)
-  await watching(900);
-  slide.released = await measureAwayFromChange();
-  slide.drift = keyShift.drift;
+  for (let tries = 1; tries <= 3; tries++) {
+    const lag = watchClock();
+    await watching(900);
+    slide.released = await measureAwayFromChange();
+    slide.drift = keyShift.drift;
+    slide.lag = lag();
+    if (isSteady(slide.lag)) break;
+  }
   // 広告の間は、元の音のままにする
   const ad = document.createElement('div');
   ad.className = 'ad-showing';
@@ -130,9 +141,12 @@ video.playbackRate = 1; video.currentTime = 4.8;
 result.stopsWhenSeeking = await stopped;
 keyShift.set(12);
 meter.fftSize = 2048;
-while (video.currentTime < 5.5) await sleep(20);
-result.changeAt = null;
-while (video.currentTime < 6.6) { if (measure().hz > 1100) { result.changeAt = video.currentTime; break; } await sleep(5); }
+for (let tries = 1; tries <= 3; tries++) {
+  if (tries > 1) video.currentTime = 4.8;
+  while (video.currentTime < 5.5) await sleep(20);
+  Object.assign(result, await findChange(video, () => measure().hz));
+  if (isExact(result)) break;
+}
 video.pause();
 result.runningWhenPaused = await new Promise(r => setTimeout(() => r(keyShift.status.running), 50));
 for (const from = performance.now(); performance.now() - from < 1500;) { await sleep(100); result.peakWhenPaused = measure().peak || 0; if (result.peakWhenPaused < 0.001) break; }

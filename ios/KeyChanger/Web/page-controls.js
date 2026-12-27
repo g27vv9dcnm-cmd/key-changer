@@ -34,6 +34,22 @@
     webkit.messageHandlers.pageControls.postMessage({ isPlaying, song });
   }
 
+  // 動画の速さを変える。変えたら true。
+  // iPhone では、変えるたびに再生がほんの少し遅れる。指で動かしている間のように続けて変えると、遅れがたまって、
+  // 動画の時計が止まって見え、変えた音も途切れる。そこで、続けて変えるのは 0.4 秒に 1 回までにし、最後の速さには必ずする
+  const SPACING = 400;
+  let rateSetAt = -SPACING, waiting = null;
+  function setRate(v, value) {
+    if (v.defaultPlaybackRate === value && v.playbackRate === value) return true;
+    const left = rateSetAt + SPACING - performance.now();
+    clearTimeout(waiting);
+    if (left > 0) { waiting = setTimeout(tick, left); return false; }
+    rateSetAt = performance.now();
+    if (v.defaultPlaybackRate !== value) v.defaultPlaybackRate = value;
+    if (v.playbackRate !== value) v.playbackRate = value;
+    return true;
+  }
+
   // 選んだ速さとくり返しを、いまの動画に当てる。ページが元に戻しても、次に見たときにまた当てる。
   function tick() {
     const v = find();
@@ -44,9 +60,7 @@
     const wantedRate = ad ? 1 : rate;
     if (wantedRate !== 1 || isRateOurs) {
       v.preservesPitch = true; // 速さを変えても、高さは変えない
-      if (v.defaultPlaybackRate !== wantedRate) v.defaultPlaybackRate = wantedRate;
-      if (v.playbackRate !== wantedRate) v.playbackRate = wantedRate;
-      isRateOurs = wantedRate !== 1;
+      if (setRate(v, wantedRate)) isRateOurs = wantedRate !== 1;
     }
 
     const part = !ad && repeat instanceof Object ? repeat : null;

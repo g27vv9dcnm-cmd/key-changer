@@ -1,0 +1,105 @@
+// すべての測るプログラムの前に付ける、共通の道具(TestPage の measure が付ける)。
+// 遅い Mac では、音の出口の時計が 0.1〜0.2 秒止まり、その分だけ音が遅れることがある。アプリは 0.3 秒ほどで合わせ直すが、
+// 合わせ直す前を測ってしまうと、調べたいずれは分からない。そこで、測る間に、音の時計が本当の時間より何秒遅れたか(lag)も見る。
+// 何度やっても遅れるなら、最後に測ったままを使う(アプリの処理が重すぎて止まっているのなら、そこで落ちて分かる)
+
+/** 音の時計を見始める。返ってくる関数を呼ぶと、そこまでに何秒遅れたかが分かる */
+const watchClock = () => {
+  const { context } = keyShift.output, from = performance.now(), at = context.currentTime;
+  return () => (performance.now() - from) / 1000 - (context.currentTime - at);
+};
+const isSteady = lag => Math.abs(lag) < 0.03;
+
+/** 動画の時計を見始める(いまの速さのまま再生している間だけ使う)。返ってくる関数を呼ぶと、本当の時間より何秒遅れたかが分かる(先へ飛んだら、負の数) */
+const watchMedia = media => {
+  const from = performance.now(), at = media.currentTime;
+  return () => (performance.now() - from) / 1000 - (media.currentTime - at) / media.playbackRate;
+};
+
+/** 0.6 秒続けて音の時計が止まらなかったあとの、動画とのずれ。止まったら、3 回まで見直す */
+const steadyDrift = async () => {
+  for (let tries = 1; ; tries++) {
+    const lag = watchClock();
+    await new Promise(r => setTimeout(r, 600));
+    if (isSteady(lag()) || tries === 3) return keyShift.drift;
+  }
+};
+
+/** 音が 1100Hz より高く変わった瞬間の、動画の位置(changeAt)を見つける。動画が 6.6 秒まで進んでも変わらなければ null。
+ *  changeGap は、ひとつ前に見たときからの秒数。ページが固まると、変わってしばらくたってから気づくので、長いときは正しく測れていない */
+const findChange = async (media, hz) => {
+  const lag = watchClock(), from = performance.now();
+  for (let seen = from; media.currentTime < 6.6 && performance.now() - from < 10000; await new Promise(r => setTimeout(r, 5))) {
+    const changeAt = media.currentTime, now = performance.now();
+    if (hz() > 1100) return { changeAt, changeLag: lag(), changeGap: (now - seen) / 1000 };
+    seen = now;
+  }
+  return { changeAt: null, changeLag: lag(), changeGap: 0 };
+};
+const isExact = found => isSteady(found.changeLag) && found.changeGap < 0.05;
+
+// 波に戻す部品は、初めて使うときや、仮想の iPhone が忙しいときには、返事が何秒も遅れる。そうなると、アプリはゆとりを見て鳴らし始めるのを遅らせる。
+// このページから頼んで、3 回続けてすぐに返事が来るまで待つ(limit ミリ秒まで)。返すのは、返事にかかったミリ秒の並び
+const untilDecoderIsQuick = async limit => {
+  const file = await (await fetch(new URLSearchParams(location.search).get('src'))).arrayBuffer(), from = performance.now(), replies = [];
+  while (!(replies.length > 2 && replies.slice(-3).every(ms => ms < 400)) && performance.now() - from < limit) {
+    const asked = performance.now();
+    await Promise.race([new OfflineAudioContext(2, 1, 44100).decodeAudioData(file.slice(0)), new Promise(done => globalThis.setTimeout(done, 5000))]);
+    replies.push(Math.round(performance.now() - asked));
+  }
+  return replies;
+};
+
+// 始めの再生だけを見張る。仮想の iPhone では、動画の情報が 1 つも読み込まれないまま、再生が始まらないことがある(11 回目の検査の iOS 18)。
+// アプリはまだ何もしていない所なので、TestPage の measure が、この文を見て、ページを開き直す。
+// 情報が読み込まれているのに始まらないときは、アプリのせいかもしれないので、見張らない
+{
+  const { play } = HTMLMediaElement.prototype;
+  HTMLMediaElement.prototype.play = function () {
+    HTMLMediaElement.prototype.play = play;
+    return Promise.race([play.call(this), new Promise((_, fail) => globalThis.setTimeout(() => {
+      if (this.readyState === 0 && !this.error) fail(new Error('動画の情報が 1 つも読み込まれず、始めの再生が始まらない'));
+    }, 15000))]);
+  };
+}
+
+// 測っている間に、仮想の iPhone のほうが止まっていなかったかを見張る。止まっていたら、わけを <html data-trouble> に書く。
+// それを見て、TestPage の measure が、新しい画面で測り直す(4 回まで。合格の条件は変えない。アプリのせいなら、何度測っても同じになって、落ちる)
+//   ページの固まり … 眠り(setTimeout)から起きるのが、1 秒より遅れた。アプリが先に用意しておく音は 1.2 秒分なので、それより長く固まると、音は必ず途切れる
+//   動画の止まり   … 10 秒続けて、移動が終わらないか、データがあって再生中なのに時計が進まないか、だれも頼んでいないのに一時停止している
+//                    (だれも頼んでいないことは、TestPage が、ページとアプリの両方の pause() を見張って確かめ、<html data-alone-now> に書く)
+const { dataset } = document.documentElement;
+const trouble = text => { dataset.trouble ||= text; };
+delete dataset.trouble;
+function setTimeout(act, ms = 0, ...rest) { // この名前にしておくと、測るプログラムの眠りだけが、ここを通る(アプリのプログラムは通らない)
+  const due = performance.now() + ms;
+  return globalThis.setTimeout((...given) => {
+    const late = (performance.now() - due) / 1000;
+    if (late > 1) trouble(`ページが ${late.toFixed(1)} 秒固まった`);
+    act(...given);
+  }, ms, ...rest);
+}
+/** 音を書き留める部品(ScriptProcessorNode)を見始める。返ってくる関数を、書き留め終わったときに呼ぶ。返すのは、その間に音の出口の時計が進んだ秒数。
+ *  時計が進んでいたのに、部品が 1 度も呼ばれなければ、測る側の問題なので、わけを書く。時計も止まっていたら、アプリのせいかもしれないので、書かない */
+const watchRecorder = recorder => {
+  const { context } = recorder, at = context.currentTime;
+  let calls = 0;
+  recorder.addEventListener('audioprocess', () => { calls++; });
+  return () => {
+    const passed = context.currentTime - at;
+    if (calls === 0 && passed > 1) trouble(`音は出ているのに、書き留める部品が ${passed.toFixed(1)} 秒の間、1 度も動かなかった`);
+    return passed;
+  };
+};
+{
+  clearInterval(globalThis.stillWatch);
+  const seen = new Map(); // 動画ごとの、最後に見た位置と、動いているのを見た時刻
+  globalThis.stillWatch = setInterval(() => {
+    for (const media of document.querySelectorAll('video, audio')) {
+      const { currentTime: time, seeking, ended, readyState } = media, last = seen.get(media), now = performance.now();
+      const isAlone = media.paused && !ended && dataset.aloneNow, paused = media.paused && !isAlone;
+      if (!last || (!seeking && (time !== last.time || paused || ended || readyState < 3))) { seen.set(media, { time, at: now }); continue; }
+      if (now - last.at > 10000) trouble(`動画が 10 秒以上止まっていた(${seeking ? '移動が終わらない' : isAlone ? 'だれも頼んでいないのに一時停止した' : '再生中なのに進まない'}、位置 ${time.toFixed(2)})`);
+    }
+  }, 250);
+}

@@ -29,7 +29,7 @@ final class KeyShiftScriptTests: XCTestCase {
         let slide: Slide
         let ad: Ad
         let steps: [Step]
-        let changeAt: Double?
+        let changeAt, changeLag, changeGap: Double?
         let peakWhenPaused, loudestWhenSlow: Double
         let decodedAtStart: Int
         let runningBeforeSeek, stopsWhenSeeking, runningWhenPaused: Bool
@@ -44,6 +44,63 @@ final class KeyShiftScriptTests: XCTestCase {
     override func tearDown() async throws {
         page.view.removeFromSuperview()
         page = nil
+    }
+
+    /// 声の感じ: キーを変えても、音色の山が元の場所に残ること。使わないときは、いままでの音と 1 つも違わないこと
+    func testKeepsVoice() async throws {
+        struct Voice: Decodable { let name: String; let semitones, plain, kept, hz: Double }
+        struct Result: Decodable { let voices: [Voice]; let same, lone: Double }
+        let result: Result = try await page.measure("voice-check", after: PageScript.load("pv-shifter"), in: PageScript.apart)
+        XCTAssertEqual(result.same, 0, "使わないのに、音が変わっている")
+        XCTAssertGreaterThan(result.lone, -3, "笛のような、1 つの高さだけの音が小さくなる")
+        for voice in result.voices {
+            let name = "「\(voice.name)」\(voice.semitones) 半音: 直さないと \(voice.plain)dB、直すと \(voice.kept)dB"
+            XCTAssertLessThan(voice.kept, voice.plain * 0.6, name)
+            XCTAssertLessThan(abs(1200 * log2(voice.hz)), 10, "\(name): 声の高さがずれる")
+        }
+    }
+
+    /// 声を小さくする: まん中の音だけが、選んだ強さで小さくなること。左右が同じ曲を無音にしないこと
+    func testQuietsVoice() async throws {
+        struct Level: Decodable { let amount, semitones, voice, sides, bass: Double }
+        struct Result: Decodable { let levels: [Level]; let mono, same: Double }
+        let result: Result = try await page.measure("center-check", after: PageScript.load("pv-shifter"),
+                                                    arguments: ["amounts": EffectLevel.allCases.filter { $0 != .off }.map(\.centerCut)], in: PageScript.apart)
+        XCTAssertEqual(result.same, 0, "使わないのに、音が変わっている")
+        XCTAssertGreaterThan(result.mono, -1, "左右が同じ曲の音が消える")
+        for (level, limit) in zip(result.levels, [-5.0, -9, -15, -15]) {
+            let name = "強さ \(level.amount)、\(level.semitones) 半音"
+            XCTAssertLessThan(level.voice, limit, "\(name): 声が小さくならない")
+            XCTAssertGreaterThan(level.sides, -1, "\(name): 左右の伴奏まで小さくなる")
+            XCTAssertGreaterThan(level.bass, -1, "\(name): 低音まで小さくなる")
+        }
+    }
+
+    /// 低音と響き: 使わないときは音がまったく変わらない。使うときも、割れず、切り替わりでプツッと鳴らないこと
+    func testShapesSoundWithoutBreakingIt() async throws {
+        struct Bass: Decodable { let level, low, middle, peak, distortion: Double }
+        struct Echo: Decodable { let level, tail, fall, end, alike, peak, change: Double }
+        struct Shape: Decodable { let off, back, switching: Double; let bass: [Bass]; let echo: [Echo] }
+        let used = EffectLevel.allCases.filter { $0 != .off }
+        let shape: Shape = try await page.measure("shape-check", after: PageScript.load("sound-shaper"),
+                                                  arguments: ["levels": used.map(\.decibels), "echoes": used.map(\.echoSize)], in: PageScript.apart)
+        XCTAssertEqual(shape.off, 0, "使わないのに、音が変わっている")
+        XCTAssertEqual(shape.back, 0, "やめても、元の音に戻らない")
+        XCTAssertLessThan(shape.switching, 2, "切り替えるときに、プツッと鳴る")
+        for bass in shape.bass {
+            XCTAssertGreaterThan(bass.low - bass.middle, bass.level * 0.8, "\(bass.level)dB: 低音が強くならない")
+            XCTAssertGreaterThan(bass.middle, -6, "\(bass.level)dB: 曲が小さくなりすぎる")
+            XCTAssertLessThanOrEqual(bass.peak, 1, "\(bass.level)dB: 音が割れる")
+            XCTAssertLessThan(bass.distortion, 0.01, "\(bass.level)dB: 音がひずむ")
+        }
+        for echo in shape.echo {
+            XCTAssertTrue((-26 ... -6).contains(echo.tail), "\(echo.level): 響きの大きさ \(echo.tail)dB")
+            XCTAssertTrue((-40 ... -15).contains(echo.fall), "\(echo.level): 響きの消え方 \(echo.fall)dB")
+            XCTAssertLessThan(echo.end, 0.0001, "\(echo.level): 響きが消えない")
+            XCTAssertLessThan(abs(echo.alike), 0.3, "\(echo.level): 響きが左右に広がらない")
+            XCTAssertLessThanOrEqual(echo.peak, 1, "\(echo.level): 音が割れる")
+            XCTAssertLessThan(abs(echo.change), 3, "\(echo.level): 曲の大きさが変わりすぎる")
+        }
     }
 
     func testChangesPitchInSyncWithVideo() async throws {
@@ -77,7 +134,8 @@ final class KeyShiftScriptTests: XCTestCase {
         XCTAssertFalse(result.ad.runningDuring, "広告の音まで変えている")
         XCTAssertFalse(result.ad.mutedDuring, "広告の音を消している")
         XCTAssertTrue(result.ad.runningAfter, "広告のあと、キーが戻らない")
-        XCTAssertEqual(try XCTUnwrap(result.changeAt), 6, accuracy: 0.15, "音の変わり目が動画とずれている")
+        XCTAssertEqual(try XCTUnwrap(result.changeAt), 6, accuracy: 0.15,
+                       "音の変わり目が動画とずれている(測る間に、音の時計が遅れた秒数 \(result.changeLag ?? .nan)、見に行くのがあいた秒数 \(result.changeGap ?? .nan))")
         XCTAssertLessThan(result.loudestWhenSlow, 0.45, "処理が遅いと音が二重に鳴る(元の大きさは 0.36)")
         XCTAssertTrue(result.runningBeforeSeek)
         XCTAssertTrue(result.stopsWhenSeeking, "位置を移しても、前の位置の音が鳴り続けている")

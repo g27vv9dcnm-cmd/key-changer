@@ -1,32 +1,92 @@
+import AudioToolbox
 import AVFoundation
 
-/// 「曲を鳴らす部品 → キーと速さを変える部品 → 出口」のつなぎ方。再生とテストで同じものを使う。
+/// 「曲を鳴らす部品 → テープのように速く回す部品 → キーと速さを変える部品 → 左右の 2 つにそろえる部品 → 低音 → 響き → 天井を超えないように押さえる部品 → 出口」
+/// のつなぎ方。使わない部品は素通しにする。再生とテストで同じものを使う。
 @MainActor
 final class KeyChangeGraph {
     let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
+    private let tape = AVAudioUnitVarispeed()
     private let pitch = AVAudioUnitTimePitch()
+    private let stereo = AVAudioMixerNode()
+    private let tone = AVAudioUnitEQ(numberOfBands: 1)
+    private let room = AVAudioUnitReverb()
+    private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+        componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
+        componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
 
     init() {
-        engine.attach(player)
-        engine.attach(pitch)
+        for part: AVAudioNode in [player, tape, pitch, stereo, tone, room, limiter] { engine.attach(part) }
+        tone.bands[0].filterType = .lowShelf
+        tone.bands[0].frequency = 120
+        tone.bands[0].bypass = false
+        room.loadFactoryPreset(.largeHall)
+        update()
     }
 
     /// 曲の形式(サンプリング周波数とチャンネル数)に合わせてつなぐ
     func connect(format: AVAudioFormat) {
-        engine.connect(player, to: pitch, format: format)
-        engine.connect(pitch, to: engine.mainMixerNode, format: format)
+        engine.connect(player, to: tape, format: format)
+        engine.connect(tape, to: pitch, format: format)
+        engine.connect(pitch, to: stereo, format: format)
+        // 響きは左右で違う音なので、ここからは、モノラル(1 チャンネル)の曲も左右の 2 つにして通す
+        let both = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 2)
+        engine.connect(stereo, to: tone, format: both)
+        engine.connect(tone, to: room, format: both)
+        engine.connect(room, to: limiter, format: both)
+        engine.connect(limiter, to: engine.mainMixerNode, format: both)
     }
 
-    /// 速さは変えず、高さだけを変える。再生中でも変えられる。
-    var key = KeyChange(0) {
-        didSet { pitch.pitch = key.cents }
+    // どれも、再生中でも変えられる
+    var key = KeyChange(0) { didSet { update() } }
+    var speed = Speed(percent: 100) { didSet { update() } }
+    var effects = SoundEffects() {
+        didSet {
+            update()
+            if effects.turns != oldValue.turns { watchTurns() }
+        }
     }
 
-    /// 高さは変えず、速さだけを変える。再生中でも変えられる。
-    var speed = Speed(percent: 100) {
-        didSet { pitch.rate = Float(speed.rate) }
+    private func update() {
+        // いっしょに変えるときは、テープのように回すだけにする。高さを作り直さないので、音が悪くならない。
+        tape.rate = effects.isLinked ? Float(speed.rate) : 1
+        tape.bypass = !effects.isLinked
+        // ふだんは、高さと速さを別々に変える
+        pitch.rate = effects.isLinked ? 1 : Float(speed.rate)
+        follow()
+        // 低音を強くした分の半分だけ全体を下げ、それでも天井を超える一瞬だけを押さえる(sound-shaper.js と同じ考え方)
+        tone.bands[0].gain = Float(effects.bass.decibels)
+        tone.globalGain = Float(-effects.bass.decibels / 2)
+        tone.bypass = effects.bass == .off
+        room.wetDryMix = Float(100 * effects.echo.echoSize / (1 + effects.echo.echoSize))
+        room.bypass = effects.echo == .off
+        limiter.bypass = tone.bypass && room.bypass
     }
+
+    /// 曲の途中でキーが変わる所を通ったら、高さを変える。
+    /// 高さは、部品がこれから読み込む音から変わるので、いま聞こえている位置ではなく、読み込んだ位置で決める
+    func follow() {
+        let time = Double(place(ahead: 0) ?? 0) / (playing?.sampleRate ?? 1)
+        let turn = effects.turns.isEmpty ? 0 : effects.turn(at: time)
+        let cents = effects.isLinked ? Float(turn * 100) : KeyChange(key.semitones + Double(turn)).cents
+        if pitch.pitch != cents { pitch.pitch = cents }
+    }
+
+    /// 曲の途中でキーが変わる曲を鳴らしている間だけ、位置を見続ける
+    private func watchTurns() {
+        watcher?.cancel()
+        watcher = nil
+        guard playing != nil, !effects.turns.isEmpty else { return }
+        watcher = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let graph = self else { return }
+                graph.follow()
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+    }
+    private var watcher: Task<Void, Never>?
 
     /// いまの再生。始めた位置と、くり返す範囲。
     private struct Playing {
@@ -57,6 +117,8 @@ final class KeyChangeGraph {
             }
         }
         player.play()
+        follow()
+        watchTurns()
     }
 
     private func schedule(_ file: AVAudioFile, _ part: Range<AVAudioFramePosition>, loop: Range<AVAudioFramePosition>, id: Int) {
@@ -72,16 +134,24 @@ final class KeyChangeGraph {
     func stop() {
         playID += 1
         playing = nil
+        watchTurns()
         player.stop()
     }
 
     /// いま鳴らしている、曲の中の位置(コマ数)。鳴らしていなければ nil。
+    /// キーと速さを変える部品は、いつも決まった長さだけ先まで読み込んでいるので、その分を引く
+    /// (iOS 18・26・27 で、どの速さでも、下の式と同じ長さだった。2026-12-26 に測った)
     var position: AVAudioFramePosition? {
+        place(ahead: (2048 + 1536 * Double(pitch.rate)) * Double(tape.rate))
+    }
+
+    /// 部品が読み込んだ所から、ahead コマだけ手前の位置
+    private func place(ahead: Double) -> AVAudioFramePosition? {
         guard let playing else { return nil }
         guard let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid,
               let time = player.playerTime(forNodeTime: nodeTime) else { return playing.start }
         // 曲と再生装置でサンプリング周波数が違うことがあるので、秒を経由して直す
-        let played = AVAudioFramePosition(Double(time.sampleTime) / time.sampleRate * playing.sampleRate)
+        let played = AVAudioFramePosition(Double(time.sampleTime) / time.sampleRate * playing.sampleRate - ahead)
         return Self.frame(start: playing.start, played: played, loop: playing.loop)
     }
 

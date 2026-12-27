@@ -146,7 +146,7 @@ tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundStarts
 [[bug]]
 date = 2026-12-26
 what = "iPhone版: iOS 18 で、ページのメニューのボタンが右へ 12 ずれ、押しても開かない(配る前に見つけた)"
-cause = "上の欄に打ち終わると、「開く」の代わりにメニューのボタンを新しく作っていた。iOS 18 では、そのとき欄の左のすき間が変わる分(12)だけ、押せる場所が右へずれたまま残る。(行の左右のすき間が原因と考えた 1 回目の直しでは、直らなかった)"
+cause = "上の欄に打ち終わると、「開く」の代わりにメニューのボタンを新しく作っていた。iOS 18 では、そのとき欄の左のすき間が変わる分(12)だけ、押せる場所が右へずれたまま残る。(行の左右のすき間が原因と考えた 1 回目の直しでは、直らなかった。2 回目に、「開く」と同じ場所に重ねて隠しておくと、今度は「開く」が押せなくなった。3 回目に、メニューを同じ場所に出したままにすると、「開く」は押せるようになったが、欄の形が変わる分(20)だけ、メニューの押せる場所がずれたままだった。4 回目に、iOS 26 より前では、ふつうのボタンと、下から出る一覧にした)"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSearchesAndClearsSiteData"]
 
 [[bug]]
@@ -183,3 +183,383 @@ date = 2026-12-26
 what = "iPhone版: 音を波に戻す部品の返事が遅いか来ないと、元の音も消えたまま、いつまでも無音になる。原曲キーに戻しても直らない(自動検査で見つけた。0.1 からあった)"
 cause = "部品の返事を、時間を決めずに待っていた。待っている間は、元の音へ戻す働きも止まっていた"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testOriginalSoundReturnsWhenDecoderHangs"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: にせのサイトの返事が、ときどき何十秒も止まり、動画が始まらない・位置を移すと動かないなど、アプリと関係のない所で落ちる"
+cause = "暗号のあいさつを、受け付けの係が 1 人で待っていた。iPhone が先につないでおくだけで黙っている通信が 1 つあると、ほかのすべての返事が止まった。あいさつは、相手ごとの係で行うようにした"
+tests = ["tests/test_fake_site.py::test_answers_while_another_client_stays_silent"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 音のデータが届くのが遅いとき(通信が遅い、端末が忙しい)、キーを変えて鳴り始めた約 1 秒後に、音が途切れる(自動検査で見つけた。0.2 からあった)"
+cause = "0.6 秒先の分まで用意できたら、すぐ鳴らし始めていた。次の切れの用意にそれより長くかかると、間に合わなかった。用意にかかった時間を測り、その分だけ先まで用意してから鳴らし始めるようにした"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 端末が忙しくて動画の時計が細かくゆれると、変えた音を 0.1 秒ごとに鳴らし直し、音がきざまれる(自動検査で見つけた。0.1 からあった)"
+cause = "動画の時計と 0.06 秒より長くずれたら、1 回見ただけで鳴らし直していた。同じだけずれたままなのを 3 回続けて確かめてから、合わせ直すようにした"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testDoesNotRestartForJitter"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 速さを指で続けて動かすと、動かしている間か、離したすぐあとに、変えた音が約 0.5 秒途切れる(自動検査で見つけた)"
+cause = "iPhone では、動画の速さを変えるたびに、再生がほんの少し遅れる。続けて変えると遅れがたまり、動画の時計が約 0.5 秒止まって見える。それを「動画が止まった」と見なして、変えた音を止めていた。速さを変えるのは 0.4 秒に 1 回までにし、速さを変えたすぐあとに時計が止まって見えても、1.5 秒までは音を止めずに待つようにした。動かしている間は細かいずれを直さず、離して速さが落ち着いてから、1 回だけ映像に合わせ直す"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSpeedAndKeyMoveTogether",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testDoesNotRestartForJitter",
+  "ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 続きのデータがまだ届いていないときにキーを変えると、鳴り始めた約 1 秒後に、音が約 0.6 秒途切れる(自動検査で見つけた)"
+cause = "手元に届いている分を用意できたら、すぐ鳴らし始めていた。続きがまだ届いていないことは見ていなかった。足りる分が届くまで、長くて 2 秒待ってから鳴らし始めるようにした"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: mp3 が細切れで届く配信(HLS)で、約 10 回に 1 回、つなぎ目の音がごく短く抜ける(自動検査で見つけた)"
+cause = "mp3 の切れは、一覧に書かれた時刻より約 0.03 秒早く始まり、それはデータを読むまで分からない。読む前に、見かけのすき間を「もともと無音の所」として作ってしまうことがあった。次の切れを読み終えるのを待つようにした"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testNoGapBeforeNextPieceIsRead",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 自分の曲を止めてまた流すと、約 0.1 秒先に飛ぶ(速さ 200% では約 0.16 秒。自動検査で見つけた。0.2 からあった)"
+cause = "キーと速さを変える部品は、いつも少し先まで曲を読み込んでいる。読み込んだ所を、いま聞こえている所として使っていた"
+tests = ["ios/KeyChangerTests/KeyChangeTests.swift::KeyChangeTests.testPositionFollowsSpeed"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 18 で、仮のサイトの動画が終わりで止まったままになり、アプリへ戻るテストや音の効果のテストが落ちる"
+cause = "仮の動画が 12 秒しかなく、遅い Mac で操作している間に終わりまで進んでいた。iOS 18 の仮想の iPhone では、細切れで届いた動画は、くり返しの印があっても頭へ戻らない。約 4 分の動画にした"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 18 で、ほかのページに埋め込んだ動画の「再生する」を押せずに落ちる"
+cause = "埋め込みの枠の中だけが少し上下に動き、その分(35)だけ、テストが見ている部品の場所がずれていた。枠を高くし、中が動かないようにした"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 の仮想の iPhone で、音を波に戻す部品が何分も返事をしなくなり、その間のテストがまとめて落ちる"
+cause = "仮想の iPhone の中の音の部品が止まり、アプリと関係のないページから頼んでも返事がなくなる(約 3 分で、ひとりでに直る)。別のページで見張り、返事をするようになるのを待ってから測る。測っている間に止まったら、測り直す。ページを開くテストは見張っていなかったので、同じようにした"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP4",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+  "ios/KeyChangerTests/BrowserPageTests.swift::BrowserPageTests.testKeepsKeyWhenOnlyAddressChanges",
+  "ios/KeyChangerTests/BrowserPageTests.swift::BrowserPageTests.testChangesKeyOfEmbeddedVideo",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 26 の画面のテストが、全部通っているのに、60 分の時間切れで「中止」になる"
+cause = "遅い Mac では、画面を 1 回読み取るのに 6 秒ほどかかる。同じ場所を何度も読むテストや、0.3 秒ごとに文を書き換える仮のページで、時間を使っていた。読む回数と、書き換えと、並べる部品を減らした"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 長さの決まっていない細切れの動画で、続きが届くのが遅いと、変えた音が 1 秒ほど無音になる(自動検査で見つけた。0.4 で曲の終わりを直したときに入った)"
+cause = "iPhone では、長さの決まっていない細切れの動画の duration が「いままでに届いた分の終わり」になる。それを曲の終わりと取り違え、続きが届く前に鳴らし始め、足りない分を無音で作っていた。届いた分より 1 秒以上長いときだけ、本当の長さとみなすようにした"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 続きの音が届くのが少し遅れただけで、変えた音が 1〜2 秒消える。その間にキーを動かしても、すぐに変わらない(自動検査の数字から見つけた。0.1 からあり、0.4 で途切れを減らしたときに長くなった)"
+cause = "続きを波に戻すのを待っている間は、いま鳴っている音の作り足しまで止まっていた。足りなくなったあとも、続きが届いているのに、その次の分まで待ってから鳴らしていた。鳴っている間は待たないようにし、途切れたときは、すぐ鳴らせる分がそろったら鳴らすようにした"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 音のデータが前の分と少し重なって届くサイトでは、キーを変えても変わらないか、音が欠ける(画質が切り替わったときにも起きうる。配る前に、手元で見つけた。0.1 から)"
+cause = "新しく届いた切れと少しでも重なる前の切れを、丸ごと捨てていた。重なった所だけを入れ替えるようにした"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsSoundWhenPiecesOverlap"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 の画面のテストで、変えられる音なのに「変えられませんでした」と出る・アプリへ戻ったあと変えた音が出ない(6 回目の検査で 1 回ずつ。原因は未確認)"
+cause = "仮想の iPhone の、音を波に戻す部品が止まったためとみている(同じ検査の部品のテストでは、止まったのを見つけている)。画面のテストでは確かめる方法がなかったので、仮のページの中で部品を見張り、止まっていたときだけ、動き出すのを待って確かめ直す。止まっていなければ落ち、詳しい様子を記録に残す"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 で、ページのメニューが押せるかを尋ねるだけで、テストが落ちることがある(6 回目の検査で 1 回)"
+cause = "欄の形が変わっている途中は、ボタンの場所が決まっていない。iOS 27 では、そのときに「押せるか」を尋ねると、待たずに落ちる。場所が画面の中に決まってから尋ねるようにした"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageMenuAndHistory"]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: iOS 18 では、音の効果の画面を指で送っただけで、ボタンが押される。選んだ「低音 強」が「切」に戻る(自動検査の写真で見つけた。0.5 で新しく)"
+cause = "iOS 18 の、よく知られた不具合。下から出した画面の中で、ボタンの上から指で送ると、送っても「押した」が取り消されない。指が動いたら押したことにならない「タップ」で受けるようにした。押し続けると続けて動くボタン(早く・遅く、音を早く・遅く)は、そのままにしてある"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 遅い Mac で、「音の効果の画面が閉じない」(iOS 18・26)、「埋め込みの動画が始まらない」(iOS 18)と出て落ちる(6 回目の検査で 1 回ずつ。原因は記録からの見立て)"
+cause = "画面を 1 回見るのに数秒かかるので、5 秒待つつもりが、閉じる動きの途中を 1〜2 回見ただけで決めていた。少なくとも 4 回は見る。再生ボタンは、動画の準備ができるまで灰色なのに、灰色でも押したことにして先へ進んでいた。使えるようになってから押し、ならなければ、そう書いて落とす。落ちたときの画面も、写真で残す。仮のページには、ページが固まった長さを書かせ、遅い Mac のせいかを見分けられるようにした"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundEffects",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 測っている途中で動画がひとりでに止まると、テストが永久に待ち続け、残りのテストが 1 つも動かないまま 40 分の時間切れになる(6 回目の検査、iOS 26 の部品のテスト)"
+cause = "「再生位置が決めた所に来るまで待つ」くり返しに、上限がなかった。180 秒で待つのをやめ、動画の様子(止まった所・届いているデータの範囲など)を書いて、そのテストだけを落とすようにした。動画が止まった原因は、まだ分からない(iOS 27 でも 1 回。アプリは止めていない)。次に起きたら、この記録で調べる"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testGivesUpWhenCheckNeverEnds"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 18 の部品のテストが、「映像とずれている」と出て、ときどき落ちる(5 回目に 1 本、7 回目に 2 本。毎回違うテスト)"
+cause = "遅い Mac で、音の出口の時計が 0.1〜0.2 秒止まることがある(7 回目の記録では、1.5 秒待つ間に 1.34 秒しか進んでいない)。その分だけ音が遅れ、アプリは 0.3 秒ほどで合わせ直すが、合わせ直す前を測っていた。測る間に時計が何秒遅れたかを記録に残し、0.03 秒より遅れたときだけ、3 回まで測り直す。毎回遅れるときや、時計が遅れていないのにずれるときは、今までどおり落ちる"
+tests = [
+  "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testM4A",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLS",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 のでたらめ操作が、文字を入れる所で「入れる欄が選ばれていない」と出て落ちる(7 回目の検査で 1 回。種 40。原因は記録からの見立て)"
+cause = "欄を押すとキーボードが出たのに、文字を入れるときには、欄から外れていた。押したすぐあとにページが切り替わり、閉じていく途中のキーボードを「ある」と見たためとみている。少し間をあけて、まだあるときだけ文字を入れる。閉じていたら、記録に残して次の操作へ進む。それでも落ちたら原因が分かるように、押した欄の名前と、落ちたときの写真を残す"
+tests = [
+  "ios/KeyChangerUITests/RandomTapsTests.swift::RandomTapsTests.testNewOrderEveryTime",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 曲を聴いている途中でキーを変えると、鳴り始めたすぐあとに、変えた音が一瞬途切れることがある(波に戻すのが遅い端末で、続きのデータが届くのと重なったとき。7 回目の検査で iOS 26 に 1 回。0.1 から)"
+cause = "初めの分を波に戻すのを待つ間に続きが届くと、切れの一覧は新しいものに替わる。それなのに、古い一覧だけを見て「用意ができた」とし、届いたばかりの続きを波に戻す前に鳴らし始めていた。一覧が替わったら、新しいほうを初めから見直すようにした。手元でも、同じ場面を作って確かめた"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 遅い Mac で、iOS 26 の画面のテストが、また 60 分の時間切れになる。押したことが届かない、画面が読めない、という失敗も同じ検査で出た(7 回目の検査)"
+cause = "設定に何も書いていないと、画面のテストの間ずっと、画面の動画を撮り続けていた(見る人のいない動画で、合格すると捨てられる)。さらに、仮の動画が 1 秒に 24 回替わり、そのたびに画面を描き直していた。絵を描く専用の部品がない Mac では、どちらも重い。動画を撮るのをやめ、仮の動画を 1 秒 4 コマにし、使わない部品を読み上げの対象から外した。確かめる内容は変えていない。どれだけ速くなるかは、次の検査で見る"
+tests = [
+  "tests/test_checks.py::test_ui_tests_do_not_film_the_screen",
+  "tests/test_fake_site.py::test_sample_movie_is_light",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 遅い Mac の iOS 26 で、上の欄を押してもキーボードが出ない・ページの「再生する」を押しても始まらない、と出て落ちる(7 回目の検査で 1 回ずつ。原因は記録からの見立て)"
+cause = "どちらも、押したあとの画面が、押す前と同じだった。Mac が重く、押したことが仮想の iPhone のどこにも届かなかったとみている。仮のページに、届いた指の数を書かせる。1 つも届いていないときだけ、記録に残して、もう一度だけ押す。届いたのに始まらないときは、今までどおり落ちる。上の欄は、キーボードが出ないときに、もう一度だけ押す。全部のテストで 3 回になったら、アプリの不具合とみて落とす。1 回押すだけで後ろのページに届くことは、testPanelStaysOutOfTheWay が今までどおり確かめる"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSmallPanelShowsAndStopsRepeat",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 遅い Mac の iOS 26 で、歌詞を探す Safari の画面は開いているのに、「画面を読むのが時間切れ」と出て落ちる(7 回目の検査で 1 回)"
+cause = "Safari の画面が開く途中に画面を読みに行き、1 回の読み取りが 1 分たっても終わらなかった。今までの待ち方は、1 回読めないだけでテストを落とす。間をあけて読み、読めなかったら、時間内なら読み直すようにした。歌詞のページが開かなければ、今までどおり落ちる"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageMenuAndHistory"]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: 細切れをつないだ動画のテストが、「音の変わり目が映像とずれている」と出て、ときどき落ちる(8 回目の検査で、iOS 18 に 1 回)"
+cause = "テストの間違い。この見本だけは音が 0.17 秒遅れて始まるので、正しい変わり目は 6.17 秒なのに、6 秒 ± 0.2 秒を合格としていた。いつも合格の端にいて、少し遅れただけで落ちた。変えていない元の音も 6.17 秒で変わるのを、手元で確かめて直した。別の見本でも、変わり目の瞬間にページが固まると、気づくのが 0.1 秒ほど遅れるので、見に行くのが 0.05 秒以上あいたら測り直し、その秒数を記録に残す"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+  "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "iPhone版: 動画や音声のファイルを開くページで、通信の返事が 1 回だけ 1 秒ほど遅れると、キーを変えて鳴り始めたすぐあとに、変えた音が一瞬途切れる(8 回目の検査で iOS 27 に 1 回。0.3 から)"
+cause = "次の分のデータを、波に戻す直前になってから頼んでいた。返事が 0.6 秒遅れただけで、作っておいた分が先になくなる。手元で返事を 0.8 秒遅らせると 9 回中 9 回途切れ、検査の記録と同じ数字になった。今の分を波に戻している間に、次の分を取りに行っておくようにして、9 回中 9 回途切れなくなった。取りに行くデータは、いちばん先の 1 つ分だけ増える"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenOneReplyIsLate",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow",
+]
+
+[[bug]]
+date = 2026-12-26
+what = "自動検査: iOS 27 の部品のテストが、「変えられないと知らせた」「続きを待っている場面になっていない」と出て落ちる(8 回目の検査で 2 本)"
+cause = "仮想の iPhone の、音を波に戻す部品が、初めの 10 分間に 17 回止まった。アプリと関係のない別のページから頼んでも返事がないので、アプリのせいではない。止まったら測り直す決まりはあったが、返事が 1 回来ただけで測り直していたので、また途中で止まり、3 回とも測れなかった。止まったあとは、10 秒あまり続けてすぐに返事をするまで待ってから測り、測り直しも 4 回までにした。部品を見張るために戻させる音も、12 秒から 2 秒に短くした。合格の条件は変えていない"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece",
+]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の画面のテストが、「アプリを閉じられない(Failed to terminate)」と出て落ちる(8 回目の検査で 1 本)"
+cause = "見立て(まだ確かめていない): 前のテストの終わりの、再生していない動画のページで、操作が 80 秒ほど止まり、そのままアプリも閉じなくなっていた。7・8 回目の検査で同じ所が 1 回ずつ止まり、4〜6 回目では 3〜4 秒だった。その間に足したのは、仮のページの見張り(fake-decoder.js)が 4 秒ごとに音を波に戻すことだけ。見張りは、そのページで再生が始まってからにした。閉じられないときは、これまでどおり落ちる"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPasteAddressAndChangeKey",
+]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 18 の画面のテストが、「ここまで」の案内が出ないと言って落ちる(8 回目の検査で 1 本)"
+cause = "案内は 4 秒で消える。遅い Mac では、押してから画面を読み終わるまでに 4 秒より長くかかることがあり、読む前に消えていた。文と大きさを一度に読み、読めなかったら 3 回まで押し直す。案内が画面からはみ出していないかの条件は変えていない"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testNoticeIsNotCutOff"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 18 の画面のテストが、「写真を撮れない(Failed to get screenshot: Timed out)」と出て落ちる(9 回目の検査で 1 本)"
+cause = "遅い Mac で、画面の写真が 1 分以内に撮れなかった。直後に撮れた写真では、アプリはキー +3 で正しく鳴っていた。写真は、あとで人が見るためのもので、合格の条件ではない。撮れなかったときは記録に残して先へ進む。ほかの失敗と、写真の色で確かめるテスト(checkPageShowsThrough)は、これまでどおり落ちる"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 26 の画面のテストが 60 分の時間切れになり、どのテストで止まったのかも分からない(9 回目の検査)"
+cause = "原因は不明(再現待ち)。記録が GitHub に残らなかった。準備と組み立ては前の回と同じ速さで、画面の操作だけが 50 分たっても終わらず、そのあとの写真の片付け(ふつうは 7〜39 秒)も 4 分以上終わらなかったので、Mac そのものが固まったとみている。次に起きたら場所が分かるように、1 本のテストに 10 分の上限を付け、過ぎたらそのテストを落として次へ進ませる"
+tests = [
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testTypeAddressAndChangeKey",
+  "ios/KeyChangerUITests/RandomTapsTests.swift::RandomTapsTests.testUsualOrder",
+]
+
+[[bug]]
+date = 2026-12-27
+what = "iPhone版: 映像の用意などで、動画がなかなか動き出さないときにキーを変えておくと、「この音のキーは変えられませんでした」と一瞬出る(動き出せば、変えた音は鳴る)"
+cause = "変えた音を鳴らせないまま 4 秒たつと、変えられないと知らせる決まり。「再生中」になっても、動画の時計が動き出すまで 4 秒ほどかかることがあり(仮想の iPhone の、映像つきの mp4)、その間も数えていた。元の音も出ていない間は、数えないようにした。10 回目の検査の iOS 26 で、testFragmentedMP4 が落ちて分かった(鳴り始めるまで 4.2 秒、そのときの動画の位置は約 0.4 秒)。5〜9 回目でも、映像つきのファイルだけ 1〜5 秒かかっていた"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testWaitsQuietlyUntilVideoStartsMoving",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、「止めても音が残っている」と出て落ちる(10 回目の検査で 1 本。4 回目の iOS 18 でも 1 本)"
+cause = "動画を止めた直後に、仮想の iPhone のページが 0.4 秒以上固まった。その間は、止めたことがアプリのプログラムに届かず、音の時計だけが進む。測るプログラムは、音の時計で 0.4 秒待つので、動き出した瞬間、まだ止める番が来ていないうちに測っていた。固まった回だけ、動き出してからもう一度待つようにした。手元で 0.6 秒固まらせると、直す前は同じ大きさの音(0.363)が残り、直したあとは 0。止めても音を止めないように書き換えたアプリは、直したあとも落ちる"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSWithSeparateSound",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、「続きを待っている場面になっていない」と出て落ちる(8 回目に続き、10 回目の検査で 1 本)"
+cause = "8 回目のあとに直したのは、部品が 2 秒より長く止まるときだけだった。10 回目では、止まるほどではないが、返事が遅かった。1 つのファイルで届く音では、アプリはキーを変えるまで何も取りに行かないので、波に戻す部品を使うのは、測り始めてからが初めてになる。始めの切れに 0.6 秒より長くかかると、アプリはゆとりを見て鳴らし始めを遅らせるので、まねたい場面にならない(6〜10 回目の iOS 27 で、いつも始めの 1 組だけがそろわなかった)。測る前に、そのページから部品に頼み、3 回続けてすぐに返事が来るのを待つ。手元で初めの返事を 1 秒遅らせると、直す前はそろわず、直したあとはそろう。11 回目の検査では合格したが、iOS 27 では 6 回中 2 回、ファイルを取りに行く時間などでそろわなかったので、場面がそろうまでの測り直しを 3 回から 6 回にした(そろったあとの合格の条件は同じ)"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、測り直すときに、「ページを開き終わらない」と出て落ちる(10 回目の検査で 1 本)"
+cause = "見立て(Mac ではまだ確かめていない): 仮想の iPhone の、音を波に戻す部品が 1 分半止まり、動き出すのを待ってから、同じ画面でページを開き直したが、60 秒たっても開き終わらなかった。そのすぐあとのテストは、新しい画面で、すぐに開けた。返事の来ない頼みごとが残った前のページの、片付けが終わらないためとみている。測り直すときは、画面ごと新しくする。開く間に部品が止まったときも、同じ決まり(4 回まで)で開き直す。部品が止まっていないのに開けないときは、これまでどおり落ちる"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 18 の部品のテストが、「再生が始まらない(readyState=0)」と出て落ちる(11 回目の検査で 1 本。1〜10 回目にはない)"
+cause = "見立て(同じことを手元では起こせない): ページは開いたが、HLS の動画の情報が 20 秒たっても 1 つも読み込まれなかった。アプリがキーを変える前のこと。直前の HLS のテスト 3 本と、すぐあとのテストは、同じ仮のサイトで通っているので、仮想の iPhone の、動画を読む部品が止まったとみている。始めの再生を頼んで 15 秒たっても、情報が 1 つもないときだけ、新しい画面で開き直す(4 回まで)。情報が読み込まれているのに始まらないときは、アプリのせいかもしれないので、これまでどおり落ちる"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSWithSeparateSound"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、「鳴り始めたあと、音が途切れている」と出て落ちる(12 回目の検査で 1 本)"
+cause = "音を書き留めている 3 秒の間に、仮想の iPhone のページが 5.7 秒固まった。アプリが先に用意しておく音は 1.2 秒分なので、その間に使い切って無音になる。書き留めるはずの 3 秒が 5.7 秒分あり、くり返しが 1 回しか回っていないことから分かった。手元で録り始めに 5.7 秒固まらせると、同じ値になる。すべての測るプログラムの眠りに見張りを付け(common.js)、起きるのが 1 秒より遅れたら、新しい画面で測り直す(4 回まで。合格の条件は同じ)。アプリのせいで固まるなら、何度測っても同じなので落ちる。手元では、4 倍遅くしても見張りは騒がない"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、速さとキーをいっしょに変える所だけ値がなく、「found null value」と出て落ちる(12 回目の検査で 1 本)"
+cause = "見立て: 頭へ移した動画が、約 24 秒の間、動き出さなかった。その間、アプリは動画に何もしていない(移動が終わるのを待つだけ)。そのあと、ひとりでに動き出し、続きは正しく測れた。手元で、移動が 24 秒終わらない場面をまねると、同じ所だけ値がなくなる。ページだけが固まったのなら、動画が先に終わってしまい、続きも測れないはずなので、動画の部品が止まったとみている。10 秒続けて、移動が終わらないか、再生中なのに進まないときは、記録に残して、新しい画面で測り直す(4 回まで。合格の条件は同じ)。何度測っても止まるなら、アプリの不具合として落ちる"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsVoiceWhilePlaying"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の画面のテストが、「確認の窓が出ない」と出て落ちる(12 回目の検査で 1 本。1〜11 回目にはない)"
+cause = "見立て(指が届いたかの記録がなかった): 押したあとの写真が、押す前とまったく同じだった。窓が出ないまま返事だけがされたのなら「いいえ、と答えた」と出るはずなので、7 回目と同じく、押したことが届かなかったとみている。再生ボタンだけに付けていた決まりを、仮のページのほかのボタンとリンクにも使う。届いた指の数が、押す前から増えていないときだけ、記録に残して、もう一度だけ押す。届いたのに出てこないときと、全部のテストで 3 回になったときは、これまでどおり落ちる。落ちたときは、届いた指の数も書く"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites"]
+
+[[bug]]
+date = 2026-12-27
+what = "データを取りに行く通信の 1 つに返事が来ないと、キーを変えても、20 秒の間、変えた音が鳴らない(12 回目の検査で、iOS 26 の部品のテスト 1 本が落ちて見つかった)"
+cause = "初めに取りに行くデータの返事が 20 秒来ず、「リクエストがタイムアウトになりました」で終わっていた。同じときに、動画は同じ仮のサイトから読めていた。返事が来なかったわけは分からない(仮のサイトの記録では、届いたかどうかも見分けられない)が、アプリは返事が来ない間、何もせずに待つだけだった。電波の悪い所でも起こり得る。3 秒待っても来なければ、別のつながりでも同じことを頼み、先に来たほうを使う(remote-file.js と MediaLoader.swift)。遅いだけで、もう届き始めているときは、二重に受け取らないように、頼み直さない。手元で初めの返事を 60 秒止めると、直す前は鳴らず、直したあとは鳴る"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsEvenIfFirstRequestIsSilent",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP4",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testAsksAgainOverAnotherConnection",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testDoesNotAskAgainForWhatIsArriving",
+]
+
+[[bug]]
+date = 2026-12-27
+what = "通信の始めが遅れると、キーを変えても、なかなか変えた音が鳴らない。鳴るまでの間に「変えられませんでした」と出ることもある(13 回目の検査で、iOS 26 の部品のテスト 1 本が落ちて見つかった)"
+cause = "初めのデータが遅れて届いたとき、用意が終わるころには動画が通り過ぎている所まで、順に波に戻していた。その間に、次の所の用意まで遅れ、動画を追いかけ続ける。13 回目の iOS 26 では、鳴り始めるまで 9.75 秒かかり、12 秒の曲の終わりに届いて落ちた。9 回目からの記録でも 5.9〜9.75 秒かかっていたが、合格していたので気づかなかった。間に合わない所は飛ばして、間に合う所から用意する。また、元の音が聞こえていて、用意も 1 つずつ進んでいるときは、固まったとみなさない。手元で初めの返事を 2 秒遅らせると、データが届いてから鳴るまでが 4.2〜5.5 秒から 3.4 秒以下になり、知らせも出なくなった。用意がいつも遅すぎるときと、固まったときは、これまでどおり知らせる"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenOneReplyIsLate",
+]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、曲の途中でキーを変える所で、「鳴り始めが遅い」と出て落ちる(13 回目の検査で 1 本。2.3 秒までのところ 2.35 秒。ほかの回は 1.73〜1.85 秒)"
+cause = "見立て: すぐ前に、音を波に戻す部品が 2 回止まっていた。返事が遅い間は、アプリがゆとりを見て鳴らし始めを遅らせる(そう作ってある)。テストは、遅れた回を 3 回まで測り直す決まりだったが、待たずにすぐ測り直すので、3 回とも部品が遅いままだった。手元で部品の返事を 25 秒の間 0.75 秒ずつ遅らせると、同じように 3 回とも遅れて落ちる。測り直す前に、部品が 3 回続けてすぐ返事をするのを待ち、6 回まで測り直す(2.3 秒などの合格の条件は同じ)。いつも遅いなら、これまでどおり落ちる"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testChangesKeyInTheMiddleOfSong"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: 部品のテストの間に、だれも頼んでいないのに動画が一時停止して、落ちる(6 回目の iOS 26・27 と、13 回目の iOS 27)。止まる原因はまだ分かっていない"
+cause = "原因は不明(再現待ち)。13 回目は、データが曲の終わりまで届いていて(準備 4、0〜12 秒)、ページもアプリも pause() を呼んでいないのに、2.83 秒で止まった。アプリが pause() を呼ぶのは、再生ボタンが押されたときだけ。仮想の iPhone の、動画を再生する部品のほうが止めたとみているが、確かめられていない。本物の iPhone で起きるかも分からない。だれも頼んでいない一時停止が 10 秒続いたら、記録に残して、新しい画面で測り直す(4 回まで。合格の条件は同じ)。何度測っても止まるなら、アプリの不具合として落ちる。手元で同じ場面をまねると、同じ所だけ値がなくなり、見張りが気づく"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testOriginalSoundReturnsWhenDecoderHangs"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 26 の部品のテストが、続きが遅れて届く細切れの動画で、「変えた音が鳴らない」と出て落ちる(14 回目の検査で 1 本。1〜13 回目にはない)"
+cause = "見立て(そのときの動画の様子は、記録に残っていなかった): 動画は 4.0233 秒で「終わり」になっていた。これは 2 つ目の細切れの終わりとぴったり同じ。iPhone では、長さの決まっていない細切れの動画は、いままでに届いた所が長さになり、そこに追いつくと終わりになって、続きが届いても動き出さない。検査用のページは、1.2 秒まで再生したら続きを一度に足すが、仮想の iPhone が忙しく、足すのに何秒もかかったとみている。アプリも続きを待っていたので、鳴らし始められなかった。手元でこの癖と、足すのが遅い場面をいっしょにまねると、同じ形(鳴らない・切れ目で終わり)になる。足し終わる前に動画が終わりになった回は、続きがすぐ届く場面になっていないので、記録に残して、新しい画面で測り直す(4 回まで。合格の条件は同じ)。鳴らなかったときは、動画とアプリの様子も記録に残す"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、映像と音のずれを直す所で、「0.2 秒早くならない」などと出て落ちる(14 回目の検査で 1 本。1〜13 回目にはない)"
+cause = "音の高さが変わった位置を読むとき、初めの 1 つだけが 6.93 秒だった(正しくは 6 秒。残りの 4 つは正しい)。アプリが知らせる音と動画のずれは 0.005 秒で、合っていた。変わり目でページが約 0.9 秒固まり、起きてから動画の位置を読んだため。見張り(common.js)は、1 秒より長い固まりだけを見るので、気づかなかった。手元で同じ所で 0.93 秒固まらせると、同じ値(6.86 秒)になる。(15 回目でまた落ち、ページが固まらなくても起きると分かった。下の「音か動画の時計だけが乱れる」の行)ひとつ前に見たときからの間が 0.05 秒より長くあいた回は、測り直す(file-media-check と同じ決まり。5 回まで)。曲の途中でキーを変えるテストも同じ読み方だったので、0.15 秒より長くあいた回は測り直す。どちらも合格の線は同じ"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSyncCanBeAdjusted",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testChangesKeyInTheMiddleOfSong",
+]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の画面のテストが、ほかのアプリから戻った所で、「再生」ボタンを押せずに落ちる(14 回目の検査で 1 本)"
+cause = "テストの押し方の問題。落ちたときの写真では、ページに「再生中」「変えた音が出ている」と出ていて、アプリは正しく動いていた。戻ったすぐあとに「再生」が一瞬だけ出て、テストが見つけてから押すまでの間に、ひとりでに再生へ戻り、ボタンが「一時停止」に変わったとみている。「再生」が続けて出ているときだけ押す。そのあとで「再生中」と変えた音を確かめる所は、変えていない(Swift なので、手元では動かせず、Mac で確かめる)"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp"]
+
+[[bug]]
+date = 2026-12-27
+what = "通信などが遅くて、続きの音が間に合わなかったとき、まれに、変える前のキーの音が 0.7 秒ほど聞こえる。そのあと、変えた音に戻るのも 1 秒ほど遅れることがある(14 回目の検査の iOS 18 で 1 回)"
+cause = "key-engine.js は 0.1 秒に 1 回、「まだ鳴っているから、続きを待たない」と決めてから、鳴らす音を用意する。その間のごく短いすき間に、ちょうど音がなくなると、続きを待たないうちに「用意できない」と決めて、元の音に戻していた。戻したあとは、初めて鳴らすときと同じだけの分がそろうまで待つので、遅れた。いつもの遅れ方では「続きが遅れた(late)」と数えるのに、落ちた回だけ数えていないので、同じ道だとみている。すき間に当たったときは、元の音に戻さず、次の回で続きを待つ。テストは、アプリの 1 回の仕事を遅くして、すき間にいつも当てる(手元では、直す前は 12 回のうち 11 回、元の音が 0.63〜0.74 秒聞こえ、直したあとは 12 回とも 0 秒)"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStaysQuietWhenSoundRunsOutWhileDeciding",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece",
+]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、映像と音のずれを直す所で、音か動画の時計だけが乱れると落ちる(15 回目の検査で 1 本。14 回目の「0.2 秒早くならない」と同じテスト)"
+cause = "見立て。初めの 1 つだけが 6.19 秒で、残りの 4 つは正しい。見る間は 0.01 秒なので、ページは固まっていない。アプリが知らせるずれは 0 秒で、合わせ直した直後の形。変わり目のすぐ前に、音の出口の時計が 0.2 秒ほど止まるか、動画の時計が先へ飛ぶかして、アプリが合わせ直すまでの 0.3 秒ほどの間に、変わり目が来たとみている。手元で音の出口を 0.17 秒止めると 6.14 秒、0.9 秒止めると 6.69 秒(14 回目は 6.93 秒)になり、ほかの値も同じ形になった。どちらの時計が乱れたかは、記録になくて分からない。変わり目までに、音の時計が 0.03 秒か、動画の時計が 0.05 秒より乱れた回は、測り直す(5 回まで。合格の線は同じ)。どちらの時計がどれだけ乱れたかも、記録に残す"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSyncCanBeAdjusted"]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 26 の部品のテストが、音を書き留める部品が 1 度も動かないと、「音が途切れている」と出て落ちる(15 回目の検査で 1 本。それまでの約 180 回の測定では 0 回)"
+cause = "見立て。アプリの様子は、鳴り始めが 3.1 秒で合格、止まった回数 0、鳴らし直し 0 で、音が出ていた形なのに、書き留めた音が 0 秒だった。音の出口が止まったのなら、アプリが 1 秒で作り直すので、鳴らし直しが 1 回以上になる。手元で、書き留める部品(ScriptProcessorNode)だけを動かなくすると、同じ値の並びになり、音の出口を止めたときは、ちがう並びになった。部品が動かなかったわけは不明。音の出口の時計が進んでいるのに、部品が 1 度も動かなかった回は、測り直す(4 回まで)。時計も止まっていたら、アプリのせいかもしれないので、測り直さずに落ちる"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlow",
+]

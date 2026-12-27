@@ -26,8 +26,9 @@ for (const by of [-5, 5, -5, 5, -5]) {
   const before = await skip(by), from = performance.now(), clock = [];
   while (performance.now() - from < 400) { clock.push([Math.round(performance.now() - from), Math.round(media.currentTime * 1000)]); await sleep(20); }
   const silence = await until(() => keyShift.status.running, 8000);
-  await sleep(700);
-  result.real.push({ by, starts: starts() - before, silence, drift: keyShift.drift });
+  await sleep(100);
+  const drift = await steadyDrift();
+  result.real.push({ by, starts: starts() - before, silence, drift });
   result.clocks.push(clock.map(c => c.join(':')).join(' '));
 }
 

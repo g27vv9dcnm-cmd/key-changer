@@ -3,6 +3,7 @@
 //   restored … 返事が来なくなってから、元の音が戻るまで(ミリ秒)
 //   original … 返事が来ない間に原曲キーに戻して、元の音が戻るまで
 //   again    … 部品が直ってから、変えた音がまた鳴るまで
+//   lost     … 1 回だけ返事が来なかったとき、変えた音がまた鳴るまで
 // どれも、戻らなければ null。
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const media = document.querySelector('video, audio'), result = {};
@@ -30,6 +31,20 @@ result.restored = await until(() => !isQuiet(), 12000);
 repairDecoder();
 result.again = await until(() => isRunning() && isQuiet(), 20000);
 
+let isLost = true;
+BaseAudioContext.prototype.decodeAudioData = function (...args) {
+  if (isLost) return decode.apply(this, args);
+  isLost = true;
+  return new Promise(() => {});
+};
+// 通り過ぎた所の波は捨ててあるので、頭へ戻ると、また波に戻すことになる(曲の終わりを通らないように、まん中から戻る)
+await until(() => media.currentTime > 4 && media.currentTime < 7, 15000);
+isLost = false;
+media.currentTime = 1;
+await sleep(100);
+result.lost = await until(() => isRunning() && isQuiet(), 20000);
+
+await until(() => media.currentTime > 4 && media.currentTime < 7, 15000);
 breakDecoder();
 media.currentTime = 1;
 await sleep(500);
