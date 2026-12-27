@@ -60,7 +60,8 @@ const untilDecoderIsQuick = async limit => {
 // 測っている間に、仮想の iPhone のほうが止まっていなかったかを見張る。止まっていたら、わけを <html data-trouble> に書く。
 // それを見て、TestPage の measure が、新しい画面で測り直す(4 回まで。合格の条件は変えない。アプリのせいなら、何度測っても同じになって、落ちる)
 //   ページの固まり … 眠り(setTimeout)から起きるのが、1 秒より遅れた。アプリが先に用意しておく音は 1.2 秒分なので、それより長く固まると、音は必ず途切れる
-//   動画の止まり   … 10 秒続けて、移動が終わらないか、データがあって再生中なのに時計が進まない
+//   動画の止まり   … 10 秒続けて、移動が終わらないか、データがあって再生中なのに時計が進まないか、だれも頼んでいないのに一時停止している
+//                    (だれも頼んでいないことは、TestPage が、ページとアプリの両方の pause() を見張って確かめ、<html data-alone-now> に書く)
 const { dataset } = document.documentElement;
 const trouble = text => { dataset.trouble ||= text; };
 delete dataset.trouble;
@@ -77,9 +78,10 @@ function setTimeout(act, ms = 0, ...rest) { // この名前にしておくと、
   const seen = new Map(); // 動画ごとの、最後に見た位置と、動いているのを見た時刻
   globalThis.stillWatch = setInterval(() => {
     for (const media of document.querySelectorAll('video, audio')) {
-      const { currentTime: time, seeking, paused, ended, readyState } = media, last = seen.get(media), now = performance.now();
+      const { currentTime: time, seeking, ended, readyState } = media, last = seen.get(media), now = performance.now();
+      const isAlone = media.paused && !ended && dataset.aloneNow, paused = media.paused && !isAlone;
       if (!last || (!seeking && (time !== last.time || paused || ended || readyState < 3))) { seen.set(media, { time, at: now }); continue; }
-      if (now - last.at > 10000) trouble(`動画が 10 秒以上止まっていた(${seeking ? '移動が終わらない' : '再生中なのに進まない'}、位置 ${time.toFixed(2)})`);
+      if (now - last.at > 10000) trouble(`動画が 10 秒以上止まっていた(${seeking ? '移動が終わらない' : isAlone ? 'だれも頼んでいないのに一時停止した' : '再生中なのに進まない'}、位置 ${time.toFixed(2)})`);
     }
   }, 250);
 }

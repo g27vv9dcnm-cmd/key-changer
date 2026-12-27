@@ -21,7 +21,8 @@ final class TestPage {
         const describe = v => `${v.currentTime.toFixed(2)} 秒 / 長さ ${v.duration} / paused ${v.paused} / ended ${v.ended} / seeking ${v.seeking} / 準備 ${v.readyState} / 通信 ${v.networkState} / エラー ${v.error?.message ?? "なし"} / 画面 ${document.visibilityState} / 届いた所 ${Array.from({ length: v.buffered.length }, (_, i) => `${v.buffered.start(i).toFixed(2)}〜${v.buffered.end(i).toFixed(2)}`).join("、") || "なし"}`;
         """
 
-    /// 誰も pause() を呼んでいないのに動画が止まったら、その所を <html data-paused-alone> に残す。落ちたときに原因を探すための記録で、合否には使わない
+    /// 誰も pause() を呼んでいないのに動画が止まったら、その所を <html data-paused-alone> に残す。落ちたときに原因を探すための記録で、合否には使わない。
+    /// まだ止まったままの間は data-alone-now も付ける。common.js の見張りが、これを見て、10 秒続いたら測り直しを頼む
     private static let notesPauseCalls = """
         {
           const { pause } = HTMLMediaElement.prototype;
@@ -36,9 +37,10 @@ final class TestPage {
           \(videoState)
           document.addEventListener("pause", ({ target }) => {
             const notes = document.documentElement.dataset;
-            if (!notes.pauseCalled && !target.ended && target.readyState) notes.pausedAlone = describe(target);
+            if (!notes.pauseCalled && !target.ended && target.readyState) { notes.pausedAlone = describe(target); notes.aloneNow = 1; }
             delete notes.pauseCalled;
           }, true);
+          document.addEventListener("play", () => { delete document.documentElement.dataset.aloneNow; }, true);
         }
         """
 
