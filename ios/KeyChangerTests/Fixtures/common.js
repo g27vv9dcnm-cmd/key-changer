@@ -10,6 +10,12 @@ const watchClock = () => {
 };
 const isSteady = lag => Math.abs(lag) < 0.03;
 
+/** 動画の時計を見始める(いまの速さのまま再生している間だけ使う)。返ってくる関数を呼ぶと、本当の時間より何秒遅れたかが分かる(先へ飛んだら、負の数) */
+const watchMedia = media => {
+  const from = performance.now(), at = media.currentTime;
+  return () => (performance.now() - from) / 1000 - (media.currentTime - at) / media.playbackRate;
+};
+
 /** 0.6 秒続けて音の時計が止まらなかったあとの、動画とのずれ。止まったら、3 回まで見直す */
 const steadyDrift = async () => {
   for (let tries = 1; ; tries++) {

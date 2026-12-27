@@ -528,7 +528,7 @@ tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWitho
 [[bug]]
 date = 2026-12-27
 what = "自動検査: iOS 27 の部品のテストが、映像と音のずれを直す所で、「0.2 秒早くならない」などと出て落ちる(14 回目の検査で 1 本。1〜13 回目にはない)"
-cause = "音の高さが変わった位置を読むとき、初めの 1 つだけが 6.93 秒だった(正しくは 6 秒。残りの 4 つは正しい)。アプリが知らせる音と動画のずれは 0.005 秒で、合っていた。変わり目でページが約 0.9 秒固まり、起きてから動画の位置を読んだため。見張り(common.js)は、1 秒より長い固まりだけを見るので、気づかなかった。手元で同じ所で 0.93 秒固まらせると、同じ値(6.86 秒)になる。ひとつ前に見たときからの間が 0.05 秒より長くあいた回は、測り直す(file-media-check と同じ決まり。5 回まで)。曲の途中でキーを変えるテストも同じ読み方だったので、0.15 秒より長くあいた回は測り直す。どちらも合格の線は同じ"
+cause = "音の高さが変わった位置を読むとき、初めの 1 つだけが 6.93 秒だった(正しくは 6 秒。残りの 4 つは正しい)。アプリが知らせる音と動画のずれは 0.005 秒で、合っていた。変わり目でページが約 0.9 秒固まり、起きてから動画の位置を読んだため。見張り(common.js)は、1 秒より長い固まりだけを見るので、気づかなかった。手元で同じ所で 0.93 秒固まらせると、同じ値(6.86 秒)になる。(15 回目でまた落ち、ページが固まらなくても起きると分かった。下の「音か動画の時計だけが乱れる」の行)ひとつ前に見たときからの間が 0.05 秒より長くあいた回は、測り直す(file-media-check と同じ決まり。5 回まで)。曲の途中でキーを変えるテストも同じ読み方だったので、0.15 秒より長くあいた回は測り直す。どちらも合格の線は同じ"
 tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSyncCanBeAdjusted",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testChangesKeyInTheMiddleOfSong",
@@ -548,3 +548,9 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStaysQuietWhenSoundRunsOutWhileDeciding",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、映像と音のずれを直す所で、音か動画の時計だけが乱れると落ちる(15 回目の検査で 1 本。14 回目の「0.2 秒早くならない」と同じテスト)"
+cause = "見立て。初めの 1 つだけが 6.19 秒で、残りの 4 つは正しい。見る間は 0.01 秒なので、ページは固まっていない。アプリが知らせるずれは 0 秒で、合わせ直した直後の形。変わり目のすぐ前に、音の出口の時計が 0.2 秒ほど止まるか、動画の時計が先へ飛ぶかして、アプリが合わせ直すまでの 0.3 秒ほどの間に、変わり目が来たとみている。手元で音の出口を 0.17 秒止めると 6.14 秒、0.9 秒止めると 6.69 秒(14 回目は 6.93 秒)になり、ほかの値も同じ形になった。どちらの時計が乱れたかは、記録になくて分からない。変わり目までに、音の時計が 0.03 秒か、動画の時計が 0.05 秒より乱れた回は、測り直す(5 回まで。合格の線は同じ)。どちらの時計がどれだけ乱れたかも、記録に残す"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSyncCanBeAdjusted"]
