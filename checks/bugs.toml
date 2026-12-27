@@ -432,3 +432,12 @@ tests = [
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testTypeAddressAndChangeKey",
   "ios/KeyChangerUITests/RandomTapsTests.swift::RandomTapsTests.testUsualOrder",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "iPhone版: 映像の用意などで、動画がなかなか動き出さないときにキーを変えておくと、「この音のキーは変えられませんでした」と一瞬出る(動き出せば、変えた音は鳴る)"
+cause = "変えた音を鳴らせないまま 4 秒たつと、変えられないと知らせる決まり。「再生中」になっても、動画の時計が動き出すまで 4 秒ほどかかることがあり(仮想の iPhone の、映像つきの mp4)、その間も数えていた。元の音も出ていない間は、数えないようにした。10 回目の検査の iOS 26 で、testFragmentedMP4 が落ちて分かった(鳴り始めるまで 4.2 秒、そのときの動画の位置は約 0.4 秒)。5〜9 回目でも、映像つきのファイルだけ 1〜5 秒かかっていた"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testWaitsQuietlyUntilVideoStartsMoving",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+]

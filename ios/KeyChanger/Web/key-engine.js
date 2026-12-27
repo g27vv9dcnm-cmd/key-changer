@@ -417,6 +417,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
     } else if (run) extend(run);
 
     if (run) { waitingSince = null; report('active'); return; }
+    // 「再生中」でも、映像の用意などで、動画がなかなか動き出さないことがある。元の音も出ていないので、変えた音が出ないのは当たり前。待った時間に数えない
+    if (clock.pace === 0 && performance.now() - clock.movedAt > 500) { waitingSince = null; return; }
     waitingSince ??= performance.now();
     const patience = track?.isLoading ? 20000 : 4000; // 通信が遅いだけのときは、長めに待つ
     if (performance.now() - waitingSince > patience) { unhush(video); report('failed'); }
