@@ -79,6 +79,18 @@ function setTimeout(act, ms = 0, ...rest) { // この名前にしておくと、
     act(...given);
   }, ms, ...rest);
 }
+/** 音を書き留める部品(ScriptProcessorNode)を見始める。返ってくる関数を、書き留め終わったときに呼ぶ。返すのは、その間に音の出口の時計が進んだ秒数。
+ *  時計が進んでいたのに、部品が 1 度も呼ばれなければ、測る側の問題なので、わけを書く。時計も止まっていたら、アプリのせいかもしれないので、書かない */
+const watchRecorder = recorder => {
+  const { context } = recorder, at = context.currentTime;
+  let calls = 0;
+  recorder.addEventListener('audioprocess', () => { calls++; });
+  return () => {
+    const passed = context.currentTime - at;
+    if (calls === 0 && passed > 1) trouble(`音は出ているのに、書き留める部品が ${passed.toFixed(1)} 秒の間、1 度も動かなかった`);
+    return passed;
+  };
+};
 {
   clearInterval(globalThis.stillWatch);
   const seen = new Map(); // 動画ごとの、最後に見た位置と、動いているのを見た時刻

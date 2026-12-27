@@ -36,11 +36,13 @@ async function measure() {
   const ready = tone(first.to, first.to + 6); // 録っている間に作ると、忙しくて録りこぼす
   const { context } = engine.output, wave = [], times = [], recorder = context.createScriptProcessor(4096, 1, 1);
   recorder.onaudioprocess = event => { wave.push(event.inputBuffer.getChannelData(0).slice()); times.push(event.playbackTime); };
+  const heard = watchRecorder(recorder);
   engine.output.connect(recorder).connect(context.destination);
   await sleep(150);
   Object.assign(next, { from: first.to, ready }); // 次の切れのデータを読み終えて、正しい始まりが分かった
   const isInTime = performance.now() - runningAt < 450; // 忙しくてこれより遅れると、切れ目の分を作るのに間に合わない
   await sleep(1900);
+  heard();
   recorder.disconnect();
   engine.set(0);
 

@@ -7,7 +7,8 @@
 //              0.45 よりずっと大きければ、テストを動かしている端末のほうが遅く、まねたい場面になっていない
 //   chase    … 初めの 1 切れを波に戻し始めてから、変えた音が鳴るまで(ミリ秒)。間に合わない切れを追いかけていると、長くなる
 //   ほかは、落ちたときに原因を探すための記録。restarts・late … 鳴らし直した理由と、作るのが遅れた回数。
-//   slowness … 1 切れを用意するのにかかった秒数。longest … ページ全体が固まっていた、いちばん長い時間(ミリ秒)
+//   slowness … 1 切れを用意するのにかかった秒数。longest … ページ全体が固まっていた、いちばん長い時間(ミリ秒)。
+//   clock … その間に、音の出口の時計が進んだ秒数
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const media = document.querySelector('video, audio'), result = {};
 const until = async (is, ms) => { for (const from = performance.now(); performance.now() - from < ms; await sleep(5)) if (is()) return Math.round(performance.now() - from); return null; };
@@ -40,6 +41,7 @@ result.chase = Math.round(performance.now() - first);
 // 出口の音を、すき間なく書き留める
 const { context } = keyShift.output, wave = [], recorder = context.createScriptProcessor(4096, 1, 1);
 recorder.onaudioprocess = event => wave.push(event.inputBuffer.getChannelData(0).slice());
+const heard = watchRecorder(recorder);
 keyShift.output.connect(recorder).connect(context.destination);
 result.gaps = result.longest = 0;
 let last = performance.now();
@@ -50,6 +52,7 @@ for (const from = last; performance.now() - from < 3000; await sleep(10)) {
 }
 result.longest = Math.max(result.longest, Math.round(performance.now() - last)); // 最後の眠りの間に固まったときも
 { const { restarts, late, slowness } = keyShift.status; Object.assign(result, { restarts, late, slowness }); }
+result.clock = heard();
 recorder.disconnect();
 BaseAudioContext.prototype.decodeAudioData = decode;
 
