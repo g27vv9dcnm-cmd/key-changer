@@ -65,6 +65,7 @@ const usual = [...seen].map(s => s.size).sort((a, b) => b - a)[seen.length >> 3]
 const first = seen.findIndex(s => !isQuiet(s)), after = seen.findIndex(s => s.at >= arrivedAt), back = seen.findIndex((s, i) => i >= after && !isQuiet(s));
 result.wasted = back < 0 ? null : (seen[back].at - seen[after].at) / 1000;
 result.silence = seen.slice(first).reduce((sum, s, i, all) => sum + (i && isQuiet(s) ? s.at - all[i - 1].at : 0), 0) / 1000;
-result.original = seen.slice(first).reduce((sum, s, i, all) => sum + (i && s.isOriginal ? s.at - all[i - 1].at : 0), 0) / 1000;
+const hidden = seen.findIndex(s => !s.isOriginal); // 鳴り始めに、元の音を消すまでの短い間は数えない
+result.original = hidden < 0 ? null : seen.slice(hidden).reduce((sum, s, i, all) => sum + (i && s.isOriginal ? s.at - all[i - 1].at : 0), 0) / 1000;
 const { restarts, late, slowness } = keyShift.status;
 return JSON.stringify({ ...result, usual, restarts, late, slowness });
