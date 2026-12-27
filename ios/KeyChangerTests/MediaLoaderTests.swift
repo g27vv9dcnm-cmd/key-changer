@@ -79,6 +79,34 @@ final class MediaLoaderTests: XCTestCase {
         }
     }
 
+    /// 黙ったままの通信でつながりが埋まっていても、頼み直すと、別のつながりで受け取れること
+    func testAsksAgainOverAnotherConnection() async throws {
+        let loader = MediaLoader(), silent = URL(string: "https://media.test/silent")!, song = URL(string: "https://media.test/media/song.m4a")!
+        let stuck = (0..<4).map { _ in Task { try? await loader.load(silent, 0..<4, page: nil, agent: nil) } }  // 1 つの相手とのつながりは、4 本まで
+        defer { stuck.forEach { $0.cancel() } }
+        try await Task.sleep(for: .seconds(1))
+        for again in [true, false] {  // 返事が来たら、次からは、頼み直さなくても、そちらを使う
+            let from = Date.now
+            let piece = try await loader.load(song, 0..<4, page: nil, agent: nil, again: again)
+            XCTAssertEqual(piece.data.count, 4)
+            XCTAssertLessThan(Date.now.timeIntervalSince(from), 10, "黙っている通信が終わるまで、待たされている")
+        }
+    }
+
+    /// 遅いだけで、もう届き始めているものは、頼み直されても、二重に受け取らないこと
+    func testDoesNotAskAgainForWhatIsArriving() async throws {
+        let loader = MediaLoader(), radio = URL(string: "https://media.test/media/radio.mp3")!  // 2 分近く、少しずつ送り続ける相手
+        let first = Task { try? await loader.load(radio, 0..<4, page: nil, agent: nil) }
+        defer { first.cancel() }
+        try await Task.sleep(for: .seconds(2))
+        do {
+            _ = try await loader.load(radio, 0..<4, page: nil, agent: nil, again: true)
+            XCTFail("届いている途中なのに、もう一度受け取った")
+        } catch {
+            XCTAssertEqual((error as? MediaLoader.Refused)?.reason, "もう届き始めています")
+        }
+    }
+
     func testTellsWhereItCameFrom() {
         let page = URL(string: "https://user:pass@example.com:8443/a/b?c=d#e")!
         XCTAssertEqual(MediaLoader.referer(from: page, to: URL(string: "https://example.com:8443/x.mp3")!), "https://example.com:8443/a/b?c=d")

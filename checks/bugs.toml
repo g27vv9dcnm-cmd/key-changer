@@ -486,3 +486,14 @@ date = 2026-12-27
 what = "自動検査: iOS 27 の画面のテストが、「確認の窓が出ない」と出て落ちる(12 回目の検査で 1 本。1〜11 回目にはない)"
 cause = "見立て(指が届いたかの記録がなかった): 押したあとの写真が、押す前とまったく同じだった。窓が出ないまま返事だけがされたのなら「いいえ、と答えた」と出るはずなので、7 回目と同じく、押したことが届かなかったとみている。再生ボタンだけに付けていた決まりを、仮のページのほかのボタンとリンクにも使う。届いた指の数が、押す前から増えていないときだけ、記録に残して、もう一度だけ押す。届いたのに出てこないときと、全部のテストで 3 回になったときは、これまでどおり落ちる。落ちたときは、届いた指の数も書く"
 tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites"]
+
+[[bug]]
+date = 2026-12-27
+what = "データを取りに行く通信の 1 つに返事が来ないと、キーを変えても、20 秒の間、変えた音が鳴らない(12 回目の検査で、iOS 26 の部品のテスト 1 本が落ちて見つかった)"
+cause = "初めに取りに行くデータの返事が 20 秒来ず、「リクエストがタイムアウトになりました」で終わっていた。同じときに、動画は同じ仮のサイトから読めていた。返事が来なかったわけは分からない(仮のサイトの記録では、届いたかどうかも見分けられない)が、アプリは返事が来ない間、何もせずに待つだけだった。電波の悪い所でも起こり得る。3 秒待っても来なければ、別のつながりでも同じことを頼み、先に来たほうを使う(remote-file.js と MediaLoader.swift)。遅いだけで、もう届き始めているときは、二重に受け取らないように、頼み直さない。手元で初めの返事を 60 秒止めると、直す前は鳴らず、直したあとは鳴る"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsEvenIfFirstRequestIsSilent",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP4",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testAsksAgainOverAnotherConnection",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testDoesNotAskAgainForWhatIsArriving",
+]

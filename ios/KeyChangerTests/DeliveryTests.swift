@@ -144,6 +144,19 @@ final class DeliveryTests: XCTestCase {
         XCTAssertFalse(page.sounds.contains(.failed), "作り直している間に、変えられないと知らせた")
     }
 
+    /// キーを変えて初めて取りに行くデータの、返事が来なくても、待ち続けずに頼み直して、変えた音を鳴らすこと
+    func testStartsEvenIfFirstRequestIsSilent() async throws {
+        struct Result: Decodable { let took: Double? }
+        for (file, options) in [("song.m4a", "tag=audio&src=/media/song.m4a"), ("index.m3u8", "src=/media/fmp4/index.m3u8")] {
+            page.loader.late = (file, 0, 60)
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("still-start-check", in: PageScript.apart)
+            XCTAssertTrue(page.loader.wasLate, "\(options): 返事の来ない場面になっていない")
+            XCTAssertNotNil(result.took, "\(options): 返事が 1 つ来ないだけで、変えた音が鳴らない")
+            XCTAssertFalse(page.sounds.contains(.failed), "\(options): 頼み直せるのに、変えられないと知らせた")
+        }
+    }
+
     /// 再生が始まっても、映像の用意などで、動画がなかなか動き出さないことがある。その間に、変えられないと知らせない
     func testWaitsQuietlyUntilVideoStartsMoving() async throws {
         struct Result: Decodable { let before: Bool; let took: Double? }

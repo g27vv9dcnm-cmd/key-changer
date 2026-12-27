@@ -3,7 +3,7 @@
 使い方: fake-site.py <証明書.pem> <鍵.pem> [番号。書かなければ 443]  (起動は start-fake-site.sh がまとめて行う)
 
   m.youtube.com・www.youtube.com … 動画のページ(fake-site.html)と、ほかのページに埋め込む動画(/embed/番号)
-  media.test                     … 音のファイル(/media/…)と、それを 1 つ鳴らすページ(/play?src=…)
+  media.test                     … 音のファイル(/media/…)と、それを 1 つ鳴らすページ(/play?src=…)。/silent は、1 分間、返事をしない
   blog.test                      … 音声や埋め込みの動画があるブログ(fake-blog.html)
   www.google.com                 … 言葉で探したときの結果
 """
@@ -64,6 +64,9 @@ class Site(http.server.BaseHTTPRequestHandler):
         host = self.headers.get("Host", "").split(":")[0]
         if path == "/media/radio.mp3":
             self.send_radio()
+        elif path == "/silent":
+            time.sleep(60)  # 返事をしない相手
+            self.close_connection = True
         elif path in self.files:
             self.reply_file(*self.files[path])
         elif host == "media.test" and path in ("/play", "/empty"):
