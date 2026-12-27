@@ -91,8 +91,7 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["再生中"].exists, app.oneLine)
 
         // 別の動画へ移ったら、元のまま。
-        press(app.webViews.buttons["次の動画"])
-        XCTAssertTrue(app.staticTexts["今のキー 原曲"].waitForExistence(timeout: 10), app.oneLine)
+        press(app.webViews.buttons["次の動画"], toShow: app.staticTexts["今のキー 原曲"], within: 10, orSay: "別の動画へ移っても、キーが原曲に戻らない")
         XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 100%")
         XCTAssertFalse(stop.exists)
         sleep(2)
@@ -285,9 +284,8 @@ final class OpenPageTests: XCTestCase {
         checkNoError()
 
         // ページが出す確認の窓
-        press(page.buttons["確認の窓を出す"])
         let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 10), "確認の窓が出ない")
+        press(page.buttons["確認の窓を出す"], toShow: alert, within: 10, orSay: "確認の窓が出ない")
         shoot("blog-confirm")
         alert.buttons["OK"].tap()
         XCTAssertTrue(page.staticTexts["はい、と答えた"].waitForExistence(timeout: 10), app.oneLine)
@@ -305,8 +303,7 @@ final class OpenPageTests: XCTestCase {
         // ほかのアプリを開こうとするリンクは受けず、YouTube へのリンクは、このアプリの中で開く
         page.swipeDown()
         press(page.links["ほかのアプリで開く"])
-        press(page.links["動画のページへ"])
-        XCTAssertTrue(page.staticTexts["再生できます"].waitForExistence(timeout: 60), app.oneLine)
+        press(page.links["動画のページへ"], toShow: page.staticTexts["再生できます"], within: 60, orSay: "リンク先の動画のページが開かない")
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertEqual(label(startingWith: "今のキー"), "今のキー 原曲", "前のページのキーが残っている")
         app.buttons["戻る"].tap()
@@ -499,18 +496,24 @@ final class OpenPageTests: XCTestCase {
         element.tap()  // 押せないままなら、ここで落ちる
     }
 
-    /// ページの中の再生ボタンを押し、再生が始まって、その文が出るのを待つ。
-    /// 仮のページ(ci/fake-decoder.js)は、届いた指の数を書く。1 つも届いていないときだけ、もう一度押す。届いたのに始まらないときは、ここで落ちる
-    private func play(_ button: XCUIElement, until text: String, line: UInt = #line) {
-        let playing = app.webViews.staticTexts[text]
-        press(button, line: line)
-        if playing.waitForExistence(timeout: 30) { return }
-        if !touchNote.exists {
+    /// ページの中の部品を押し、出てくるはずのもの(shown)を待つ。
+    /// 仮のページ(ci/fake-decoder.js)は、届いた指の数を書く。押す前から増えていないときだけ、もう一度押す。届いたのに出てこないときは、ここで落ちる。
+    /// 指を数えないページ(検索結果)では使わない。届いたかどうかが分からないので
+    private func press(_ part: XCUIElement, toShow shown: XCUIElement, within seconds: TimeInterval, orSay problem: String, line: UInt = #line) {
+        let before = touches
+        press(part, line: line)
+        if shown.waitForExistence(timeout: seconds) { return }
+        if touches == before {
             noteMissedTap("ページのボタン", line: line)
-            press(button, line: line)
-            if playing.waitForExistence(timeout: 30) { return }
+            press(part, line: line)
+            if shown.waitForExistence(timeout: seconds) { return }
         }
-        XCTFail("押しても、再生が始まらない。\(pageNotes)。\(app.oneLine)", line: line)
+        XCTFail("\(problem)。\(pageNotes)。\(app.oneLine)", line: line)
+    }
+
+    /// ページの中の再生ボタンを押し、再生が始まって、その文が出るのを待つ
+    private func play(_ button: XCUIElement, until text: String, line: UInt = #line) {
+        press(button, toShow: app.webViews.staticTexts[text], within: 30, orSay: "押しても、再生が始まらない", line: line)
     }
 
     /// 押したのに、何も起きなかった回数
@@ -535,8 +538,10 @@ final class OpenPageTests: XCTestCase {
 
     /// 仮のページ(ci/fake-decoder.js)が、音を波に戻す部品を見張って書く文。一度も止まっていなければ、ない
     private var decoderNote: XCUIElement { app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '音の部品が止ま'")).firstMatch }
-    /// 仮のページが、届いた指を数えて書く文。一度も触れられていなければ、ない
-    private var touchNote: XCUIElement { app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '指が届いた'")).firstMatch }
+    /// 仮のページが、届いた指を数えて書く文。一度も触れられていなければ、空。埋め込みの動画は、別に数えて書く
+    private var touches: [String] {
+        app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '指が届いた'")).allElementsBoundByIndex.map { $0.label }
+    }
 
     /// 落ちたときに記録へ残す、仮のページの様子(音の部品が止まったか・変えた音の詳しい様子・ページが固まった長さ・届いた指の数)
     private var pageNotes: String {
