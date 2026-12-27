@@ -27,12 +27,13 @@ const middle = Math.sqrt(440 * 660) * 2 ** (3 / 12);
 // 仮想の iPhone のページは、1 秒近く固まることがある。変わり目で固まると、変わってしばらくたってから気づくので、位置を正しく読めない。
 // ひとつ前に見たときから 0.05 秒より長くあいた回は、測り直す(5 回まで。毎回そうなるなら、最後に測ったままを返す)。gap は、あいた秒数。
 // ページは動いていても、音の出口の時計だけが 0.2 秒ほど止まったり、動画の時計だけが先へ飛んだりすることもある。そうなると音が動画とずれ、
-// アプリが合わせ直す前に変わり目が来ると、ずれたまま聞こえる。音の時計(lag)か動画の時計(jump)が乱れた回も、測り直す
+// アプリが合わせ直す前に変わり目が来ると、ずれたまま聞こえる。音の時計(lag)か動画の時計(jump)が乱れた回も、測り直す。upset は、測り直した回の値(どれが乱れたかを、あとで調べるため)
 async function changeAt(prepare) {
-  for (let tries = 1, starts = 0; ; tries++) {
+  for (let tries = 1, starts = 0, upset = []; ; tries++) {
     const found = await changeAtOnce(prepare);
     starts = Math.max(starts, found.starts); // 測り直す前に何度も鳴らし直していたら、それも見つける
-    if (tries === 5 || found.at === null || found.gap < 0.05 && isSteady(found.lag) && Math.abs(found.jump) < 0.05) return { ...found, starts, tries };
+    if (tries === 5 || found.at === null || found.gap < 0.05 && isSteady(found.lag) && Math.abs(found.jump) < 0.05) return { ...found, starts, tries, upset };
+    upset.push({ at: found.at, gap: found.gap, lag: found.lag, jump: found.jump });
   }
 }
 // 音の高さが変わったとき、動画は何秒の所か。見ている長さ(size)の半分だけ、前に起きたことになる
