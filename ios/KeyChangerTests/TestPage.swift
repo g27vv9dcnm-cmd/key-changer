@@ -169,7 +169,8 @@ final class TestPage {
     }
 
     /// 測るプログラム(Fixtures の .js)をページの中で動かし、結果を読む。
-    /// 測っている間に、仮想の iPhone の部品が止まっていたら(DecoderWatch)、新しい画面でページを開き直して、初めから測り直す
+    /// 測っている間に、仮想の iPhone の部品が止まっていたら(DecoderWatch、または、動画の情報が 1 つも読み込まれない)、
+    /// 新しい画面でページを開き直して、初めから測り直す
     func measure<Result: Decodable>(_ check: String, after library: String = "", arguments: [String: Any] = [:],
                                     in world: WKContentWorld) async throws -> Result {
         let source = try [library, Self.script("common"), Self.script(check)].joined(separator: "\n")
@@ -183,11 +184,14 @@ final class TestPage {
                 problem = error
             }
             let wasStuck = await DecoderWatch.shared.stop()
+            // アプリが何もしないうちに、動画の情報が 1 つも読み込まれなかった(common.js)。これも、仮想の iPhone の部品が止まったのと同じに扱う
+            let neverBegan = problem.map { "\($0)".contains("始めの再生が始まらない") } ?? false
             let pausedAlone = try? await answer("return document.documentElement.dataset.pausedAlone ?? ''", [:], in: world, within: 5)
             print("MEASURE", text ?? "\(String(describing: problem))", sounds, playings.map { "\($0.isPlaying) \($0.song)" },
                   pausedAlone.map { $0.isEmpty ? "" : "誰も止めていないのに、動画が止まった: \($0)" } ?? "")
             if wasStuck { print("MEASURE 測っている間に、音を波に戻す部品が止まっていたので、測り直す(残り \(triesLeft) 回)") }
-            if wasStuck, triesLeft > 0, let again = reopen {
+            if neverBegan { print("MEASURE 動画の情報が読み込まれなかったので、測り直す(残り \(triesLeft) 回)") }
+            if wasStuck || neverBegan, triesLeft > 0, let again = reopen {
                 triesLeft -= 1
                 try renew()
                 sounds = []

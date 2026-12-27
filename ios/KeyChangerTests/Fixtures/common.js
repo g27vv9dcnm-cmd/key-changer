@@ -31,3 +31,16 @@ const findChange = async (media, hz) => {
   return { changeAt: null, changeLag: lag(), changeGap: 0 };
 };
 const isExact = found => isSteady(found.changeLag) && found.changeGap < 0.05;
+
+// 始めの再生だけを見張る。仮想の iPhone では、動画の情報が 1 つも読み込まれないまま、再生が始まらないことがある(11 回目の検査の iOS 18)。
+// アプリはまだ何もしていない所なので、TestPage の measure が、この文を見て、ページを開き直す。
+// 情報が読み込まれているのに始まらないときは、アプリのせいかもしれないので、見張らない
+{
+  const { play } = HTMLMediaElement.prototype;
+  HTMLMediaElement.prototype.play = function () {
+    HTMLMediaElement.prototype.play = play;
+    return Promise.race([play.call(this), new Promise((_, fail) => setTimeout(() => {
+      if (this.readyState === 0 && !this.error) fail(new Error('動画の情報が 1 つも読み込まれず、始めの再生が始まらない'));
+    }, 15000))]);
+  };
+}
