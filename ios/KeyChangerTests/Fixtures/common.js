@@ -39,8 +39,23 @@ const isExact = found => isSteady(found.changeLag) && found.changeGap < 0.05;
   const { play } = HTMLMediaElement.prototype;
   HTMLMediaElement.prototype.play = function () {
     HTMLMediaElement.prototype.play = play;
-    return Promise.race([play.call(this), new Promise((_, fail) => setTimeout(() => {
+    return Promise.race([play.call(this), new Promise((_, fail) => globalThis.setTimeout(() => {
       if (this.readyState === 0 && !this.error) fail(new Error('動画の情報が 1 つも読み込まれず、始めの再生が始まらない'));
     }, 15000))]);
   };
+}
+
+// 測っている間に、仮想の iPhone のほうが止まっていなかったかを見張る。止まっていたら、わけを <html data-trouble> に書く。
+// それを見て、TestPage の measure が、新しい画面で測り直す(4 回まで。合格の条件は変えない。アプリのせいなら、何度測っても同じになって、落ちる)
+//   ページの固まり … 眠り(setTimeout)から起きるのが、1 秒より遅れた。アプリが先に用意しておく音は 1.2 秒分なので、それより長く固まると、音は必ず途切れる
+const { dataset } = document.documentElement;
+const trouble = text => { dataset.trouble ||= text; };
+delete dataset.trouble;
+function setTimeout(act, ms = 0, ...rest) { // この名前にしておくと、測るプログラムの眠りだけが、ここを通る(アプリのプログラムは通らない)
+  const due = performance.now() + ms;
+  return globalThis.setTimeout((...given) => {
+    const late = (performance.now() - due) / 1000;
+    if (late > 1) trouble(`ページが ${late.toFixed(1)} 秒固まった`);
+    act(...given);
+  }, ms, ...rest);
 }

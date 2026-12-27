@@ -32,11 +32,13 @@ const { context } = keyShift.output, wave = [], recorder = context.createScriptP
 recorder.onaudioprocess = event => wave.push(event.inputBuffer.getChannelData(0).slice());
 keyShift.output.connect(recorder).connect(context.destination);
 result.gaps = result.longest = 0;
-for (let from = performance.now(), last = from; performance.now() - from < 3000; await sleep(10)) {
+let last = performance.now();
+for (const from = last; performance.now() - from < 3000; await sleep(10)) {
   if (!keyShift.status.running) result.gaps++;
   result.longest = Math.max(result.longest, Math.round(performance.now() - last));
   last = performance.now();
 }
+result.longest = Math.max(result.longest, Math.round(performance.now() - last)); // 最後の眠りの間に固まったときも
 { const { restarts, late, slowness } = keyShift.status; Object.assign(result, { restarts, late, slowness }); }
 recorder.disconnect();
 BaseAudioContext.prototype.decodeAudioData = decode;

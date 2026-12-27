@@ -169,7 +169,7 @@ final class TestPage {
     }
 
     /// 測るプログラム(Fixtures の .js)をページの中で動かし、結果を読む。
-    /// 測っている間に、仮想の iPhone の部品が止まっていたら(DecoderWatch、または、動画の情報が 1 つも読み込まれない)、
+    /// 測っている間に、仮想の iPhone のほうが止まっていたら(DecoderWatch、動画の情報が 1 つも読み込まれない、common.js の見張り)、
     /// 新しい画面でページを開き直して、初めから測り直す
     func measure<Result: Decodable>(_ check: String, after library: String = "", arguments: [String: Any] = [:],
                                     in world: WKContentWorld) async throws -> Result {
@@ -191,7 +191,10 @@ final class TestPage {
                   pausedAlone.map { $0.isEmpty ? "" : "誰も止めていないのに、動画が止まった: \($0)" } ?? "")
             if wasStuck { print("MEASURE 測っている間に、音を波に戻す部品が止まっていたので、測り直す(残り \(triesLeft) 回)") }
             if neverBegan { print("MEASURE 動画の情報が読み込まれなかったので、測り直す(残り \(triesLeft) 回)") }
-            if wasStuck || neverBegan, triesLeft > 0, let again = reopen {
+            // ページが固まっていたか(common.js の見張り)。アプリのせいなら、測り直しても同じになるので、そのまま落ちる
+            let trouble = (try? await answer("return document.documentElement.dataset.trouble ?? ''", [:], in: world, within: 5)) ?? ""
+            if !trouble.isEmpty { print("MEASURE \(trouble)ので、測り直す(残り \(triesLeft) 回)") }
+            if wasStuck || neverBegan || !trouble.isEmpty, triesLeft > 0, let again = reopen {
                 triesLeft -= 1
                 try renew()
                 sounds = []
