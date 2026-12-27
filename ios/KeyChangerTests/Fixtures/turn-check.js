@@ -17,11 +17,12 @@ function sound() {
   return { by: 12 * Math.log2(hz / 440), size: Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length) };
 }
 // 忙しい Mac では、変わり目と関係なく、映像とのずれを合わせ直したり、鳴り始めが遅れたりすることがある。
+// ページが少しの間固まると、変わってしばらくたってから気づくので、変わった位置も正しく読めない(gap … 見る間が、いちばんあいた秒数)。
 // そのときの記録は調べたいものではないので、音を波に戻す部品が落ち着くのを待って、6 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
 async function follow(from, to) {
   for (let tries = 1; ; tries++) {
     const pass = { ...await followOnce(from, to), tries, slowness: keyShift.status.slowness };
-    if (tries === 6 || pass.restarts === 0 && pass.seen[0]?.[0] < from + 1.2) return pass;
+    if (tries === 6 || pass.restarts === 0 && pass.gap < 0.15 && pass.seen[0]?.[0] < from + 1.2) return pass;
     await untilDecoderIsQuick(15000);
   }
 }
@@ -32,16 +33,18 @@ async function followOnce(from, to) {
   sound(); // 測る部品をつなぎ、音がたまるのを待つ
   await sleep(150);
   const seen = [], { starts } = keyShift.status;
-  let quietest = 1, last = null;
+  let quietest = 1, last = null, gap = 0, looked = performance.now();
   while (media.currentTime < to) {
     const { by, size } = sound(), now = Math.round(by * 10) / 10;
     quietest = Math.min(quietest, size ?? 0);
+    gap = Math.max(gap, (performance.now() - looked) / 1000);
+    looked = performance.now();
     // 変わる途中の高さは数えない。同じ高さが 2 回続いたら、そこで変わったことにする
     if (last && last.now === now && seen.at(-1)?.[1] !== now) seen.push([last.time, now]);
     if (!last || last.now !== now) last = { now, time: media.currentTime };
     await sleep(8);
   }
-  return { seen, quietest, restarts: keyShift.status.starts - starts };
+  return { seen, quietest, gap, restarts: keyShift.status.starts - starts };
 }
 
 await media.play();

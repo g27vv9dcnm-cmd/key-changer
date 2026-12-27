@@ -24,16 +24,27 @@ function pitch() {
 }
 const middle = Math.sqrt(440 * 660) * 2 ** (3 / 12);
 
-// 音の高さが変わったとき、動画は何秒の所か。見ている長さ(size)の半分だけ、前に起きたことになる
+// 仮想の iPhone のページは、1 秒近く固まることがある。変わり目で固まると、変わってしばらくたってから気づくので、位置を正しく読めない。
+// ひとつ前に見たときから 0.05 秒より長くあいた回は、測り直す(5 回まで。毎回そうなるなら、最後に測ったままを返す)。gap は、あいた秒数
 async function changeAt(prepare) {
+  for (let tries = 1, starts = 0; ; tries++) {
+    const found = await changeAtOnce(prepare);
+    starts = Math.max(starts, found.starts); // 測り直す前に何度も鳴らし直していたら、それも見つける
+    if (tries === 5 || found.at === null || found.gap < 0.05) return { ...found, starts, tries };
+  }
+}
+// 音の高さが変わったとき、動画は何秒の所か。見ている長さ(size)の半分だけ、前に起きたことになる
+async function changeAtOnce(prepare) {
   media.currentTime = 4;
   await until(() => !media.seeking && media.currentTime > 4.2, 8000);
   const before = keyShift.status.starts;
   await prepare();
   await until(() => media.currentTime > 5.2, 8000);
   const starts = keyShift.status.starts - before;
-  if (!await until(() => pitch() > middle, 3000)) return { at: null, starts };
-  return { at: media.currentTime - size / 2 / rate, starts, drift: keyShift.drift };
+  let seen = performance.now(), gap = 0;
+  const isChanged = () => { const now = performance.now(); gap = (now - seen) / 1000; seen = now; return pitch() > middle; };
+  if (!await until(isChanged, 3000)) return { at: null, starts };
+  return { at: media.currentTime - size / 2 / rate, starts, drift: keyShift.drift, gap };
 }
 
 result.lateness = context.outputLatency || 0;
