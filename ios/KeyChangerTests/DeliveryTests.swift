@@ -229,6 +229,7 @@ final class DeliveryTests: XCTestCase {
             page.loader.late = (file, 0, 2)
             var result: Result, tries = 0
             repeat { // Mac が忙しくて、まねたい遅さ(0.45)よりずっと遅かった回は、測り直す(3 回まで。合格の条件は同じ)
+                page.forgetSounds()
                 try await page.open("https://media.test/play?" + options)
                 result = try await page.measure("slow-start-check", in: PageScript.apart)
                 tries += 1

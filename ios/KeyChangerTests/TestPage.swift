@@ -87,6 +87,9 @@ final class TestPage {
         }
     }
 
+    /// 同じテストの中で測り直すときに、前の回の知らせを数えないように、忘れる
+    func forgetSounds() { sounds = [] }
+
     typealias Opening = @MainActor (TestPage) -> Void
     /// 開いたばかりのページを、もう一度開く方法。1 回測ったあとは nil
     private var reopen: Opening?
