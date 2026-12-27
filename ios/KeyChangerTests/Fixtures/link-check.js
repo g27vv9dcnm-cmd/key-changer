@@ -79,10 +79,11 @@ async function slide(move, last) {
   }
   return { usual, quietest, starts: keyShift.status.starts - before, clock, end, longest };
 }
-// 混んだ Mac で、ページ全体が 0.2 秒より長く固まった回は、アプリの良し悪しが分からないので、8 回まで測り直す
+// 混んだ Mac で、ページ全体が 0.2 秒より長く固まった回は、アプリの良し悪しが分からないので、8 回まで測り直す。
+// 測り始めのすぐ前に固まって、比べるもとの大きさ(usual)が 0 になった回も同じ
 async function slideFrom(start, move, last) {
   let measured;
-  for (let tries = 1; tries <= 8 && !(measured?.longest < 200); tries++) {
+  for (let tries = 1; tries <= 8 && !(measured?.longest < 200 && measured.usual > 0); tries++) {
     setRate(1);
     await until(() => media.playbackRate === 1, 3000);
     media.currentTime = 0.5;
