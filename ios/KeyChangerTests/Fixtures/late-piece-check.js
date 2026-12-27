@@ -3,13 +3,22 @@
 //   wasted … 遅れた切れが届いてから、変えた音がまた聞こえるまでの秒数(音が切れなければ 0)
 //   took   … 遅れた切れを待っている間にキーを変えて、そのキーで鳴り出すまでの秒数
 //   isWaiting … 遅れた切れが届く前に、鳴り始めていたか(そうでなければ、まねたい場面になっていないので、測り直す)
-//   silence … 音が切れていた秒数。ほかは、落ちたときに原因を探すための記録
+//   silence … 音が切れていた秒数。ほかは、落ちたときに原因を探すための記録(replies は、始める前に、波に戻す部品の返事にかかったミリ秒)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const media = document.querySelector('video, audio'), result = {};
 const until = async (is, ms) => { for (const from = performance.now(); performance.now() - from < ms; await sleep(5)) if (is()) return (performance.now() - from) / 1000; return null; };
 
 const decode = BaseAudioContext.prototype.decodeAudioData;
 let asks = 0, arrivedAt = null;
+// 波に戻す部品は、初めて使うときや、仮想の iPhone が忙しいときには、返事が何秒も遅れる。始めの切れでそうなると、アプリはゆとりを見て
+// 鳴らし始めるのを遅らせるので、まねたい場面にならない。このページから頼んで、3 回続けてすぐに返事が来るのを待ってから始める
+const file = await (await fetch(new URLSearchParams(location.search).get('src'))).arrayBuffer(), from = performance.now();
+result.replies = [];
+while (!(result.replies.length > 2 && result.replies.slice(-3).every(ms => ms < 400)) && performance.now() - from < 30000) {
+  const asked = performance.now();
+  await Promise.race([new OfflineAudioContext(2, 1, 44100).decodeAudioData(file.slice(0)), sleep(5000)]);
+  result.replies.push(Math.round(performance.now() - asked));
+}
 await media.play();
 // 初めて再生したときは、波に戻す部品の下準備に 1 回使う。それを数えないように、済むのを待ってから、頭に戻って始める
 await until(() => keyShift.status.warm, 2000);
@@ -26,6 +35,7 @@ BaseAudioContext.prototype.decodeAudioData = async function (...args) {
 keyShift.set(3);
 result.started = await until(() => keyShift.status.running, 30000) !== null;
 result.isWaiting = arrivedAt === null && media.currentTime < 1.3;
+result.startedAt = `${media.currentTime} 秒、続きは ${arrivedAt === null ? 'まだ' : '届いた'}、用意にかかった秒数 ${keyShift.status.slowness}`;
 if (!result.started || !result.isWaiting) {
   BaseAudioContext.prototype.decodeAudioData = decode;
   return JSON.stringify(result);

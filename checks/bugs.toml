@@ -450,3 +450,9 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSWithSeparateSound",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の部品のテストが、「続きを待っている場面になっていない」と出て落ちる(8 回目に続き、10 回目の検査で 1 本)"
+cause = "8 回目のあとに直したのは、部品が 2 秒より長く止まるときだけだった。10 回目では、止まるほどではないが、返事が遅かった。1 つのファイルで届く音では、アプリはキーを変えるまで何も取りに行かないので、波に戻す部品を使うのは、測り始めてからが初めてになる。始めの切れに 0.6 秒より長くかかると、アプリはゆとりを見て鳴らし始めを遅らせるので、まねたい場面にならない(6〜10 回目の iOS 27 で、いつも始めの 1 組だけがそろわなかった)。測る前に、そのページから部品に頼み、3 回続けてすぐに返事が来るのを待つ。手元で初めの返事を 1 秒遅らせると、直す前はそろわず、直したあとはそろう"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePiece"]
