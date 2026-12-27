@@ -5,7 +5,7 @@ import XCTest
 /// アプリと同じプログラムを組み込んだ、テスト用のページ。ページからの知らせを記録する
 @MainActor
 final class TestPage {
-    let view: WKWebView
+    private(set) var view: WKWebView!
     let loader = LateLoader()
     private(set) var sounds: [PageScript.Sound] = []
     private(set) var playings: [PageScript.Playing] = []
@@ -42,7 +42,12 @@ final class TestPage {
         }
         """
 
-    init() throws {
+    init() throws { try renew() }
+
+    /// 画面を作って、いままでのものと置き換える。
+    /// 音を波に戻す部品が止まったあとは、同じ画面では、次のページがいつまでも開き終わらないことがある(前のページの片付けが終わらないためとみている)
+    private func renew() throws {
+        view?.removeFromSuperview()
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -57,31 +62,55 @@ final class TestPage {
         for (script, world) in [(Self.notesPauseCalls, WKContentWorld.page), (Self.notesPauseCalls, PageScript.apart), (Self.notesPauses, PageScript.apart)] {
             config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         }
-        view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
-        PageScript.install(in: config.userContentController, loader: loader) { [weak self] sound, frame in
-            if frame.isMainFrame { self?.sounds.append(sound) }
-        } onPlaying: { [weak self] playing, frame in
-            if frame.isMainFrame { self?.playings.append(playing) }
+        let made = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
+        view = made
+        // 置き換える前の画面から、遅れて届いた知らせは数えない
+        PageScript.install(in: config.userContentController, loader: loader) { [weak self, weak made] sound, frame in
+            if frame.isMainFrame, let self, self.view === made { self.sounds.append(sound) }
+        } onPlaying: { [weak self, weak made] playing, frame in
+            if frame.isMainFrame, let self, self.view === made { self.playings.append(playing) }
         }
-        try show(view)
+        try show(made)
     }
 
     func load(_ html: String, at url: URL = YouTubeLink.home) async throws {
-        await DecoderWatch.shared.waitUntilAnswers()
-        view.loadHTMLString(html, baseURL: url)
-        try await waitUntilInstalled()
-        reopen = { try await $0.load(html, at: url) }
+        try await openPage { $0.view.loadHTMLString(html, baseURL: url) }
     }
 
     func open(_ url: String) async throws {
-        await DecoderWatch.shared.waitUntilAnswers()
-        loader.startOver()
-        view.load(URLRequest(url: try XCTUnwrap(URL(string: url))))
-        try await waitUntilInstalled()
-        reopen = { try await $0.open(url) }
+        let request = URLRequest(url: try XCTUnwrap(URL(string: url)))
+        try await openPage {
+            $0.loader.startOver()
+            $0.view.load(request)
+        }
     }
+
+    typealias Opening = @MainActor (TestPage) -> Void
     /// 開いたばかりのページを、もう一度開く方法。1 回測ったあとは nil
-    private var reopen: ((TestPage) async throws -> Void)?
+    private var reopen: Opening?
+
+    /// ページを開いて、読み込みを待つ。待つ間に、仮想の iPhone の部品が止まって開けなかったときは(DecoderWatch)、新しい画面で開き直す
+    private func openPage(_ opening: @escaping Opening) async throws {
+        var triesLeft = DecoderWatch.tries
+        while true {
+            await DecoderWatch.shared.waitUntilAnswers()
+            DecoderWatch.shared.start()
+            var problem: Error?
+            opening(self)
+            do {
+                try await waitUntilInstalled()
+            } catch {
+                problem = error
+            }
+            let wasStuck = await DecoderWatch.shared.stop()
+            guard let reason = problem else { break }
+            guard wasStuck, triesLeft > 0 else { throw reason }
+            print("MEASURE 音を波に戻す部品が止まっていて、ページを開けなかったので、開き直す(残り \(triesLeft) 回): \(reason)")
+            triesLeft -= 1
+            try renew()
+        }
+        reopen = opening
+    }
 
     /// 読み込みを待つ。組み込めていなければ、原因の分かる形で失敗させる
     private func waitUntilInstalled() async throws {
@@ -140,7 +169,7 @@ final class TestPage {
     }
 
     /// 測るプログラム(Fixtures の .js)をページの中で動かし、結果を読む。
-    /// 測っている間に、仮想の iPhone の部品が止まっていたら(DecoderWatch)、ページを開き直して、初めから測り直す
+    /// 測っている間に、仮想の iPhone の部品が止まっていたら(DecoderWatch)、新しい画面でページを開き直して、初めから測り直す
     func measure<Result: Decodable>(_ check: String, after library: String = "", arguments: [String: Any] = [:],
                                     in world: WKContentWorld) async throws -> Result {
         let source = try [library, Self.script("common"), Self.script(check)].joined(separator: "\n")
@@ -160,9 +189,10 @@ final class TestPage {
             if wasStuck { print("MEASURE 測っている間に、音を波に戻す部品が止まっていたので、測り直す(残り \(triesLeft) 回)") }
             if wasStuck, triesLeft > 0, let again = reopen {
                 triesLeft -= 1
+                try renew()
                 sounds = []
                 playings = []
-                try await again(self)
+                try await openPage(again)
                 continue
             }
             reopen = nil
