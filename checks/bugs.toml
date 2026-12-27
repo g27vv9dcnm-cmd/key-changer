@@ -533,3 +533,9 @@ tests = [
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSyncCanBeAdjusted",
   "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testChangesKeyInTheMiddleOfSong",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "自動検査: iOS 27 の画面のテストが、ほかのアプリから戻った所で、「再生」ボタンを押せずに落ちる(14 回目の検査で 1 本)"
+cause = "テストの押し方の問題。落ちたときの写真では、ページに「再生中」「変えた音が出ている」と出ていて、アプリは正しく動いていた。戻ったすぐあとに「再生」が一瞬だけ出て、テストが見つけてから押すまでの間に、ひとりでに再生へ戻り、ボタンが「一時停止」に変わったとみている。「再生」が続けて出ているときだけ押す。そのあとで「再生中」と変えた音を確かめる所は、変えていない(Swift なので、手元では動かせず、Mac で確かめる)"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp"]

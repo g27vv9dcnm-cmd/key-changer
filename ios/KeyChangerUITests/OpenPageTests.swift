@@ -196,9 +196,10 @@ final class OpenPageTests: XCTestCase {
             app.activate()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
             sleep(1)
-            // 離れている間に iPhone が動画を止めたら、もう一度再生する
+            // 離れている間に iPhone が動画を止めたら、もう一度再生する。戻ったすぐあとに「再生」が一瞬だけ出て、ひとりでに再生に戻ることも
+            // ある。押すまでの間にボタンが消えると、テストのほうが落ちるので、続けて出ているときだけ押す
             let play = app.buttons["再生"]
-            if play.waitForExistence(timeout: 3) { play.tap() }
+            if play.waitForExistence(timeout: 3), !isGone(play, within: 3) { play.tap() }
             XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 15), app.oneLine)
             checkHeard("\(times) 回目に戻ったあと、変えた音が出ない")
             XCTAssertEqual(label(startingWith: "今のキー"), "今のキー +3")
