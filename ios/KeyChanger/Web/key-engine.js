@@ -116,10 +116,15 @@ function keyEngine({ current, trackOf, silence, tell }) {
     return sound;
   }
 
+  // これから用意しても、使えるようになる前に、動画が通り過ぎてしまう切れか。追いかけると、その間に次の切れの用意まで遅れるので、飛ばす。
+  // 鳴らし始めるには、次の切れも要るので、2 つ分の時間をみる。鳴っている途中で足りなくなったときは、1 つあれば続けられる。
+  // かかる時間がまだ分からないうちは、0.5 秒とみなす(速く用意できると分かれば、次の回で用意する)
+  const isTooLate = (piece, video) => !piece.sound && piece.to < video.currentTime + (slowness || 0.5) * (run ? 1 : 2) * video.playbackRate;
+
   // 6 秒先までの分を、1つずつ波に戻しておく。鳴らし始めるのを遅らせないよう、終わるのは待たない。
   let decodingNext = false;
-  function decodeNext(track, now) {
-    const piece = !decodingNext && track.pieces.find(p => !p.sound && p.to > now && p.from < now + 6);
+  function decodeNext(track, video) {
+    const now = video.currentTime, piece = !decodingNext && track.pieces.find(p => !p.sound && p.to > now && p.from < now + 6 && !isTooLate(p, video));
     if (!piece) return;
     decodingNext = true;
     decode(track, piece).catch(note).finally(() => { decodingNext = false; });
@@ -386,12 +391,13 @@ function keyEngine({ current, trackOf, silence, tell }) {
         const piece = list[i];
         const now = video.currentTime, reach = waitFor(video, track); // 待っている間にも、動画は進み、かかる時間も分かってくる
         if (piece.to <= now - 1 || piece.from >= now + 6) { piece.sound = null; piece.ready = null; } // 使わない所の波は捨てる
-        else if (reach !== null && piece.to > now - 0.2 && piece.from < now + reach * Math.max(video.playbackRate, 1)) await decode(track, piece);
+        else if (reach !== null && piece.to > now - 0.2 && piece.from < now + reach * Math.max(video.playbackRate, 1) && !isTooLate(piece, video)) await decode(track, piece);
         if (isCancelled()) return;
+        if (!quiet.size) turn.since = performance.now(); // 元の音が聞こえていて、用意も進んでいる。時間がかかっているだけ
         // 待っている間に続きが届くと、一覧は新しいものに替わる。新しいほうを初めから見直さないと、届いたばかりの分を波に戻す前に鳴らし始め、すぐに途切れる
         if (list !== track.pieces) { list = track.pieces; i = -1; }
       }
-      decodeNext(track, video.currentTime);
+      decodeNext(track, video);
     }
     if (video.paused || video.seeking || current() !== video) return; // 待っている間に止まった
     const reason = run && staleness(run, video, track);

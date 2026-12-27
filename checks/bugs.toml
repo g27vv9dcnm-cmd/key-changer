@@ -497,3 +497,12 @@ tests = [
   "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testAsksAgainOverAnotherConnection",
   "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testDoesNotAskAgainForWhatIsArriving",
 ]
+
+[[bug]]
+date = 2026-12-27
+what = "通信の始めが遅れると、キーを変えても、なかなか変えた音が鳴らない。鳴るまでの間に「変えられませんでした」と出ることもある(13 回目の検査で、iOS 26 の部品のテスト 1 本が落ちて見つかった)"
+cause = "初めのデータが遅れて届いたとき、用意が終わるころには動画が通り過ぎている所まで、順に波に戻していた。その間に、次の所の用意まで遅れ、動画を追いかけ続ける。13 回目の iOS 26 では、鳴り始めるまで 9.75 秒かかり、12 秒の曲の終わりに届いて落ちた。9 回目からの記録でも 5.9〜9.75 秒かかっていたが、合格していたので気づかなかった。間に合わない所は飛ばして、間に合う所から用意する。また、元の音が聞こえていて、用意も 1 つずつ進んでいるときは、固まったとみなさない。手元で初めの返事を 2 秒遅らせると、データが届いてから鳴るまでが 4.2〜5.5 秒から 3.4 秒以下になり、知らせも出なくなった。用意がいつも遅すぎるときと、固まったときは、これまでどおり知らせる"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenOneReplyIsLate",
+]

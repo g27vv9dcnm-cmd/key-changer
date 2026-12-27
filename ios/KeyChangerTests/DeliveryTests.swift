@@ -222,6 +222,25 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// キーを変えて初めの返事が遅れても、届いたら、間に合う所からすぐに鳴らす(通り過ぎる所を追いかけない)。待っているだけなのに、変えられないと知らせない
+    func testCatchesUpAfterLateFirstReply() async throws {
+        struct Result: Decodable { let startTook, chase, quietest, pace: Double?; let gaps: Int? }
+        for (options, file) in [("src=/media/head.mp4", "head.mp4"), ("src=/media/ts/index.m3u8", "index.m3u8")] {
+            page.loader.late = (file, 0, 2)
+            var result: Result, tries = 0
+            repeat { // Mac が忙しくて、まねたい遅さ(0.45)よりずっと遅かった回は、測り直す(3 回まで。合格の条件は同じ)
+                try await page.open("https://media.test/play?" + options)
+                result = try await page.measure("slow-start-check", in: PageScript.apart)
+                tries += 1
+            } while (result.pace ?? 0) > 0.6 && tries < 3
+            XCTAssertTrue(page.loader.wasLate, "\(options): 返事が遅れた場面になっていない")
+            XCTAssertLessThan(try XCTUnwrap(result.chase, "\(options): 変えた音が鳴らない"), 4000, "\(options): 間に合わない所を追いかけていて、鳴り始めるのが遅い")
+            XCTAssertEqual(result.gaps, 0, "\(options): 鳴り始めたあと、変えた音が止まっている")
+            XCTAssertGreaterThan(try XCTUnwrap(result.quietest, options), 0.5, "\(options): 鳴り始めたあと、音が途切れている")
+            XCTAssertFalse(page.sounds.contains(.failed), "\(options): 待っているだけなのに、変えられないと知らせた")
+        }
+    }
+
     /// 細切れの音が、前の切れと少し重なって届いても、重なった所だけが入れ替わり、音の欠ける所ができない
     func testKeepsSoundWhenPiecesOverlap() async throws {
         struct Seen: Decodable { let pieces: Int; let hole, overlap, length: Double }

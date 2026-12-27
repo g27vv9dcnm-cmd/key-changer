@@ -5,6 +5,7 @@
 //   gaps     … その間に、変えた音が鳴っていなかった回数
 //   pace     … 1 切れを波に戻すのに本当にかかった時間が、切れの長さの何倍だったか(いちばん遅いとき)。
 //              0.45 よりずっと大きければ、テストを動かしている端末のほうが遅く、まねたい場面になっていない
+//   chase    … 初めの 1 切れを波に戻し始めてから、変えた音が鳴るまで(ミリ秒)。間に合わない切れを追いかけていると、長くなる
 //   ほかは、落ちたときに原因を探すための記録。restarts・late … 鳴らし直した理由と、作るのが遅れた回数。
 //   slowness … 1 切れを用意するのにかかった秒数。longest … ページ全体が固まっていた、いちばん長い時間(ミリ秒)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -12,8 +13,11 @@ const media = document.querySelector('video, audio'), result = {};
 const until = async (is, ms) => { for (const from = performance.now(); performance.now() - from < ms; await sleep(5)) if (is()) return Math.round(performance.now() - from); return null; };
 
 const decode = BaseAudioContext.prototype.decodeAudioData;
+let first = null; // キーを変えてから、初めに波に戻し始めた時刻
 BaseAudioContext.prototype.decodeAudioData = async function (...args) {
-  const from = performance.now(), wave = await decode.apply(this, args);
+  const from = performance.now();
+  first ??= from;
+  const wave = await decode.apply(this, args);
   await sleep(wave.duration * 450 - (performance.now() - from));
   result.pace = Math.max(result.pace ?? 0, (performance.now() - from) / 1000 / wave.duration);
   return wave;
@@ -22,10 +26,12 @@ media.currentTime = 0;
 await media.play();
 // 続きが、波に戻している最中に届く場面(soon)。しばらく聴いてからキーを変えると、初めの分を波に戻し終わったら、すぐに鳴らし始められる
 if (location.search.includes('soon')) await until(() => media.currentTime > 0.3, 10000);
+first = null;
 keyShift.set(3);
 result.startTook = await until(() => keyShift.status.running, 30000);
 result.startedAt = media.currentTime;
 if (result.startTook === null) return JSON.stringify(result);
+result.chase = Math.round(performance.now() - first);
 
 // 出口の音を、すき間なく書き留める
 const { context } = keyShift.output, wave = [], recorder = context.createScriptProcessor(4096, 1, 1);
