@@ -41,7 +41,7 @@ for (const [name, semitones, rate, effects] of [
   media.playbackRate = rate;
   keyShift.effects(effects);
   keyShift.set(semitones);
-  await until(() => keyShift.status.running && !media.seeking && media.currentTime > 0.7, 15000);
+  if (!await until(() => keyShift.status.running && !media.seeking && media.currentTime > 0.7, 15000)) result.silent = `${name}: ${JSON.stringify(keyShift.status)}`; // 落ちたときに、原因を探すための記録
   await sleep(900);
   result[name] = await mountain();
 }

@@ -191,7 +191,7 @@ final class TestPage {
                   pausedAlone.map { $0.isEmpty ? "" : "誰も止めていないのに、動画が止まった: \($0)" } ?? "")
             if wasStuck { print("MEASURE 測っている間に、音を波に戻す部品が止まっていたので、測り直す(残り \(triesLeft) 回)") }
             if neverBegan { print("MEASURE 動画の情報が読み込まれなかったので、測り直す(残り \(triesLeft) 回)") }
-            // ページが固まっていたか(common.js の見張り)。アプリのせいなら、測り直しても同じになるので、そのまま落ちる
+            // ページが固まったか、動画が止まったか(common.js の見張り)。アプリのせいなら、測り直しても同じになるので、そのまま落ちる
             let trouble = (try? await answer("return document.documentElement.dataset.trouble ?? ''", [:], in: world, within: 5)) ?? ""
             if !trouble.isEmpty { print("MEASURE \(trouble)ので、測り直す(残り \(triesLeft) 回)") }
             if wasStuck || neverBegan || !trouble.isEmpty, triesLeft > 0, let again = reopen {
