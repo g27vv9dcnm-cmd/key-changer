@@ -385,6 +385,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (run) checkDrift(run);
     if (!context) prepareContext();
     if (context.state !== 'running') context.resume().catch(note);
+    const wasPlaying = run && !playedOut(run);
     if (track) {
       learnLength(track, video);
       for (let list = track.pieces, i = 0; i < list.length; i++) {
@@ -413,7 +414,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
         run = next;
         hush(video);
       } else if (track === run.track && context.state === 'running' && !playedOut(run)) extend(run); // 続きが届くまで、いまの音を続ける
-      else rest();
+      // まだ鳴っているから待たない、と決めたあとに音がなくなった。続きを待たないうちにあきらめて、元の音に戻さない。次の回で、続きを待つ
+      else if (!(wasPlaying && playedOut(run) && track === run.track)) rest();
     } else if (!run && track && context.state === 'running' && isMoving() && hasEnough(track, video)) {
       const next = prepare(video, track);
       if (next) {

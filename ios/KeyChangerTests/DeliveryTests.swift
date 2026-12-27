@@ -258,6 +258,23 @@ final class DeliveryTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(result.tone, "一部だけが入れ替わった切れが、なくなった"), 0.02, "残った所の音がずれた")
     }
 
+    /// 続きを待つかを決めたすぐあとに、ちょうど音がなくなっても、元のキーの音に戻さないで、続きを待つ
+    func testStaysQuietWhenSoundRunsOutWhileDeciding() async throws {
+        struct Result: Decodable { let started: Bool; let isWaiting: Bool?; let wasted, original: Double? }
+        let options = "src=/media/head.mp4"
+        for changesKey in [false, true] {
+            var result: Result, tries = 0
+            repeat { // 鳴り始めるのが遅すぎた回は、まねたい場面にならないので、測り直す(下のテストと同じ)
+                try await page.open("https://media.test/play?" + options)
+                result = try await page.measure("late-piece-check", arguments: ["changesKey": changesKey, "isBusy": true], in: PageScript.apart)
+                tries += 1
+            } while result.isWaiting != true && tries < 6
+            XCTAssertEqual(result.isWaiting, true, "\(options): 続きを待っている場面になっていない")
+            XCTAssertLessThan(try XCTUnwrap(result.original), 0.05, "\(options): 続きを待っている間に、元のキーの音が聞こえた")
+            XCTAssertLessThan(try XCTUnwrap(result.wasted, "\(options): 途切れたまま、戻らない"), 0.6, "\(options): 続きが届いたのに、まだ鳴らない")
+        }
+    }
+
     /// 鳴っている途中で、続きが届くのが 1 回だけ遅れても、届いたらすぐに鳴らす。待っている間にキーを変えたら、待たずに変わる
     func testKeepsPlayingWhileWaitingForLatePiece() async throws {
         struct Result: Decodable { let started: Bool; let isWaiting: Bool?; let wasted, took: Double? }
@@ -266,7 +283,7 @@ final class DeliveryTests: XCTestCase {
                 var result: Result, tries = 0
                 repeat { // Mac が忙しくて、鳴り始めるのが遅すぎた回は、まねたい場面にならないので、測り直す(6 回まで。11 回目の検査の iOS 27 では、3 回に 1 回がそうだった)
                     try await page.open("https://media.test/play?" + options)
-                    result = try await page.measure("late-piece-check", arguments: ["changesKey": changesKey], in: world)
+                    result = try await page.measure("late-piece-check", arguments: ["changesKey": changesKey, "isBusy": false], in: world)
                     tries += 1
                 } while result.isWaiting != true && tries < 6
                 XCTAssertTrue(result.started, "\(options): 変えた音が鳴らない")
