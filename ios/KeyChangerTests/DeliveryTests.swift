@@ -228,12 +228,12 @@ final class DeliveryTests: XCTestCase {
         for (options, file) in [("src=/media/head.mp4", "head.mp4"), ("src=/media/ts/index.m3u8", "index.m3u8")] {
             page.loader.late = (file, 0, 2)
             var result: Result, tries = 0
-            repeat { // Mac が忙しくて、まねたい遅さ(0.45)より遅かった回は、測り直す(3 回まで。合格の条件は同じ)
+            repeat { // Mac が忙しくて、まねたい遅さ(0.45)より遅かった回は、測り直す(6 回まで。合格の条件は同じ。14 回目の検査の iOS 27 では、2 分ほど遅いままだった)
                 page.forgetSounds()
                 try await page.open("https://media.test/play?" + options)
                 result = try await page.measure("slow-start-check", in: PageScript.apart)
                 tries += 1
-            } while (result.pace ?? 0) > 0.5 && tries < 3
+            } while (result.pace ?? 0) > 0.5 && tries < 6
             XCTAssertTrue(page.loader.wasLate, "\(options): 返事が遅れた場面になっていない")
             // 手元では、直す前は head.mp4 で 5.4 秒、直したあとは長くて 3.4 秒。Mac では、ふつうに鳴らし始めるときも、手元より 0.5 秒ほど遅い
             XCTAssertLessThan(try XCTUnwrap(result.chase, "\(options): 変えた音が鳴らない"), 4500, "\(options): 間に合わない所を追いかけていて、鳴り始めるのが遅い")
