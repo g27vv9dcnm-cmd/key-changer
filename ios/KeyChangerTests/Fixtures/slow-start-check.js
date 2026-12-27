@@ -30,7 +30,11 @@ first = null;
 keyShift.set(3);
 result.startTook = await until(() => keyShift.status.running, 30000);
 result.startedAt = media.currentTime;
-if (result.startTook === null) return JSON.stringify(result);
+if (result.startTook === null) { // なぜ鳴らないかを、あとから調べられるように、動画とアプリの様子を残す
+  const { duration, paused, ended, readyState, buffered } = media, { restarts, late, slowness, pieces, decoded, problem, context, lastError } = keyShift.status;
+  Object.assign(result, { video: { duration, paused, ended, readyState, arrived: buffered.length && buffered.end(buffered.length - 1) }, status: { restarts, late, slowness, pieces, decoded, problem, context, lastError } });
+  return JSON.stringify(result);
+}
 result.chase = Math.round(performance.now() - first);
 
 // 出口の音を、すき間なく書き留める

@@ -32,7 +32,11 @@ async function feed(url) {
   } else if (options.has('short') || options.has('soon')) { // 通信が遅いときのように、初めの細切れだけがすぐに届き、続きは、1.2 秒(soon なら 0.7 秒)まで再生したときに届く
     await put(0, parts[1]);
     for (const from = performance.now(); media.currentTime < (options.has('soon') ? 0.7 : 1.2) && performance.now() - from < 15000;) await new Promise(r => setTimeout(r, 20));
+    // 仮想の iPhone が忙しいと、足すのに何秒もかかることがある。長さの決まっていない動画は、足し終わる前に追いつくと「終わり」になり、続きが届いても動き出さない。
+    // それでは、続きがすぐに届く場面にならないので、測り直すように、わけを残す(common.js の data-trouble と同じ)
+    const watch = setInterval(() => { if (media.ended) document.documentElement.dataset.trouble ||= '続きのデータを足し終わる前に、動画が終わりになった'; }, 100);
     await put(parts[1], data.length);
+    clearInterval(watch);
   } else await put(0, data.length);
   source.endOfStream();
 }
