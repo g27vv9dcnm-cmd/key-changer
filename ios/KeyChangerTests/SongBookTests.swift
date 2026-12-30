@@ -70,6 +70,16 @@ final class SongBookTests: XCTestCase {
         XCTAssertEqual(SongBook(folder: folder).songs, [])
     }
 
+    /// 速さだけを変えた曲も覚える
+    func testRemembersSongWithOnlySpeedChanged() {
+        let book = SongBook(folder: folder)
+        var changed = song("A")
+        changed.speed = Speed(percent: 101)
+        book.remember(changed)
+        book.save()
+        XCTAssertEqual(SongBook(folder: folder).songs, [changed])
+    }
+
     /// 音の効果だけを変えた曲も覚える
     func testRemembersEffects() {
         let book = SongBook(folder: folder)

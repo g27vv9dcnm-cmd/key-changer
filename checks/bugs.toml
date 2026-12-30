@@ -569,3 +569,27 @@ date = 2026-12-27
 what = "自動検査: iOS 18 のでたらめ操作が、前の操作で始まったページの移動と重なると、文字を入れる所で「入れる欄が選ばれていない」と出て落ちる(16 回目の検査で 1 回。種 49。原因は記録と写真からの見立て)"
 cause = "ひとつ前の操作で「https://blog.test/」を開き、そのページが出る前に、まだ残っている前のページの検索の欄を押した。0.7 秒あけて見たときはキーボードがあったが、文字を入れる直前にページが替わり、欄ごとなくなったとみている。落ちたときの写真には、開き終わったブログと、閉じたキーボードが写っている。アプリは落ちていない。文字を入れるときだけ、前の操作から 6 秒たって、ページが替わり終わってから、欄をもう一度探して押す。欄がなくなっていたら、記録に残して次の操作へ進む。Swift なので手元では動かせず、Mac で確かめる"
 tests = ["ios/KeyChangerUITests/RandomTapsTests.swift::RandomTapsTests.testNewOrderEveryTime"]
+
+[[bug]]
+date = 2026-12-30
+what = "マイキー帳のデータのうち、1 曲でも読めないと、覚えた曲が全部なくなって見える(コードを読んで見つけた。起きた記録はまだない)"
+cause = "一覧を 1 つのまとまりとして読んでいたので、1 曲の失敗が、全部の失敗になった。0.2 のデータは 1 曲ずつ読み、読めた曲だけを移して、何曲読めなかったかを知らせる"
+tests = ["ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testMovesReadableSongsAndTellsCount"]
+
+[[bug]]
+date = 2026-12-30
+what = "マイキー帳のデータを、いまだけ読めないとき(iPhone を起動した直後など)に、「壊れた」とみなして、空の一覧で始めてしまう(コードを読んで見つけた。起きた記録はまだない)"
+cause = "読めない理由を区別せず、どれも、名前を変えてよけていた。「ファイルがない」「壊れている」「いまは読めない」を分け、いまは読めないだけなら、何もせずに読み直す。壊れていても、名前は変えず、どうするかを本人に聞く"
+tests = [
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testWaitsWhenItCannotReadYet",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testAsksWhenOldFileIsBroken",
+]
+
+[[bug]]
+date = 2026-12-30
+what = "マイキー帳を保存できなくても、何も知らせない。アプリを開き直すと、変えた設定がなくなっている(コードを読んで見つけた。起きた記録はまだない)"
+cause = "書くときのエラーを捨てていた。失敗したら 1 回だけ知らせ、変えた設定は持ったままにして、次に保存できたときに残す"
+tests = [
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testKeepsWorkingWhenItCannotSave",
+  "ios/KeyChangerTests/SongSafetyTests.swift::SongSafetyTests.testTellsOnceWhenSavingFails",
+]

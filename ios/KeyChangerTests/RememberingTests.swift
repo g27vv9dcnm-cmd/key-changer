@@ -153,6 +153,44 @@ final class RememberingTests: XCTestCase {
         XCTAssertEqual(player.errorMessage, SongError.missing.errorDescription)
         XCTAssertEqual(player.song?.title, "一曲目", "開けなかったときは、いまの曲を残す")
     }
+
+    /// マイキー帳をあとから読めたら、開いている曲に、覚えてあった設定を当てる。もう自分で変えていたら、その値を残す
+    func testTakesSavedSettingsWhenBookBecomesReady() async throws {
+        let late = try BookFolder()
+        defer { late.remove() }
+        let file = folder.appendingPathComponent("一曲目.wav")
+        try SampleSong.writeTone([(440, 2)], to: file)
+        let first = SongPlayer()
+        await first.open(file)
+        let fileID = try XCTUnwrap(first.songID)
+        late.rememberWithVersion02([
+            .init(id: "youtube:AAAAAAAAAAA", title: "動画", source: .youTube(id: "AAAAAAAAAAA"), key: .init(-3), speed: .init(percent: 85), lastUsed: .now),
+            .init(id: "youtube:BBBBBBBBBBB", title: "変えた動画", source: .youTube(id: "BBBBBBBBBBB"), key: .init(-3), lastUsed: .now),
+            .init(id: fileID, title: "一曲目", source: .file(bookmark: try file.bookmarkData()), key: .init(4), lastUsed: .now),
+        ])
+        try late.letRead(false, late.old)
+        let book = late.open(), page = BrowserPage(book: book), changed = BrowserPage(book: book), player = SongPlayer(book: book)
+        XCTAssertFalse(book.isReady, "まだ読めないはずなのに、使い始めている")
+        page.show(.youTube(id: "AAAAAAAAAAA"))
+        changed.show(.youTube(id: "BBBBBBBBBBB"))
+        changed.key = KeyChange(7)
+        await player.open(file)
+        XCTAssertEqual([page.key, player.key], [KeyChange(0), KeyChange(0)], "まだ読めないはずなのに、設定が当たっている")
+
+        try late.letRead(true, late.old)
+        for _ in 0..<100 where !book.isReady {
+            if book.notice != nil { book.retry() }  // 遅い Mac で、曲を開いている間に、読み直しが 3 回とも終わったとき
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(page.key, KeyChange(-3))
+        XCTAssertEqual(page.speed, Speed(percent: 85))
+        XCTAssertEqual(page.songTitle, "動画")
+        XCTAssertEqual(player.key, KeyChange(4))
+        XCTAssertEqual(changed.key, KeyChange(7), "自分で変えた値が、前の値に戻った")
+        XCTAssertEqual(book.song("youtube:BBBBBBBBBBB")?.key, KeyChange(7), "自分で変えた値を覚えていない")
+        XCTAssertEqual(book.song("youtube:AAAAAAAAAAA")?.key, KeyChange(-3))
+        XCTAssertEqual(book.song(fileID)?.key, KeyChange(4))
+    }
 }
 
 @MainActor
