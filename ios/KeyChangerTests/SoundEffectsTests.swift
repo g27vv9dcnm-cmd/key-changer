@@ -108,9 +108,9 @@ final class SoundEffectsTests: XCTestCase {
 
     /// 曲ごとに覚え、次の曲には引きずらない
     func testEachSongKeepsItsOwnEffects() {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/songbook.json")
-        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        let book = SongBook(file: file), page = BrowserPage(book: book)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let book = SongBook(folder: folder), page = BrowserPage(book: book)
         page.show(.youTube(id: "AAAAAAAAAAA"))
         page.link(true)
         page.choose(Speed(percent: 120))
@@ -118,7 +118,7 @@ final class SoundEffectsTests: XCTestCase {
         XCTAssertTrue(page.effects.isOff, "前の曲の効果が残っている")
         XCTAssertEqual(page.key, KeyChange(0))
         book.save()
-        let next = BrowserPage(book: SongBook(file: file))
+        let next = BrowserPage(book: SongBook(folder: folder))
         next.show(.youTube(id: "AAAAAAAAAAA"))
         XCTAssertTrue(next.effects.isLinked)
         XCTAssertEqual(next.speed, Speed(percent: 120))

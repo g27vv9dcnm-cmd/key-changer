@@ -11,7 +11,7 @@ final class SongQueueTests: XCTestCase {
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        book = SongBook(file: folder.appendingPathComponent("songbook.json"))
+        book = SongBook(folder: folder)
         player = SongPlayer(book: book)
     }
 

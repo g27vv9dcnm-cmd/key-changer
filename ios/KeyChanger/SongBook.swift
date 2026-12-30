@@ -70,12 +70,23 @@ final class SongBook {
     /// 新しく使った順
     private(set) var songs: [SavedSong] = []
     var favorites: [SavedSong] { songs.filter(\.isFavorite) }
+    /// 画面に出す知らせ。なければ nil
+    private(set) var notice: BookNotice?
+    /// 一覧を読めたか
+    var isReady: Bool { true }
     @ObservationIgnored private let file: SavedFile<[SavedSong]>
 
-    init(file: URL = URL.applicationSupportDirectory.appendingPathComponent("songbook.json")) {
-        self.file = SavedFile(file)
-        songs = self.file.read() ?? []
+    init(folder: URL = .applicationSupportDirectory) {
+        file = SavedFile(folder.appendingPathComponent("songbook.json"))
+        songs = file.read() ?? []
     }
+
+    /// 知らせの「もう一度」
+    func retry() {}
+    /// 知らせの「前の版の曲から作り直す」と「空から始める」
+    func startOver(fromOld: Bool) {}
+    /// 知らせの「閉じる」
+    func closeNotice() {}
 
     func song(_ id: String) -> SavedSong? { songs.first { $0.id == id } }
 

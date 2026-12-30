@@ -11,7 +11,7 @@ final class RememberingTests: XCTestCase {
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        book = SongBook(file: folder.appendingPathComponent("songbook.json"))
+        book = SongBook(folder: folder)
         history = History(file: folder.appendingPathComponent("history.json"))
     }
 

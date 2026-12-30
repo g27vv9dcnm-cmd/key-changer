@@ -13,7 +13,7 @@ final class BrowserPageTests: XCTestCase {
 
     override func setUp() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        book = SongBook(file: folder.appendingPathComponent("songbook.json"))
+        book = SongBook(folder: folder)
         history = History(file: folder.appendingPathComponent("history.json"))
         page = BrowserPage(book: book, history: history)
         page.webView.frame = CGRect(x: 0, y: 0, width: 300, height: 500)
