@@ -18,8 +18,9 @@ final class SongSafetyTests: XCTestCase {
         folder.rememberWithVersion02(["A", "B"].map {
             .init(id: "youtube:\($0)", title: "曲 \($0)", source: .youTube(id: $0), key: .init(1), lastUsed: Date(timeIntervalSinceReferenceDate: 0))
         })
-        for _ in 0..<2 { XCTAssertEqual(ids(folder.open()), ["youtube:A", "youtube:B"]) }
+        XCTAssertEqual(ids(folder.open()), ["youtube:A", "youtube:B"])
         XCTAssertTrue(folder.has(folder.list) && folder.has(folder.backup), "新しい一覧か、控えができていない")
+        XCTAssertEqual(ids(folder.open()), ["youtube:A", "youtube:B"])
     }
 
     private func ids(_ book: SongBook) -> [String] { book.songs.map(\.id).sorted() }
@@ -33,7 +34,7 @@ final class SongSafetyTests: XCTestCase {
     func testGoesBackToLastGoodList() throws {
         moveTwoSongs(folder)
         let good = try String(contentsOf: folder.list, encoding: .utf8)
-        let damages = ["こわれた中身", "", String(good.prefix(good.count / 2)), good.replacingOccurrences(of: #""title":"曲 A","#, with: "")]
+        let damages = ["こわれた中身", "", String(good.prefix(good.count / 2)), good.replacingOccurrences(of: #""id":"youtube:A","#, with: "")]
         for damage in damages {
             XCTAssertNotEqual(damage, good)
             let folder = try BookFolder()

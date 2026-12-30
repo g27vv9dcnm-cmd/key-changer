@@ -4,7 +4,6 @@ import XCTest
 @MainActor
 final class SongBookTests: XCTestCase {
     private var folder: URL!
-    private var file: URL { folder.appendingPathComponent("songbook.json") }
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -22,7 +21,6 @@ final class SongBookTests: XCTestCase {
     func testRemembersAfterRestart() {
         var saved = song("A", key: -3, usedAt: 5)
         saved.speed = Speed(percent: 85)
-        saved.repeatMode = .part(from: 1.5, to: 9)
         let fromFile = SavedSong(id: "file:B", title: "曲 B", source: .file(bookmark: Data([1, 2])), key: KeyChange(1),
                                  lastUsed: Date(timeIntervalSince1970: 9))
         let fromPage = SavedSong(id: "page:https://example.com/", title: "曲 C", source: .page(url: URL(string: "https://example.com/")!),
@@ -80,34 +78,6 @@ final class SongBookTests: XCTestCase {
         XCTAssertEqual(SongBook(folder: folder).songs, [changed])
     }
 
-    /// 音の効果だけを変えた曲も覚える
-    func testRemembersEffects() {
-        let book = SongBook(folder: folder)
-        var changed = song("A")
-        changed.effects.isLinked = true
-        book.remember(changed)
-        book.save()
-        XCTAssertEqual(SongBook(folder: folder).songs, [changed])
-    }
-
-    /// 前の版(0.2)が書いた一覧を、そのまま読める
-    func testReadsBookOfOlderVersion() throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let old = """
-            [{"id":"youtube:A","title":"曲 A","source":{"youTube":{"id":"A"}},"key":-3,"speed":85,
-              "repeatMode":{"part":{"from":1.5,"to":9}},"lastUsed":9},
-             {"id":"file:B","title":"曲 B","source":{"file":{"bookmark":"AQI="}},"key":1.3,"speed":100,
-              "repeatMode":{"song":{}},"lastUsed":5}]
-            """
-        try Data(old.utf8).write(to: file)
-        XCTAssertEqual(SongBook(folder: folder).songs, [
-            SavedSong(id: "youtube:A", title: "曲 A", source: .youTube(id: "A"), key: KeyChange(-3), speed: Speed(percent: 85),
-                      repeatMode: .part(from: 1.5, to: 9), lastUsed: Date(timeIntervalSinceReferenceDate: 9)),
-            SavedSong(id: "file:B", title: "曲 B", source: .file(bookmark: Data([1, 2])), key: KeyChange(1.3),
-                      repeatMode: .song, lastUsed: Date(timeIntervalSinceReferenceDate: 5)),
-        ])
-    }
-
     /// 設定を変えていない曲もお気に入りに入れられ、あとで設定を変えても、アプリを開き直しても、印は残る
     func testKeepsFavorite() {
         let book = SongBook(folder: folder)
@@ -122,17 +92,5 @@ final class SongBookTests: XCTestCase {
         reopened.setFavorite(false, for: song("A"))
         XCTAssertEqual(SongBook(folder: folder).favorites, [])
         XCTAssertEqual(SongBook(folder: folder).song("youtube:A"), song("A", key: 4, usedAt: 3), "外しても、設定は残る")
-    }
-
-    func testKeepsBrokenFileAsideAndStartsEmpty() throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data("こわれた中身".utf8).write(to: file)
-        let book = SongBook(folder: folder)
-        XCTAssertEqual(book.songs, [])
-        book.remember(song("A", key: 1))
-        book.save()
-        XCTAssertEqual(SongBook(folder: folder).songs.count, 1)
-        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-        XCTAssertEqual(names.count, 2, "こわれた方も、別の名前で残す: \(names)")
     }
 }

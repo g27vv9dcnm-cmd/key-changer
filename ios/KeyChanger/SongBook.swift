@@ -19,25 +19,8 @@ struct SavedSong: Codable, Identifiable, Equatable {
     var lastUsed: Date
     var isFavorite = false
 
-    fileprivate enum CodingKeys: String, CodingKey {
-        case id, title, source, key, speed, effects, repeatMode, lastUsed, isFavorite
-    }
-}
-
-extension SavedSong {
-    /// 前の版が書いた一覧も読めるように、あとから増えた項目は、なくてもよいことにする
-    init(from decoder: Decoder) throws {
-        let saved = try decoder.container(keyedBy: CodingKeys.self)
-        id = try saved.decode(String.self, forKey: .id)
-        title = try saved.decode(String.self, forKey: .title)
-        source = try saved.decode(Source.self, forKey: .source)
-        key = try saved.decode(KeyChange.self, forKey: .key)
-        speed = try saved.decode(Speed.self, forKey: .speed)
-        effects = (try? saved.decode(SoundEffects.self, forKey: .effects)) ?? SoundEffects()
-        repeatMode = try saved.decode(Repeat.self, forKey: .repeatMode)
-        lastUsed = try saved.decode(Date.self, forKey: .lastUsed)
-        isFavorite = try saved.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
-    }
+    /// 保存する項目。効果とくり返しは、アプリを終えるまでだけ覚えている
+    private enum CodingKeys: String, CodingKey { case id, title, source, key, speed, lastUsed, isFavorite }
 }
 
 extension SavedSong.Source {
@@ -72,21 +55,60 @@ final class SongBook {
     var favorites: [SavedSong] { songs.filter(\.isFavorite) }
     /// 画面に出す知らせ。なければ nil
     private(set) var notice: BookNotice?
-    /// 一覧を読めたか
-    var isReady: Bool { true }
-    @ObservationIgnored private let file: SavedFile<[SavedSong]>
+    /// 一覧を読めたか。読めるまでは、覚えることも保存もしない(あとで読めたときに、前の設定を上書きしないように)
+    var isReady: Bool { migration != nil }
+    /// 一覧をあとから読めたときに呼ぶもの
+    @ObservationIgnored var whenReady: [@MainActor () -> Void] = []
+
+    private var migration: SongFile.Migration?
+    @ObservationIgnored private let store: SongStore
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private var rereading: Task<Void, Never>?
+    /// この前の保存に失敗したか。続けて失敗しても、知らせるのは初めの 1 回だけ
+    @ObservationIgnored private var cannotSave = false
 
     init(folder: URL = .applicationSupportDirectory) {
-        file = SavedFile(folder.appendingPathComponent("songbook.json"))
-        songs = file.read() ?? []
+        store = SongStore(folder: folder)
+        read(triesLeft: 3)
+    }
+
+    // MARK: - 一覧を読む
+
+    /// いま読めないだけなら、1 秒おきに、あと triesLeft 回まで読み直す
+    private func read(triesLeft: Int) {
+        rereading?.cancel()
+        let opening = store.open()
+        guard opening.notice == .notReadableYet, triesLeft > 0 else { return use(opening) }
+        rereading = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { self?.read(triesLeft: triesLeft - 1) }
+        }
+    }
+
+    private func use(_ opening: SongStore.Opening) {
+        songs = opening.file?.songs ?? []
+        migration = opening.file?.migration
+        notice = opening.notice
+        cannotSave = opening.notice == .notSaved
+        if isReady { whenReady.forEach { $0() } }
     }
 
     /// 知らせの「もう一度」
-    func retry() {}
+    func retry() { read(triesLeft: 0) }
+
     /// 知らせの「前の版の曲から作り直す」と「空から始める」
-    func startOver(fromOld: Bool) {}
+    func startOver(fromOld: Bool) { use(store.startOver(fromOld: fromOld)) }
+
     /// 知らせの「閉じる」
-    func closeNotice() {}
+    func closeNotice() {
+        let closed = notice
+        notice = nil
+        guard case .movedSome = closed else { return }
+        migration?.isAcknowledged = true
+        save()
+    }
+
+    // MARK: - 覚える
 
     func song(_ id: String) -> SavedSong? { songs.first { $0.id == id } }
 
@@ -94,17 +116,19 @@ final class SongBook {
 
     /// 曲の設定を覚える。何も変えていない曲は、新しくは足さない。お気に入りの印は、前のまま。
     func remember(_ song: SavedSong) {
+        guard isReady else { return }
         let isAsItIs = song.key == KeyChange(0) && song.speed == Speed(percent: 100) && song.effects.isOff && song.repeatMode == .off
         let old = self.song(song.id)
         if isAsItIs && old == nil { return }
         var song = song
         song.isFavorite = old?.isFavorite ?? false
         put(song)
-        file.writeSoon(songs)
+        saveSoon()
     }
 
     /// お気に入りに入れるか、外す。設定を変えていない曲も入れられる。外しても、設定は残る。
     func setFavorite(_ isFavorite: Bool, for song: SavedSong) {
+        guard isReady else { return }
         var song = self.song(song.id) ?? song
         song.isFavorite = isFavorite
         put(song)
@@ -117,11 +141,37 @@ final class SongBook {
         songs.sort { $0.lastUsed > $1.lastUsed }
     }
 
+    /// 曲を消す。控えからも消して、あとで戻らないようにする
     func remove(_ id: String) {
         songs.removeAll { $0.id == id }
         save()
+        if let file { store.updateBackup(file) }
+    }
+
+    // MARK: - 保存する
+
+    /// スライダーを動かしている間に何度も書かないよう、落ち着いてから書く
+    private func saveSoon() {
+        saving?.cancel()
+        saving = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.5))
+            if !Task.isCancelled { self?.save() }
+        }
     }
 
     /// いますぐ書く。アプリが後ろに回るときにも呼ぶ。
-    func save() { file.write(songs) }
+    func save() {
+        saving?.cancel()
+        guard let file else { return }
+        do {
+            try store.write(file)
+            if cannotSave { notice = file.notice }
+            cannotSave = false
+        } catch {
+            if !cannotSave { notice = .notSaved }
+            cannotSave = true
+        }
+    }
+
+    private var file: SongFile? { migration.map { SongFile(migration: $0, songs: songs) } }
 }

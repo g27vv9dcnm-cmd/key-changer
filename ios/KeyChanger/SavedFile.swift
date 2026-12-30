@@ -1,6 +1,6 @@
 import Foundation
 
-/// iPhone の中のファイル 1 つに、中身を書いたり読んだりする(マイキー帳と履歴で使う)
+/// iPhone の中のファイル 1 つに、中身を書いたり読んだりする(履歴で使う)
 @MainActor
 final class SavedFile<Value: Codable> {
     private let url: URL
