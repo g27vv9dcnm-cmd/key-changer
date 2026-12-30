@@ -56,7 +56,7 @@ final class OpenPageTests: XCTestCase {
         checkPagePlaysAndKeyChanges("pasted")
     }
 
-    /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前の設定で開けること
+    /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前のキーと速さで開けること
     func testSlideSpeedRepeatAndReopenFromBook() throws {
         openVideo("AAAAAAAAAAA")
         play(app.webViews.buttons["再生する"], until: "再生中")
@@ -116,7 +116,8 @@ final class OpenPageTests: XCTestCase {
         saved.tap()
         XCTAssertTrue(app.staticTexts[key].waitForExistence(timeout: 30), app.oneLine)
         XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 95%")
-        XCTAssertTrue(stop.exists)  // 広げた操作は、広がったまま
+        XCTAssertTrue(app.buttons["ここから"].exists)  // 広げた操作は、広がったまま
+        XCTAssertFalse(stop.exists, "くり返しは、アプリを終えたら元に戻る")
         XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.oneLine)
         sleep(1)
         shoot("reopened")

@@ -32,6 +32,13 @@ extension Playback {
         speed = saved?.speed ?? Speed(percent: 100)
         repeatMode = saved?.repeatMode ?? .off
     }
+
+    /// マイキー帳をあとから読めたとき。キーも速さも元のままなら、覚えてあった値に変える。もう自分で変えていたら、そのままにする
+    func applyLate(_ saved: SavedSong) {
+        guard key == KeyChange(0), speed == Speed(percent: 100) else { return }
+        key = saved.key
+        speed = saved.speed
+    }
 }
 
 extension TimeInterval {

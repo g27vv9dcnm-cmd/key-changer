@@ -22,6 +22,14 @@ struct ContentView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.vertical, 8)
+            if let notice = book.notice {
+                // 大きな文字で入りきらないときは、知らせの中を送って読めるようにする
+                ViewThatFits(in: .vertical) {
+                    BookNoticeCard(notice: notice, choose: answer)
+                    ScrollView { BookNoticeCard(notice: notice, choose: answer) }
+                }
+                .padding([.horizontal, .bottom])
+            }
             switch tab {
             case .browser: BrowserView(page: page, book: book)
             case .file: FileView(player: player, book: book)
@@ -46,9 +54,22 @@ struct ContentView: View {
             page.open(url)
         }
         .onChange(of: scenePhase) {
-            guard scenePhase != .active else { return }
-            book.save()
-            history.save()
+            if scenePhase == .active {
+                if book.notice == .notReadableYet { book.retry() }
+            } else {
+                book.save()
+                history.save()
+            }
+        }
+    }
+
+    /// マイキー帳の知らせのボタン
+    private func answer(_ choice: BookNotice.Choice) {
+        switch choice {
+        case .close: book.closeNotice()
+        case .retry: book.retry()
+        case .startEmpty: book.startOver(fromOld: false)
+        case .startFromOld: book.startOver(fromOld: true)
         }
     }
 

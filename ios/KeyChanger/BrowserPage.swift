@@ -79,6 +79,8 @@ final class BrowserPage: NSObject, Playback {
     init(book: SongBook? = nil, history: History? = nil) {
         self.book = book
         self.history = history
+        super.init()
+        book?.whenReady.append { [weak self] in self?.bookBecameReady() }
     }
 
     /// ページを表示する部品。動画を開くときに初めて作る。
@@ -198,6 +200,17 @@ final class BrowserPage: NSObject, Playback {
     var currentSong: SavedSong? {
         source.map { SavedSong(id: $0.id, title: songTitle ?? $0.fallbackTitle, source: $0,
                                key: key, speed: speed, effects: effects, repeatMode: repeatMode, lastUsed: .now) }
+    }
+
+    /// マイキー帳をあとから読めた
+    private func bookBecameReady() {
+        if let saved = songID.flatMap({ book?.song($0) }) {
+            songTitle = songTitle ?? saved.title
+            isApplying = true
+            applyLate(saved)
+            isApplying = false
+        }
+        remember()
     }
 
     /// いまの曲の設定をマイキー帳に残す
