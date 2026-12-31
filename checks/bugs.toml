@@ -593,3 +593,9 @@ tests = [
   "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testKeepsWorkingWhenItCannotSave",
   "ios/KeyChangerTests/SongSafetyTests.swift::SongSafetyTests.testTellsOnceWhenSavingFails",
 ]
+
+[[bug]]
+date = 2026-12-31
+what = "音の用意に 1 回でも長くかかると(ふつうの速さで約 4 秒、1.5 倍で約 3 秒)、「変えられませんでした」のまま、ページを開き直すまでキーが変わらない(段階 1 の 1 回目の検査の iOS 26 で、30 秒たっても変わらなかった。2 回目の iOS 18 では、用意に 3.2 秒かかったあと、鳴り始めるのが 9.6 秒まで遅れた)"
+cause = "key-engine.js の isTooLate は、前の用意にかかった秒数(slowness)から「これから用意しても間に合わない切れ」を決めて、飛ばす。その秒数に上限がなかったので、1 回長くかかると、用意してよい 6 秒先までの切れが全部「間に合わない」になり、何も用意しなくなった。用意しないので、秒数も新しくならず、抜け出せない(0b6bbbd から。0.2.0 にはない)。見込む時間を 3 秒までにして、2 倍の速さでも、6 秒先の切れは必ず用意するようにする。手元では、直す前は 4 回とも 20 秒待っても鳴らず、上限を付けると 4 回とも約 0.7 秒で鳴った"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testChangesKeyAfterOneSlowReply"]
