@@ -243,6 +243,17 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 音の用意に 1 回だけ長くかかっても、そのあとは変えた音が鳴る(「どこも間に合わない」と思い続けて、ページを開き直すまで変わらないままにならない)
+    func testChangesKeyAfterOneSlowReply() async throws {
+        struct Result: Decodable { let slowest: Double; let took: Double?; let status: String? }
+        for (options, world) in places {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("slow-once-check", in: world)
+            XCTAssertGreaterThan(result.slowest, 2.5, "\(options): 用意が遅れた場面になっていない")
+            XCTAssertNotNil(result.took, "\(options): 用意が 1 回遅れただけで、変えた音がいつまでも鳴らない \(result.status ?? "")")
+        }
+    }
+
     /// 細切れの音が、前の切れと少し重なって届いても、重なった所だけが入れ替わり、音の欠ける所ができない
     func testKeepsSoundWhenPiecesOverlap() async throws {
         struct Seen: Decodable { let pieces: Int; let hole, overlap, length: Double }

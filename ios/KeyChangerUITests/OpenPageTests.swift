@@ -19,7 +19,17 @@ final class OpenPageTests: XCTestCase {
     override func tearDown() {
         let smaller = app.buttons["操作を小さくする"]
         if app.state == .runningForeground, smaller.exists, smaller.isHittable { smaller.tap() }
+        clean()
         TimeLimit.stop()
+    }
+
+    /// アプリの保存場所のうち、テストが使った所。次のテストのために消す(消す前に、アプリを終わらせる)
+    private var placesToClean: [URL] = []
+
+    private func clean() {
+        guard !placesToClean.isEmpty else { return }
+        app.terminate()
+        for place in placesToClean { try? FileManager.default.removeItem(at: place) }
     }
 
     /// 落ちたときの画面を残して、あとで原因を調べられるようにする
@@ -46,7 +56,7 @@ final class OpenPageTests: XCTestCase {
         checkPagePlaysAndKeyChanges("pasted")
     }
 
-    /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前の設定で開けること
+    /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前のキーと速さで開けること
     func testSlideSpeedRepeatAndReopenFromBook() throws {
         openVideo("AAAAAAAAAAA")
         play(app.webViews.buttons["再生する"], until: "再生中")
@@ -106,7 +116,8 @@ final class OpenPageTests: XCTestCase {
         saved.tap()
         XCTAssertTrue(app.staticTexts[key].waitForExistence(timeout: 30), app.oneLine)
         XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 95%")
-        XCTAssertTrue(stop.exists)  // 広げた操作は、広がったまま
+        XCTAssertTrue(app.buttons["ここから"].exists)  // 広げた操作は、広がったまま
+        XCTAssertFalse(stop.exists, "くり返しは、アプリを終えたら元に戻る")
         XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.oneLine)
         sleep(1)
         shoot("reopened")
@@ -454,6 +465,42 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(isGone(pad), "音の効果の画面が閉じない。\(pageNotes)")
         checkHeard("効果を重ねると、変えた音が出ない")
         XCTAssertTrue(app.buttons["速さとキーを少し上げる"].exists, app.oneLine)
+    }
+
+    /// 前の版(0.2)のデータが壊れていたら、勝手に空にせず、どうするかを聞くこと。「空から始める」を選んだら、次からは聞かないこと
+    func testAsksWhenOldBookIsBroken() throws {
+        let folder = try savedFolder()
+        let old = folder.appendingPathComponent("songbook.json"), new = folder.appendingPathComponent("KeyChanger")
+        placesToClean = [old, new]
+        clean()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("こわれた中身".utf8).write(to: old)
+
+        app.launch()
+        let question = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '前の版で覚えた曲を、読めませんでした'")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 30), "知らせが出ない: \(app.oneLine)")
+        shoot("old-book-broken")
+        XCTAssertTrue(app.buttons["もう一度"].exists, app.oneLine)
+        press(app.buttons["空から始める"])
+        XCTAssertTrue(isGone(question), "選んだのに、知らせが消えない")
+        XCTAssertEqual(try String(contentsOf: old, encoding: .utf8), "こわれた中身", "前の版のデータが変わった")
+
+        app.terminate()
+        app.launch()
+        app.buttons["マイキー帳"].tap()
+        XCTAssertTrue(app.staticTexts["まだ曲がありません"].waitForExistence(timeout: 30), app.oneLine)
+        XCTAssertFalse(question.exists, "選んだのに、開き直すと、また聞いている")
+    }
+
+    /// 仮想の iPhone の中で、アプリがデータを保存する場所。アプリの入れ物とテストの入れ物は、同じフォルダに並んでいる
+    private func savedFolder() throws -> URL {
+        let all = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
+        let homes = try FileManager.default.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)
+        let home = homes.first {
+            let label = NSDictionary(contentsOf: $0.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist"))
+            return label?["MCMMetadataIdentifier"] as? String == "io.github.g27vv9dcnm-cmd.keychanger"
+        }
+        return try XCTUnwrap(home, "アプリの入れ物が見つからない: \(all.path) に \(homes.count) 個").appendingPathComponent("Library/Application Support")
     }
 
     /// 音の効果の画面を、その部品が押せる所に来るまで上へ送る。部品のない左の端をなぞる

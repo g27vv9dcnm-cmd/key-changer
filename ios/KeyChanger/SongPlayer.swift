@@ -70,6 +70,7 @@ final class SongPlayer: Playback {
         self.book = book
         self.history = history
         observeInterruptions()
+        book?.whenReady.append { [weak self] in self?.bookBecameReady() }
     }
 
     // MARK: - 曲を開く
@@ -120,6 +121,16 @@ final class SongPlayer: Playback {
         guard let song, song.contentID != nil, let bookmark = song.bookmark, let songID else { return nil }
         return SavedSong(id: songID, title: song.title, source: .file(bookmark: bookmark),
                          key: key, speed: speed, effects: effects, repeatMode: repeatMode, lastUsed: .now)
+    }
+
+    /// マイキー帳をあとから読めた
+    private func bookBecameReady() {
+        if let saved = songID.flatMap({ book?.song($0) }) {
+            isApplying = true
+            applyLate(saved)
+            isApplying = false
+        }
+        remember()
     }
 
     /// いまの曲の設定をマイキー帳に残す

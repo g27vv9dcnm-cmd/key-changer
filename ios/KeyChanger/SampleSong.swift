@@ -10,7 +10,7 @@ enum SampleSong {
     /// 見本の曲が入ったマイキー帳
     @MainActor
     static func book() -> SongBook {
-        let book = SongBook(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json"))
+        let book = SongBook(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         book.remember(SavedSong(id: "file:1", title: "カラオケ練習用", source: .file(bookmark: Data()), key: KeyChange(2),
                                 repeatMode: .song, lastUsed: .now.addingTimeInterval(-60)))
         if let song = book.songs.first { book.setFavorite(true, for: song) }

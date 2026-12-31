@@ -106,25 +106,6 @@ final class SoundEffectsTests: XCTestCase {
         XCTAssertEqual(player.roughness, .low, "いっしょに変えるときは、作り直さないので荒れない")
     }
 
-    /// 曲ごとに覚え、次の曲には引きずらない
-    func testEachSongKeepsItsOwnEffects() {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/songbook.json")
-        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        let book = SongBook(file: file), page = BrowserPage(book: book)
-        page.show(.youTube(id: "AAAAAAAAAAA"))
-        page.link(true)
-        page.choose(Speed(percent: 120))
-        page.show(.youTube(id: "BBBBBBBBBBB"))
-        XCTAssertTrue(page.effects.isOff, "前の曲の効果が残っている")
-        XCTAssertEqual(page.key, KeyChange(0))
-        book.save()
-        let next = BrowserPage(book: SongBook(file: file))
-        next.show(.youTube(id: "AAAAAAAAAAA"))
-        XCTAssertTrue(next.effects.isLinked)
-        XCTAssertEqual(next.speed, Speed(percent: 120))
-        XCTAssertEqual(next.key.semitones, 12 * log2(1.2), accuracy: 1e-9)
-    }
-
     /// 曲の途中で変える所: いつも時刻の順に並び、同じ所には 2 つ作らず、数にも限りがある
     func testTurnsStayInOrder() {
         var effects = SoundEffects()

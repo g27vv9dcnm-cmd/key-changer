@@ -119,7 +119,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // これから用意しても、使えるようになる前に、動画が通り過ぎてしまう切れか。追いかけると、その間に次の切れの用意まで遅れるので、飛ばす。
   // 鳴らし始めるには、次の切れも要るので、2 つ分の時間をみる。鳴っている途中で足りなくなったときは、1 つあれば続けられる。
   // かかる時間がまだ分からないうちは、0.5 秒とみなす(速く用意できると分かれば、次の回で用意する)
-  const isTooLate = (piece, video) => !piece.sound && piece.to < video.currentTime + (slowness || 0.5) * (run ? 1 : 2) * video.playbackRate;
+  // 見込むのは 3 秒まで。用意するのは 6 秒先までなので、これより長く見込むと、2 倍の速さでは、全部が間に合わないことになる。
+  // 何も用意しなければ、かかる時間も測り直せず、1 回遅れただけで、ずっと変えられないままになる
+  const isTooLate = (piece, video) => !piece.sound && piece.to < video.currentTime + Math.min((slowness || 0.5) * (run ? 1 : 2), 3) * video.playbackRate;
 
   // 6 秒先までの分を、1つずつ波に戻しておく。鳴らし始めるのを遅らせないよう、終わるのは待たない。
   let decodingNext = false;
