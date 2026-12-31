@@ -17,7 +17,10 @@ struct BookNoticeCard: View {
 
     private var buttons: some View {
         ForEach(notice.choices, id: \.self) { choice in
-            Button { choose(choice) } label: { WholeText(choice.rawValue).frame(minHeight: 44).contentShape(.rect) }
+            Button { choose(choice) } label: {
+                // 高さを決めておかないと、低い画面では 44 まで縮み、大きな文字がボタンからはみ出す
+                WholeText(choice.rawValue).frame(minHeight: 44).fixedSize(horizontal: false, vertical: true).contentShape(.rect)
+            }
         }
     }
 }
