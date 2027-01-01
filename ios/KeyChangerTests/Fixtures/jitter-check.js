@@ -42,7 +42,7 @@ await sleep(1000);
 const meter = new AnalyserNode(context, { fftSize: 1024 }), wave = new Float32Array(1024);
 keyShift.output.connect(meter);
 const loudness = () => { meter.getFloatTimeDomainData(wave); return Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length); };
-media.playbackRate = 1.2;
+setSpeed(media, 1.2);
 if (media.currentTime > 4) media.currentTime = 1;
 await sleep(300);
 await until(() => !media.seeking && keyShift.status.running, 10000);

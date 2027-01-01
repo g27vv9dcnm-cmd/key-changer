@@ -16,6 +16,11 @@ const watchMedia = media => {
   return () => (performance.now() - from) / 1000 - (media.currentTime - at) / media.playbackRate;
 };
 
+/** アプリと同じように、page-controls.js に頼んで速さを変える(ページの場所で動くときは、TestPage が切り離した場所へ取り次ぐ) */
+const askSpeed = rate => globalThis.pageControls ? pageControls.speed(rate) : document.dispatchEvent(new CustomEvent('keychanger-test-speed', { detail: rate }));
+/** 速さを、いますぐ変える。動画の速さだけを変えると、page-controls.js が「アプリで選んだ速さ」に戻すので、両方に伝える */
+const setSpeed = (media, rate) => { askSpeed(rate); media.playbackRate = rate; };
+
 /** 0.6 秒続けて音の時計が止まらなかったあとの、動画とのずれ。止まったら、3 回まで見直す */
 const steadyDrift = async () => {
   for (let tries = 1; ; tries++) {

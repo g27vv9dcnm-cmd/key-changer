@@ -24,7 +24,7 @@ PitchShifter.prototype.process = function (...given) {
 };
 
 await media.play();
-media.playbackRate = 1.25;
+setSpeed(media, 1.25);
 keyShift.effects({ keepsVoice: true, center: 0.75, bass: 8, echo: 0.5, turns: [{ from: 3.5, by: 2 }] });
 keyShift.set(3);
 let fine;

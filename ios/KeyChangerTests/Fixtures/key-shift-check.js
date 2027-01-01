@@ -65,7 +65,7 @@ result.quietBeforeChange = keyShift.output === null; // まだ音の出口は作
 for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1.5],
   [-5, 1, 0.7], [4.4, 2, 0.85], [-2, 1, 1.37], [12, 1, 0.5], [-12, 7, 2]]) {
   for (let tries = 1; tries <= 3; tries++) { // 音の時計が止まったら測り直す(common.js)
-    video.playbackRate = rate;
+    setSpeed(video, rate);
     if (tries > 1 || Math.abs(video.currentTime - at) > 1.5) video.currentTime = at;
     keyShift.set(semitones);
     await sleep(600);
@@ -83,7 +83,7 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   const watch = new AnalyserNode(keyShift.output.context, { fftSize: 1024 }), x = new Float32Array(1024);
   keyShift.output.connect(watch);
   const loudness = () => { watch.getFloatTimeDomainData(x); return Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length); };
-  video.playbackRate = 1; video.currentTime = 0.5; keyShift.set(0); await sleep(300);
+  setSpeed(video, 1); video.currentTime = 0.5; keyShift.set(0); await sleep(300);
   keyShift.slide?.(0); // 指が触れた(まだ原曲キーのまま)
   const from = performance.now();
   while (!keyShift.status.running && performance.now() - from < 5000) await sleep(5);
@@ -124,7 +124,7 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   keyShift.output.connect(watch);
   let slow = 0;
   PitchShifter.prototype.process = function (...args) { const until = performance.now() + (slow-- > 0 ? 150 : 0); while (performance.now() < until); return process.apply(this, args); };
-  video.playbackRate = 1; video.currentTime = 1;
+  setSpeed(video, 1); video.currentTime = 1;
   result.loudestWhenSlow = 0;
   for (const semitones of [12, 5, -3]) { // 動画の 6 秒(音が変わる所)に入らない長さで
     slow = 3;
@@ -137,7 +137,7 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
 // (位置を移した瞬間に、前の位置の音が止まるかも、ここで見る)
 const stopped = new Promise(r => video.addEventListener('seeking', () => r(!keyShift.status.running), { once: true }));
 result.runningBeforeSeek = keyShift.status.running;
-video.playbackRate = 1; video.currentTime = 4.8;
+setSpeed(video, 1); video.currentTime = 4.8;
 result.stopsWhenSeeking = await stopped;
 keyShift.set(12);
 meter.fftSize = 2048;

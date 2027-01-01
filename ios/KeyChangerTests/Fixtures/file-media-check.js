@@ -50,7 +50,7 @@ for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]])
   // 遅い Mac では、測っている 0.4 秒の間に、動画に合わせ直すこと、曲が終わること、音の高さが変わる 6 秒の所を通ることがある。
   // 音の時計が止まることもある(common.js)。そのときの乱れは調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
   for (let tries = 1, isClean = false; tries <= 3 && !isClean; tries++) {
-    media.playbackRate = rate;
+    setSpeed(media, rate);
     if (at !== null || tries > 1) { media.currentTime = at ?? 1; await until(() => !media.seeking, 10000); }
     if (media.paused) await play();
     keyShift.set(semitones);
@@ -65,7 +65,7 @@ for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]])
 }
 
 // 440Hz から 660Hz へ変わる瞬間が、6 秒の所に来るか
-media.playbackRate = 1;
+setSpeed(media, 1);
 keyShift.set(12);
 meter.fftSize = 2048;
 result.changeAt = null;

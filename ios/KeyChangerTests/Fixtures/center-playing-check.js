@@ -34,7 +34,7 @@ for (const [name, semitones, rate, effects] of [
   ['usual', 3, 1, {}], ['quiet', 3, 1, { center: 0.75 }], ['original', 0, 1, { center: 0.75 }], ['linked', 0, 1.25, { center: 0.75, isLinked: true }],
 ]) {
   media.currentTime = 0.5;
-  media.playbackRate = rate;
+  setSpeed(media, rate);
   keyShift.effects(effects);
   keyShift.set(semitones);
   await until(() => keyShift.status.running && !media.seeking && media.currentTime > 0.7, 15000);
@@ -42,7 +42,7 @@ for (const [name, semitones, rate, effects] of [
   result[name] = await measure(effects.isLinked ? rate : 2 ** (semitones / 12));
 }
 keyShift.effects({});
-media.playbackRate = 1;
+setSpeed(media, 1);
 result.stops = await until(() => !keyShift.status.running, 5000);
 place.decodeAudioData = original;
 return JSON.stringify(result);

@@ -51,15 +51,15 @@ await media.play();
 keyShift.set(2);
 keyShift.effects({ turns: [{ from: 2.5, by: 5 }, { from: 3.5, by: -4 }] });
 for (const rate of [1, 1.5]) {
-  media.playbackRate = rate;
+  setSpeed(media, rate);
   result.passes.push({ rate, ...await follow(1, 4.6) });
 }
-media.playbackRate = 1;
+setSpeed(media, 1);
 result.back = (await follow(1, 2.2)).seen.map(([, by]) => by);
 keyShift.effects({ isLinked: true, turns: [{ from: 2.5, by: 5 }] });
-media.playbackRate = 1.5; // テープのように速く回すと、7 半音高くなる
+setSpeed(media, 1.5); // テープのように速く回すと、7 半音高くなる
 result.linked = (await follow(1, 4.2)).seen;
-media.playbackRate = 1;
+setSpeed(media, 1);
 keyShift.set(0); // 元の高さのまま始まり、途中だけ変わる曲
 keyShift.effects({ turns: [{ from: 2.5, by: 1 }] });
 result.fromOriginal = (await follow(1, 3.4)).seen;
