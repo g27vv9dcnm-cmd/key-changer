@@ -26,6 +26,33 @@ final class BrowserPageTests: XCTestCase {
         page = nil
     }
 
+    /// ブラウザの画面が外れても、ページは見えない窓へ移るだけで、音が止まらないこと。画面へ戻ると、ページも戻ること
+    func testPageKeepsPlayingWhenScreenIsRemoved() async throws {
+        page.open(Self.song)
+        try await wait("ページが鳴る") { self.page.isPlaying }
+        let web = page.webView, first = PageStage(web)
+        first.frame = web.frame
+        try show(first)
+        XCTAssertTrue(web.superview === first, "台に、ページが載らない")
+        let screen = first.window
+
+        first.removeFromSuperview()
+        XCTAssertNotNil(web.window, "画面を外すと、ページがどの窓にもなくなる(iPhone が音を止める)")
+        XCTAssertFalse(web.window === screen, "画面を外しても、ページが同じ窓に残っている")
+        XCTAssertEqual(web.window?.isHidden, true, "ページを移した窓が、見えている")
+        let left = await page.now() ?? 0
+        try await wait("見えない窓でも、曲が進む") { await self.page.now() ?? 0 > left + 1 }
+        XCTAssertTrue(page.isPlaying)
+
+        let second = PageStage(web)
+        second.frame = web.frame
+        try show(second)
+        defer { second.removeFromSuperview() }
+        XCTAssertTrue(web.superview === second, "画面へ戻っても、ページが戻らない")
+        let back = await page.now() ?? 0
+        try await wait("戻ったあとも、曲が進む") { await self.page.now() ?? 0 > back + 1 }
+    }
+
     private func wait(_ what: String, line: UInt = #line, until isDone: () async -> Bool) async throws {
         for _ in 0..<200 {
             if await isDone() { return }

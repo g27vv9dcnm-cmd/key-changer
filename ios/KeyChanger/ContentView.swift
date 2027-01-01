@@ -31,17 +31,11 @@ struct ContentView: View {
                 }
                 .padding([.horizontal, .bottom])
             }
-            ZStack {
-                // ほかの画面へ移っても、ページは外さず、上に別の画面をかぶせて後ろに残す。外すと、鳴っている音が途切れるため。
-                // 透明(opacity 0)にはしない。透明な部品の中では、「読み上げない」という印が効かず、ページの中身が読み上げの対象に残る
-                BrowserView(page: page, manager: manager, book: book, isShown: tab == .browser)
-                    .allowsHitTesting(tab == .browser)
-                    .accessibilityHidden(tab != .browser)
-                switch tab {
-                case .browser: EmptyView()
-                case .file: FileView(player: player, manager: manager, book: book).coveringPage()
-                case .book: SongBookView(book: book, history: history, kind: $bookKind, open: open).coveringPage()
-                }
+            // ブラウザの画面を外しても、ページは見えない窓へ移して残すので(PageStage)、鳴っている音は続く
+            switch tab {
+            case .browser: BrowserView(page: page, manager: manager, book: book)
+            case .file: FileView(player: player, manager: manager, book: book)
+            case .book: SongBookView(book: book, history: history, kind: $bookKind, open: open)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -88,13 +82,6 @@ struct ContentView: View {
     private func choose(_ song: SongRequest) {
         tab = song.isFile ? .file : .browser
         Task { await manager.choose(song) }
-    }
-}
-
-private extension View {
-    /// 後ろに残したページが見えないように、いっぱいに広げて、地の色を敷く
-    func coveringPage() -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background)
     }
 }
 

@@ -5,8 +5,6 @@ struct BrowserView: View {
     let page: BrowserPage
     let manager: PlaybackManager
     let book: SongBook
-    /// いま見えている画面か。ほかの画面のときは、後ろに残して鳴らし続ける
-    let isShown: Bool
     @State private var text = ""
     @State private var isCopied = false
     @State private var isMenuOpen = false
@@ -41,11 +39,6 @@ struct BrowserView: View {
         .onChange(of: page.errorMessage) { isCopied = false }
         .onChange(of: page.url, initial: true) { if !isTyping { showAddress() } }
         .onChange(of: isTyping) { if !isTyping { showAddress() } }
-        .onChange(of: isShown) {
-            guard !isShown else { return }
-            isTyping = false
-            if page.isOpen { page.webView.endEditing(true) }  // ページの中の欄に打っている途中でも、キーボードを閉じる
-        }
         .sheet(isPresented: $isFixingSync) { SyncSheet(page: page) }
         .confirmationDialog("サイトのデータを消しますか?", isPresented: $isAskingToClear, titleVisibility: .visible) {
             Button("消す", role: .destructive) { Task { await page.clearSiteData() } }
@@ -169,7 +162,7 @@ struct BrowserView: View {
         let notice = manager.pageNotice, showsPanel = page.songID != nil || notice != nil
         let height = showsPanel ? panelHeight : 0, canOverlap = WebPage.canTellCovered
         return ZStack(alignment: .bottom) {
-            WebPage(webView: page.webView, covered: canOverlap ? height : 0, isShown: isShown)
+            WebPage(webView: page.webView, covered: canOverlap ? height : 0)
                 .padding(.bottom, canOverlap ? 0 : height)
             if showsPanel {
                 VStack(spacing: 8) {
@@ -224,10 +217,6 @@ private struct WebPage: UIViewRepresentable {
     let webView: WKWebView
     /// 下の端のうち、操作が重なっている高さ。ページの終わりまで見え、下に固定された部品も隠れないようにする。
     let covered: CGFloat
-    /// ほかの画面の後ろに残している間は false。このときは、部品ごと隠して、読み上げ(VoiceOver)がページの中へ入らないようにする
-    /// (外側を透明にすると、隠しても、ページの中身が読み上げの対象に残る。ContentView を見る)。
-    /// iPhone がページを「見えていない」とみなすのは、画面から外したときと、アプリが後ろへ回ったときだけなので、隠しても、音は止まらない
-    let isShown: Bool
 
     /// 重なっている高さをページに伝えられるか(iOS 26 から)。できないときは、重ねずに並べる。
     static var canTellCovered: Bool {
@@ -237,15 +226,51 @@ private struct WebPage: UIViewRepresentable {
         return false
     }
 
-    func makeUIView(context: Context) -> WKWebView { webView }
+    func makeUIView(context: Context) -> PageStage { PageStage(webView) }
 
-    func updateUIView(_ view: WKWebView, context: Context) {
-        view.isHidden = !isShown
-        view.accessibilityElementsHidden = !isShown
+    func updateUIView(_ stage: PageStage, context: Context) {
+        let view = stage.webView
         view.scrollView.contentInset.bottom = covered
         view.scrollView.verticalScrollIndicatorInsets.bottom = covered
         #if compiler(>=6.2)
         if #available(iOS 26, *) { view.obscuredContentInsets.bottom = covered }
         #endif
+    }
+}
+
+/// ブラウザの画面の中で、ページを置く台。画面が外れるときは、ページを、見えない窓(控え)へ移す。
+/// iPhone は、ページがどの窓にもないと「見えていない」とみなして、音を止める。控えの窓に置けば、音は続く。
+/// 画面に残したまま隠すと、「隠す」印を付けても、ページもボタンも読み上げの対象に残った(iOS 18・26・27)。画面ごと外せば、残らない
+final class PageStage: UIView {
+    let webView: WKWebView
+    /// 一度も画面に出さない窓
+    private static var backstage: UIWindow?
+
+    init(_ webView: WKWebView) {
+        self.webView = webView
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// 窓から窓へ直に移し、どの窓にもない時を作らない。新しい台が先に受け取っていたら、何もしない
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        guard newWindow == nil, webView.superview === self, let scene = window?.windowScene else { return }
+        webView.endEditing(true)  // ページの中の欄に打っている途中でも、キーボードを閉じる
+        if Self.backstage?.windowScene !== scene { Self.backstage = UIWindow(windowScene: scene) }
+        Self.backstage?.addSubview(webView)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, webView.superview !== self else { return }
+        webView.frame = bounds.isEmpty ? webView.frame : bounds  // 大きさがまだ決まっていなければ、前の大きさのままにする
+        addSubview(webView)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if webView.superview === self { webView.frame = bounds }
     }
 }
