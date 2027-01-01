@@ -34,6 +34,19 @@ final class SongPlayerTests: XCTestCase {
         XCTAssertLessThan(time, 3)
         try await Task.sleep(for: .seconds(0.3))
         XCTAssertEqual(player.currentTime, time)
+
+        // イヤホンをつなぐと、iPhone が音の部品を止める。同じ位置から、ひとりでに続ける
+        let longer = try makePlayer(seconds: 60), manager = PlaybackManager(player: longer, page: BrowserPage())
+        longer.seek(to: 20)
+        await manager.togglePlay(longer)
+        try await Task.sleep(for: .seconds(1))
+        longer.engine.stop()
+        NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: longer.engine)
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertTrue(longer.isPlaying, "イヤホンをつないだだけで止まった")
+        XCTAssertGreaterThan(longer.currentTime, 20.5, "つないだら、前の位置へ戻った")
+        XCTAssertLessThan(longer.currentTime, 40)
+        longer.pause()
     }
 
     func testStopsAtEndAndReplaysFromStart() async throws {
@@ -48,14 +61,67 @@ final class SongPlayerTests: XCTestCase {
         player.pause()
     }
 
+    /// 開けないファイルを選んだら、前の曲を、止めたまま、同じ位置・キー・速さで残す
     func testOpeningBrokenFileKeepsCurrentSong() async throws {
-        let player = try makePlayer(seconds: 1)
+        let player = try makePlayer(seconds: 20), manager = PlaybackManager(player: player, page: BrowserPage())
+        player.key = KeyChange(2)
+        player.speed = Speed(percent: 90)
+        player.seek(to: 5)
+        await manager.togglePlay(player)
+        XCTAssertTrue(player.isPlaying)
         let broken = FileManager.default.temporaryDirectory.appendingPathComponent("broken.mp3")
         try Data("x".utf8).write(to: broken)
-        await player.open(broken)
+        await manager.choose(.file(broken))
         XCTAssertEqual(player.song?.title, "テスト")
-        XCTAssertNotNil(player.errorMessage)
+        XCTAssertNotNil(manager.errorMessage(for: player))
         XCTAssertFalse(player.isLoading)
+        XCTAssertFalse(player.isPlaying, "前の曲が、鳴ったまま")
+        XCTAssertGreaterThanOrEqual(player.currentTime, 5)
+        XCTAssertLessThan(player.currentTime, 15)
+        XCTAssertEqual(player.key, KeyChange(2))
+        XCTAssertEqual(player.speed, Speed(percent: 90))
+    }
+
+    /// 曲を用意している間に止めたら、用意ができても鳴らさない。別の曲を選んだら、後に選んだ曲だけを開く
+    func testDoesNotStartAfterPause() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let songs = try ["1", "2", "3"].map { name in
+            let url = folder.appendingPathComponent(name + ".wav")
+            try SampleSong.writeTone([(440, 5)], to: url)
+            return url
+        }
+        let player = SongPlayer(), manager = PlaybackManager(player: player, page: BrowserPage())
+        func waitUntilLoading() async {
+            for _ in 0..<1000 where !player.isLoading { await Task.yield() }
+            XCTAssertTrue(player.isLoading)
+        }
+        let choosing = Task { await manager.choose(.file(songs[0])) }
+        await waitUntilLoading()
+        await manager.togglePlay(player)
+        await choosing.value
+        XCTAssertEqual(player.song?.title, "1")
+        XCTAssertFalse(player.isPlaying, "止めたのに、読めたら鳴り始めた")
+
+        let older = Task { await manager.choose(.file(songs[1])) }
+        await waitUntilLoading()
+        await manager.choose(.file(songs[2]))
+        await older.value
+        XCTAssertEqual(player.song?.title, "3", "読み込み中に選んだ曲が、無視された")
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertFalse(player.isLoading)
+
+        // 続けて流すときも同じ
+        player.pause()
+        await player.open([songs[0], songs[1]])
+        player.play()
+        let changing = Task { await player.next() }
+        await waitUntilLoading()
+        player.pause()
+        await changing.value
+        XCTAssertEqual(player.place, 1)
+        XCTAssertFalse(player.isPlaying, "止めたのに、次の曲が鳴り始めた")
     }
 
     func testSkipStaysInsideSong() throws {

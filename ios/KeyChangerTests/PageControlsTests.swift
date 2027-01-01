@@ -40,7 +40,7 @@ final class PageControlsTests: XCTestCase {
         XCTAssertTrue(result.playing)
         XCTAssertTrue(result.pausedAgain)
         XCTAssertEqual(result.time, 0, accuracy: 0.01)
-        XCTAssertEqual(result.pageSpeed, 1.25, "100%のときは、ページで選んだ速さのまま")
+        XCTAssertEqual(result.pageSpeed, 1, "サイトの速さが 1.25 倍だと、100%なのに 1.25 倍で鳴る")
         XCTAssertEqual(result.speed, .init(0.7, 0.7, true))
         XCTAssertEqual(result.speedKept, .init(0.7, 0.7, true), "ページに速さを戻された")
         XCTAssertEqual(result.speedBack, .init(1, 1, true))

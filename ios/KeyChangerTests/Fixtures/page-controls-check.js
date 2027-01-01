@@ -33,10 +33,10 @@ pageControls.toggle(); await sleep(500);
 result.pausedAgain = video.paused;
 result.time = Math.abs(pageControls.time - video.currentTime);
 
-// 速さ。ページが元に戻しても、選んだ速さを保つ。100%に戻したら、ページの好きにさせる
+// 速さ。ページが変えても、選んだ速さを保つ。100%のときも、必ず 1 倍にする
 const speeds = () => [video.playbackRate, video.defaultPlaybackRate, video.preservesPitch];
 pageControls.toggle();
-video.playbackRate = 1.25; await sleep(400);
+video.playbackRate = 1.25; await sleep(1000);
 result.pageSpeed = video.playbackRate;
 pageControls.speed(0.7); await sleep(50);
 result.speed = speeds();

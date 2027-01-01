@@ -118,10 +118,11 @@ final class OpenPageTests: XCTestCase {
         XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 95%")
         XCTAssertTrue(app.buttons["ここから"].exists)  // 広げた操作は、広がったまま
         XCTAssertFalse(stop.exists, "くり返しは、アプリを終えたら元に戻る")
-        XCTAssertTrue(app.webViews.staticTexts["再生できます"].waitForExistence(timeout: 60), app.oneLine)
-        sleep(1)
+        // 押さなくても、選んだ曲が、覚えたキーで鳴り始める
+        XCTAssertTrue(app.buttons["一時停止"].waitForExistence(timeout: 60), "マイキー帳で選んでも、鳴り始めない: \(app.oneLine)")
+        checkHeard("マイキー帳から開いた曲から、変えた音が出ない")
         shoot("reopened")
-        checkNoError()  // 再生する前からキーが決まっていても、失敗と出さない
+        checkNoError()
     }
 
     /// ページを見るじゃまにならないこと: ふだんは 1 行だけで、押すと広がる。動画のないページでは出ない
@@ -207,16 +208,43 @@ final class OpenPageTests: XCTestCase {
             app.activate()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
             sleep(1)
-            // 離れている間に iPhone が動画を止めたら、もう一度再生する。戻ったすぐあとに「再生」が一瞬だけ出て、ひとりでに再生に戻ることも
-            // ある。押すまでの間にボタンが消えると、テストのほうが落ちるので、続けて出ているときだけ押す
+            // 戻っただけでは鳴らない。再生を押すと、続きから、変えた音で鳴る
             let play = app.buttons["再生"]
-            if play.waitForExistence(timeout: 3), !isGone(play, within: 3) { play.tap() }
+            XCTAssertTrue(play.waitForExistence(timeout: 5), "戻っただけで、ひとりでに鳴っている: \(app.oneLine)")
+            XCTAssertFalse(isGone(play, within: 3), "戻って少したつと、ひとりでに鳴り始めた: \(app.oneLine)")
+            play.tap()
             XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 15), app.oneLine)
             checkHeard("\(times) 回目に戻ったあと、変えた音が出ない")
             XCTAssertEqual(label(startingWith: "今のキー"), "今のキー +3")
             checkNoError()
         }
         shoot("came-back")
+    }
+
+    /// ブラウザで鳴らしたまま、ファイルとマイキー帳へ移り、星を付けても、変えた音が止まらずに続くこと
+    func testSoundContinuesAcrossScreens() {
+        openVideo("LLLLLLLLLLL")
+        let page = app.webViews.firstMatch
+        play(page.buttons["再生する"], until: "再生中")
+        for _ in 0..<3 { app.buttons["半音上げる"].tap() }
+        checkHeard("キーを変えても、変えた音が出ていない")
+
+        app.buttons["ファイル"].tap()
+        XCTAssertTrue(app.buttons["曲のファイルを選ぶ"].waitForExistence(timeout: 10), app.oneLine)
+        XCTAssertTrue(isGone(page.buttons["再生する"]), "後ろに残したページが、読み上げられる")
+        XCTAssertFalse(app.buttons["一時停止"].exists, "ファイルを開いていないのに、ページの操作が出ている")
+        app.buttons["マイキー帳"].tap()
+        let star = app.buttons["お気に入りに入れる"].firstMatch
+        XCTAssertTrue(star.waitForExistence(timeout: 10), app.oneLine)
+        star.tap()
+        XCTAssertTrue(app.buttons["お気に入りから外す"].firstMatch.waitForExistence(timeout: 5), app.oneLine)
+        shoot("other-screens")
+        app.buttons["ブラウザ"].tap()
+        XCTAssertTrue(page.staticTexts["止まった回数 0"].waitForExistence(timeout: 10), "画面を替えたら、動画が止まった: \(app.oneLine)")
+        XCTAssertTrue(app.buttons["一時停止"].exists, app.oneLine)
+        checkHeard("ほかの画面から戻ると、変えた音が出ていない", within: 5)
+        XCTAssertEqual(label(startingWith: "今のキー"), "今のキー +3")
+        checkNoError()
     }
 
     /// 上の欄は、「×」を 1 回押すだけで全部消え、そのまま新しい URL を入れられること
@@ -394,7 +422,8 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5), "聴いた曲が、履歴にない")
         shoot("history")
         row.tap()
-        XCTAssertTrue(page.staticTexts["再生できます"].waitForExistence(timeout: 60), app.oneLine)
+        // 聴いている曲を選び直しただけなので、読み込み直さず、頭にも戻らない
+        XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 10), "聴いている曲を選び直したら、読み込み直した: \(app.oneLine)")
 
         app.buttons["マイキー帳"].tap()
         app.buttons["履歴を全部消す"].tap()

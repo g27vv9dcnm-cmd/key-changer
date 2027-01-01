@@ -6,9 +6,10 @@ import WebKit
 /// ページの見た目や広告には手を加えず、音をファイルに保存することもしない。
 @MainActor
 @Observable
-final class BrowserPage: NSObject, Playback {
+final class BrowserPage: NSObject, Playback, SoundSource {
     private(set) var isOpen = false
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false { didSet { if isPlaying != oldValue { whenPlayingChanges?() } } }
+    @ObservationIgnored var whenPlayingChanges: (() -> Void)?
     /// いまの曲がどこのものか。YouTube の動画のページか、音の出る再生が始まったページ
     private(set) var source: SavedSong.Source?
     /// いまの曲の名前。まだ分からなければ nil
@@ -348,6 +349,34 @@ final class BrowserPage: NSObject, Playback {
         webView.pauseAllMediaPlayback()
         isPlaying = false
     }
+
+    // MARK: - 再生の管理役から頼まれること
+
+    var isLoading: Bool { isOpen && webView.isLoading && songNumber == 0 }
+    var hasFailed: Bool { errorMessage != nil }
+
+    func load(_ song: SongRequest) async throws {
+        guard case .page(let url) = song else { return }
+        open(url)
+        repeat { try await Task.sleep(for: .milliseconds(500)) } while webView.isLoading
+        if let errorMessage { throw NotOpened(errorDescription: errorMessage) }
+    }
+
+    private struct NotOpened: LocalizedError { let errorDescription: String? }
+
+    func cancelLoading() {}
+
+    func start() -> Bool {
+        if !isPlaying { control("toggle()") }
+        return true
+    }
+
+    func stop() { pause() }
+    func isStopped() async -> Bool {
+        guard isOpen else { return true }
+        return await webView.requestMediaPlaybackState() != .playing
+    }
+    func block(_ isBlocked: Bool) {}
 
     // MARK: - ページからの知らせ
 

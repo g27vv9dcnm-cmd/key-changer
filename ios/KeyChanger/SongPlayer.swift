@@ -4,9 +4,11 @@ import Observation
 /// 音声ファイルの再生・一時停止・頭出し・キー・速さ・くり返しをまとめて受け持つ
 @MainActor
 @Observable
-final class SongPlayer: Playback {
+final class SongPlayer: Playback, SoundSource {
     private(set) var song: Song?
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false { didSet { if isPlaying != oldValue { whenPlayingChanges?() } } }
+    @ObservationIgnored var whenPlayingChanges: (() -> Void)?
+    let hasFailed = false
     private(set) var isLoading = false
     var errorMessage: String?
 
@@ -279,6 +281,32 @@ final class SongPlayer: Playback {
         startFrame = file.length
         if hasSong(1) { Task { await move(1, plays: true) } }
     }
+
+    // MARK: - 再生の管理役から頼まれること
+
+    func load(_ song: SongRequest) async throws {
+        switch song {
+        case .file(let url): await open(url)
+        case .savedFile(let bookmark, _): await open(bookmark: bookmark)
+        case .page: return
+        }
+        if let errorMessage { throw NotOpened(errorDescription: errorMessage) }
+    }
+
+    private struct NotOpened: LocalizedError { let errorDescription: String? }
+
+    func cancelLoading() {}
+
+    func start() -> Bool {
+        play()
+        return isPlaying
+    }
+
+    func stop() { pause() }
+    func isStopped() async -> Bool { !isPlaying }
+    func block(_ isBlocked: Bool) {}
+
+    var engine: AVAudioEngine { graph.engine }
 
     // MARK: - 電話やイヤホンへの対応
 
