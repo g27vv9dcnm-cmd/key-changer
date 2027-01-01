@@ -349,7 +349,7 @@ final class DeliveryTests: XCTestCase {
         struct Result: Decodable {
             struct Skip: Decodable { let by: Double; let starts: Int; let silence, drift: Double? }
             let real: [Skip]
-            let frozen, stall: Frozen
+            let frozen, landed, stall: Frozen
         }
         for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
             try await page.open("https://media.test/play?" + options)
@@ -360,8 +360,9 @@ final class DeliveryTests: XCTestCase {
                 XCTAssertLessThan(abs(try XCTUnwrap(skip.drift)), 0.08, "\(options): 移ったあと、映像とずれている")
             }
             XCTAssertEqual(result.frozen.starts, 1, "\(options): 動画が動き出す前に鳴らし始め、同じ所が二重に聞こえる")
+            XCTAssertEqual(result.landed.starts, 1, "\(options): 移動が終わって少し先に着いたのを、動き出したと取り違えて、同じ所が二重に聞こえる")
             XCTAssertLessThanOrEqual(result.stall.starts, 2, "\(options): 動画が止まっている間に、何度も鳴らし直している")
-            for (name, seen) in [("移動のあと", result.frozen), ("途中", result.stall)] {
+            for (name, seen) in [("移動のあと", result.frozen), ("少し先に着いたあと", result.landed), ("途中", result.stall)] {
                 XCTAssertLessThan(seen.peakWhileFrozen, 0.01, "\(options): \(name)、動画の時計が止まっているのに音が出ている")
                 XCTAssertLessThan(try XCTUnwrap(seen.waited, "\(options): \(name)、動き出しても音が出ない"), 1500)
             }

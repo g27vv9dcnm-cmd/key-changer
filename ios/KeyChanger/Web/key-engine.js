@@ -345,8 +345,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 動画の時計が、本当の時間に対してどれくらいの速さで進んでいるか(1 がふつう、0 は止まっている)。
   // 位置を移したすぐあとは、「再生中」なのに時計が止まっていることがある。そこで鳴らし始めると、
   // 動き出してから合わせ直すことになり、同じ所が 2 度聞こえる。
+  // 移動が終わると、頼んだ所より少し先に着いて見えることがある。これを「動いた」と取り違えないように、移している間は測らず、着いてから測り始める。
   const clock = { media: null, time: 0, at: 0, pace: 0, movedAt: 0, rate: 1, rateChangedAt: -Infinity };
   function measurePace(video, time) {
+    if (video.seeking) { Object.assign(clock, { media: null, pace: 0 }); return; }
     const now = performance.now(), passed = (now - clock.at) / 1000 * video.playbackRate;
     if (clock.rate !== video.playbackRate) Object.assign(clock, { rate: video.playbackRate, rateChangedAt: now });
     if (clock.media === video && passed < 0.06) return; // 短すぎて測れない
@@ -358,7 +360,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 時計の乱れを、記録に残す(鳴らし方は変えない)。動画の時計が飛んだ・止まった・動き出した、音の時計が、ふつうの時計とずれた
   const beat = { context: null, time: 0, at: 0, isStill: false };
   function watchClocks(video, time, passed, now) {
-    if (clock.media === video && passed < 1 && !video.seeking) {
+    if (clock.media === video && passed < 1) {
       if (Math.abs(time - clock.time - passed) > 0.3 && time !== clock.time) record.add('動画が飛んだ', { 位置: time, 秒: time - clock.time - passed });
       if (time === clock.time && !beat.isStill && now - clock.movedAt > 500) { beat.isStill = true; record.add('動画が止まった', { 位置: time }); }
       if (time !== clock.time && beat.isStill) { beat.isStill = false; record.add('動画が動いた', { 位置: time, 秒: (now - clock.movedAt) / 1000 }); }
