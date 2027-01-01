@@ -71,22 +71,25 @@ final class OnlyOneSoundTests: XCTestCase {
 
     /// ページが、本当に鳴っているか。アプリの思い込みではなく、iPhone に聞く。
     /// iPhone は、止めても封じてもいない動画があれば、まだ一度も鳴っていなくても「再生中」と答える。そのときは、動画にも聞く
-    private func pageReallyPlays() async -> Bool {
-        guard await page.webView.requestMediaPlaybackState() == .playing else { return false }
-        return await isMediaRunning() ?? true  // 返事がなければ、見逃さないように、鳴っているとみなす
+    private func pageReallyPlays() async -> Bool { await isPlaying(in: page.webView) }
+
+    private func isPlaying(in view: WKWebView) async -> Bool {
+        guard await view.requestMediaPlaybackState() == .playing else { return false }
+        return await isMediaRunning(in: view) ?? true  // 返事がなければ、見逃さないように、鳴っているとみなす
     }
 
-    private func isMediaRunning() async -> Bool? {
-        try? await page.webView.callAsyncJavaScript("return [...document.querySelectorAll('audio, video')].some(media => !media.paused)",
+    private func isMediaRunning(in view: WKWebView) async -> Bool? {
+        try? await view.callAsyncJavaScript("return [...document.querySelectorAll('audio, video')].some(media => !media.paused)",
                                                     contentWorld: .page) as? Bool
     }
 
     /// 2 つが同時に鳴っていないかを、0.03 秒おきに見続ける
     private func watchOverlaps() {
-        watcher = Task { [weak self] in
+        // 返事を待っている間にテストが終わると、self.page は片付けられて、なくなっている。始めに受け取っておく(4 回目の検査の iOS 26 で、ここで止まった)
+        watcher = Task { [weak self, page = page!, player = player!] in
             while !Task.isCancelled, let self {
-                let isPageHeard = await self.pageReallyPlays()
-                if self.player.isPlaying, isPageHeard || self.page.isPlaying { self.overlaps += 1 }
+                let isPageHeard = await self.isPlaying(in: page.webView)
+                if player.isPlaying, isPageHeard || page.isPlaying { self.overlaps += 1 }
                 self.looks += 1
                 try? await Task.sleep(for: .milliseconds(30))
             }
@@ -179,7 +182,7 @@ final class OnlyOneSoundTests: XCTestCase {
         XCTAssertNotEqual(answer, "鳴った", "ファイルを聴いている間に、ページが鳴らせる")
         await manager.togglePlay(player)
         XCTAssertFalse(player.isPlaying)
-        let state = await page.webView.requestMediaPlaybackState().rawValue, isRunning = await isMediaRunning()
+        let state = await page.webView.requestMediaPlaybackState().rawValue, isRunning = await isMediaRunning(in: page.webView)
         print("MEASURE ファイルを止めたすぐあと: 様子 \(state)、動画が動いている \(isRunning.map(String.init) ?? "返事なし")")
         let isQuiet = try await stays(3) { [self] in await !pageReallyPlays() && !page.isPlaying }
         XCTAssertTrue(isQuiet, "ファイルを止めたら、押していないのに、ページが鳴った")
