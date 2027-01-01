@@ -185,7 +185,8 @@ final class OnlyOneSoundTests: XCTestCase {
 
     /// 部品のテストからは、画面を本当に押すことができない。アプリのプログラムには、isPressedForReal の間だけ、本当に押したように見せる
     private func letTestsPress() {
-        let controller = page.webView.configuration.userContentController, scripts = controller.userScripts
+        let controller = page.webView.configuration.userContentController
+        let scripts = controller.userScripts.map { $0 }  // そのまま使うと、足すたびに一覧も伸びて、終わりなく足し続ける
         controller.removeAllUserScripts()
         controller.addUserScript(WKUserScript(source: """
             {
@@ -208,8 +209,8 @@ final class OnlyOneSoundTests: XCTestCase {
         page.key = KeyChange(2)
         page.speed = Speed(percent: 90)
         try await wait("曲の名前が分かる") { self.page.songTitle == "テストの音" }
-        // つながらないサイトと、つながらない動画のページ
-        for address in ["https://nowhere.test/song", "https://m.youtube.com:9/watch?v=ZZZZZZZZZZZ"] {
+        // つながらないサイトと、つながらない動画のページ(1023 より小さい番号には、iPhone が使わせず、空のページになるものがある)
+        for address in ["https://nowhere.test/song", "https://m.youtube.com:4439/watch?v=ZZZZZZZZZZZ"] {
             await manager.choose(.page(URL(string: address)!))
             XCTAssertNotNil(manager.errorMessage(for: page), "\(address): 開けなかったわけが出ない")
             XCTAssertEqual(page.songID, song, "\(address): 開けなかったのに、曲が替わった")
