@@ -24,6 +24,11 @@ struct SavedSong: Codable, Identifiable, Equatable {
 }
 
 extension SavedSong.Source {
+    /// 開くページから決める。覚えるときの形(ログインの印や合言葉を除いたもの)にそろえる
+    init(page url: URL) {
+        self = YouTubeLink.videoID(of: url).map { .youTube(id: $0) } ?? .page(url: Address.withoutSecrets(url))
+    }
+
     /// 同じ曲かを見分ける番号。ページは「#」より後の違いを気にしない。ファイルは中身で見分ける(SongPlayer)ので、ここでは決めない
     var id: String {
         switch self {
