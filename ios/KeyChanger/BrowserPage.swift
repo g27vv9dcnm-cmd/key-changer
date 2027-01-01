@@ -449,10 +449,12 @@ final class BrowserPage: NSObject, Playback {
         isPlaying = false
     }
 
-    /// iPhone に聞く。封じているか、まだ曲が始まっていないページには、聞かない(読み込みで忙しいと、返事が遅れるため)
+    /// iPhone に聞く。封じているか、まだ曲が始まっていないページには、聞かない(読み込みで忙しいと、返事が遅れるため)。
+    /// iPhone は、まだ一度も鳴っていない動画が残っているだけでも「再生中」と答えるので、そのときは、ページの動画も見る
     func isStopped() async -> Bool {
-        guard isOpen, !isBlocked, songNumber > 0 else { return true }
-        return await webView.requestMediaPlaybackState() != .playing
+        guard isOpen, !isBlocked, songNumber > 0, await webView.requestMediaPlaybackState() == .playing else { return true }
+        let isRunning = try? await call("return globalThis.pageControls?.isRunning", in: PageScript.apart) as? Bool
+        return isRunning == false  // 返事がなければ、まだ鳴っているとみなす
     }
 
     func block(_ isBlocked: Bool) {

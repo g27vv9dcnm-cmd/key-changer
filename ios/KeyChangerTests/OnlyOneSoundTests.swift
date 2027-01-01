@@ -69,8 +69,17 @@ final class OnlyOneSoundTests: XCTestCase {
 
     private struct NeverHappened: Error, CustomStringConvertible { let description: String }
 
-    /// ページが、本当に鳴っているか。アプリの思い込みではなく、iPhone に聞く
-    private func pageReallyPlays() async -> Bool { await page.webView.requestMediaPlaybackState() == .playing }
+    /// ページが、本当に鳴っているか。アプリの思い込みではなく、iPhone に聞く。
+    /// iPhone は、止めても封じてもいない動画があれば、まだ一度も鳴っていなくても「再生中」と答える。そのときは、動画にも聞く
+    private func pageReallyPlays() async -> Bool {
+        guard await page.webView.requestMediaPlaybackState() == .playing else { return false }
+        return await isMediaRunning() ?? true  // 返事がなければ、見逃さないように、鳴っているとみなす
+    }
+
+    private func isMediaRunning() async -> Bool? {
+        try? await page.webView.callAsyncJavaScript("return [...document.querySelectorAll('audio, video')].some(media => !media.paused)",
+                                                    contentWorld: .page) as? Bool
+    }
 
     /// 2 つが同時に鳴っていないかを、0.03 秒おきに見続ける
     private func watchOverlaps() {
@@ -129,6 +138,22 @@ final class OnlyOneSoundTests: XCTestCase {
         XCTAssertTrue(player.isPlaying)
         let isQuietAgain = try await stays(1) { [self] in await !pageReallyPlays() }
         XCTAssertTrue(isQuietAgain, "ファイルに替えたのに、ページが鳴っている")
+
+        // 聴いていた動画をページが片づけて、まだ鳴らしていない次の動画だけが残っていても、ファイルに替えられる
+        await manager.togglePlay(page)
+        try await wait("ページがまた鳴る") { self.page.isPlaying }
+        _ = try await page.webView.callAsyncJavaScript("""
+            const old = document.querySelector('audio'), next = document.createElement('audio');
+            next.controls = true;
+            next.src = old.currentSrc;
+            const isLoaded = new Promise(done => { next.onloadedmetadata = done; setTimeout(done, 5000); });
+            old.replaceWith(next);
+            old.removeAttribute('src');
+            old.load();
+            await isLoaded;
+            """, contentWorld: .page)
+        await manager.choose(song)
+        XCTAssertTrue(player.isPlaying, "鳴っていない動画が残っているだけで、ファイルに替えられない: \(manager.errorMessage(for: player) ?? "")")
         XCTAssertEqual(overlaps, 0, "\(looks) 回見たうち、2 つが同時に鳴っていた回数")
         XCTAssertGreaterThan(looks, 30, "見た回数が少なすぎる")
     }
@@ -154,6 +179,8 @@ final class OnlyOneSoundTests: XCTestCase {
         XCTAssertNotEqual(answer, "鳴った", "ファイルを聴いている間に、ページが鳴らせる")
         await manager.togglePlay(player)
         XCTAssertFalse(player.isPlaying)
+        let state = await page.webView.requestMediaPlaybackState().rawValue, isRunning = await isMediaRunning()
+        print("MEASURE ファイルを止めたすぐあと: 様子 \(state)、動画が動いている \(isRunning.map(String.init) ?? "返事なし")")
         let isQuiet = try await stays(3) { [self] in await !pageReallyPlays() && !page.isPlaying }
         XCTAssertTrue(isQuiet, "ファイルを止めたら、押していないのに、ページが鳴った")
         let pressed = try await askInPage()
@@ -210,7 +237,13 @@ final class OnlyOneSoundTests: XCTestCase {
         page.speed = Speed(percent: 90)
         try await wait("曲の名前が分かる") { self.page.songTitle == "テストの音" }
         // つながらないサイトと、つながらない動画のページ(1023 より小さい番号には、iPhone が使わせず、空のページになるものがある)
-        for address in ["https://nowhere.test/song", "https://m.youtube.com:4439/watch?v=ZZZZZZZZZZZ"] {
+        // 1 回目は、鳴り始めてすぐ(音のデータを読み込んでいる途中)。2 回目は、2.5 秒より先まで聴いてから
+        for (round, address) in ["https://nowhere.test/song", "https://m.youtube.com:4439/watch?v=ZZZZZZZZZZZ"].enumerated() {
+            for _ in 0..<300 where round == 1 {
+                if await page.now() ?? 0 >= 2.5 { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            let before = await page.now() ?? 0
             await manager.choose(.page(URL(string: address)!))
             XCTAssertNotNil(manager.errorMessage(for: page), "\(address): 開けなかったわけが出ない")
             XCTAssertEqual(page.songID, song, "\(address): 開けなかったのに、曲が替わった")
@@ -218,14 +251,16 @@ final class OnlyOneSoundTests: XCTestCase {
             XCTAssertEqual(page.speed, Speed(percent: 90), address)
             XCTAssertEqual(page.songTitle, "テストの音", address)
             XCTAssertFalse(page.isPlaying, "\(address): 前の曲は、止めたまま残す")
+
+            // 次のページを開こうとした時に、iPhone は前の曲の読み込みをやめている。それでも、続きから鳴らせること
+            await manager.togglePlay(page)
+            try await wait("\(address) のあとに、前の曲がまた鳴る") { self.page.isPlaying }
+            try await Task.sleep(for: .seconds(1))
+            let time = await page.now()
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(time), before, "\(address): 続きからではなく、頭から鳴った")
+            XCTAssertNil(manager.errorMessage(for: page), "\(address): 鳴っているのに、開けなかったわけが残っている")
         }
         XCTAssertEqual(book.songs.map(\.id), [song], "開けなかったページが、前の曲の設定で、マイキー帳に入った")
-        let before = await page.now() ?? 0
-        await manager.togglePlay(page)
-        try await wait("前の曲が、また鳴る") { self.page.isPlaying }
-        let time = await page.now()
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(time), before, "続きからではなく、頭から鳴った")
-        XCTAssertNil(manager.errorMessage(for: page), "鳴っているのに、開けなかったわけが残っている")
     }
 
     /// 共有から開くと、ファイルが止まり、ページの曲に替わる

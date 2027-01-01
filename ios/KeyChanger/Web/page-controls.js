@@ -6,6 +6,7 @@
 //   pageControls.speed(倍)     … ページ側で選んだ速さより、こちらを優先する。1 のときも、必ず 1 倍にする
 //   pageControls.repeat(null か 'song' か { from, to })
 //   pageControls.time          … いまの位置(秒)。広告の間は null
+//   pageControls.isRunning     … 鳴っているものが、ページに 1 つでもあるか
 // アプリへは { isPlaying: 再生中か, song: 音の出る再生が始まった曲の番号。まだなら 0, hasMedia: 鳴らせるものがあるか } を知らせる。
 // 広告の間は、速さもくり返しも効かせず、飛ばしもしない。
 (() => {
@@ -54,19 +55,35 @@
   const refused = error => record.add('断られた', { わけ: { NotAllowedError: '押さないと鳴らせない', AbortError: '取り消された', NotSupportedError: '鳴らせない形' }[error?.name] ?? 'ほか' });
 
   const hasSource = v => Boolean(v && (v.currentSrc || v.srcObject));
-  // アプリに再生を頼まれたが、まだ動画に中身がない。{ until: いつまで待つか, seenAt: 中身が見つかった時刻 }
+  // アプリに再生を頼まれたが、まだ動画に中身がない。{ until: いつまで待つか, seenAt: 中身が見つかった時刻, isReloaded: 読み直したか }
   let wish = null;
   function playIfReady() {
     const v = find(), now = performance.now();
     if (!wish) return;
     if (now > wish.until || (v && !v.paused && !v.ended)) { wish = null; return; } // もう鳴っている
     if (!hasSource(v)) return;
+    if (isBroken(v) && !wish.isReloaded) {
+      wish.isReloaded = true;
+      wish.seenAt = now;
+      reload(v);
+    }
     wish.seenAt ??= now;
     // 長さなどが分かるまで待つ。先に読み込んでおかない設定のものは、頼まないと読み込みが始まらないので、2 秒で頼む
     if (v.readyState < 1 && now - wish.seenAt < 2000) return;
     wish = null;
     record.add('再生を頼んだ', { だれ: 'アプリ' });
     v.play().then(tick, refused);
+  }
+
+  // 次のページを開こうとすると、iPhone は、いまのページの読み込みを全部やめる。次のページが開けずに、いまのページが残ると、その動画は
+  // 「読めなかった」ままで、頼んでも鳴らず、位置も 0 に戻っている。そこで読み直して、いた所の続きから鳴らす。
+  // 細切れで届く動画(blob:。YouTube など)は、ページの部品が自分で読み直すので、触らない
+  const isBroken = v => Boolean(v.error) && /^https?:/.test(v.currentSrc);
+  function reload(v) {
+    const at = last;
+    record.add('読み直した', { 位置: at });
+    v.load();
+    if (at > 0) v.addEventListener('loadedmetadata', () => { v.currentTime = at; }, { once: true });
   }
 
   // 選んだ速さとくり返しを、いまの動画に当てる。ページが元に戻しても、次に見たときにまた当てる。
@@ -85,7 +102,7 @@
     const wantsLoop = !ad && (repeat === 'song' || (part !== null && part.to >= endOf(v) - 0.3));
     if (wantsLoop || isLoopOurs) { v.loop = wantsLoop; isLoopOurs = wantsLoop; }
 
-    if (ad || v.seeking) return;
+    if (ad || v.seeking || isBroken(v)) return;
     const now = v.currentTime;
     const cameAround = wantsLoop && now < 1 && last >= endOf(v) - 1; // 曲のくり返しで頭まで戻った
     if (part && (now >= part.to || (now < part.from && cameAround))) { v.currentTime = part.from; last = part.from; }
@@ -100,7 +117,7 @@
 
   globalThis.pageControls = {
     // told を忘れて、いまの様子を必ずもう一度知らせる。止めてすぐ鳴らすと、見回りの間に元の様子へ戻り、アプリが「止まったまま」と思い込むため
-    play() { told = null; wish = { until: performance.now() + 20000, seenAt: null }; tick(); },
+    play() { told = null; wish = { until: performance.now() + 20000, seenAt: null, isReloaded: false }; tick(); },
     stop() {
       told = wish = null;
       const v = find();
@@ -113,7 +130,11 @@
     },
     speed(value) { rate = value; apply(); },
     repeat(value) { repeat = value; apply(); },
-    get time() { return isAd() ? null : find()?.currentTime ?? null; },
+    get time() {
+      const v = find();
+      return !v || isAd() ? null : isBroken(v) ? last : v.currentTime;
+    },
+    get isRunning() { return [find(), ...document.querySelectorAll('video, audio')].some(v => v && !v.paused && !v.ended); },
   };
   apply();
 })();

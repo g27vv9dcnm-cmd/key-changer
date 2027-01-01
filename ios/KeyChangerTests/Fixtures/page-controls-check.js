@@ -1,25 +1,31 @@
 // ページの中の動画を、アプリから操作できるか確かめる(引数: tone。12 秒の音)。
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const video = document.querySelector('video');
 const result = {};
-// まだ中身のない動画に頼むと、中身が見つかった時に 1 回だけ鳴らす。先に「止める」を頼んだら、鳴らさない
+const newTone = () => URL.createObjectURL(new Blob([Uint8Array.from(atob(tone), c => c.charCodeAt(0))], { type: 'video/mp4' }));
+// まだ中身のない動画に頼んで、中身が見つかる前に「止める」を頼んだら、鳴らさない
+const first = document.querySelector('video');
 let plays = 0;
+first.addEventListener('play', () => plays++);
+pageControls.play(); await sleep(500); pageControls.stop();
+first.src = newTone();
+await new Promise(r => first.addEventListener('loadeddata', r, { once: true }));
+await sleep(1000);
+result.wish = { canceled: plays };
+// 止めずに待てば、中身が見つかった時に 1 回だけ鳴らす。ここから先は、新しい動画で確かめる
+const video = document.createElement('video');
+video.playsInline = true;
+plays = 0;
 video.addEventListener('play', () => plays++);
+first.replaceWith(video); await sleep(500);
 pageControls.play(); await sleep(500);
 pageControls.stop(); pageControls.play(); await sleep(500);
-result.wish = { early: plays };
-video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(tone), c => c.charCodeAt(0))], { type: 'video/mp4' }));
+result.wish.early = plays;
+video.src = newTone();
 await new Promise(r => video.addEventListener('loadeddata', r, { once: true }));
 await sleep(1000);
 result.wish.found = plays; result.wish.isPlaying = !video.paused;
 video.pause(); await sleep(1000);
 result.wish.later = plays; // ページが止めたあと、こちらがまた鳴らしたりしない
-video.removeAttribute('src'); video.load(); await sleep(300);
-pageControls.play(); await sleep(300); pageControls.stop();
-video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(tone), c => c.charCodeAt(0))], { type: 'video/mp4' }));
-await new Promise(r => video.addEventListener('loadeddata', r, { once: true }));
-await sleep(1000);
-result.wish.canceled = plays;
 let ended = 0;
 video.addEventListener('ended', () => ended++);
 const go = async time => { video.currentTime = time; await new Promise(r => video.addEventListener('seeked', r, { once: true })); };
@@ -116,4 +122,22 @@ result.afterAd = { time: video.currentTime, rate: video.playbackRate };
 // くり返しをやめたら、終わりで止まる
 pageControls.repeat(null); pageControls.speed(1); await go(11.2);
 result.off = await watch(2000);
+
+// 次のページを開こうとすると、iPhone は、いまのページの読み込みを全部やめる。その動画は、頼んでも鳴らず、位置も 0 に戻る。
+// そのまねをして、読み直して、いた所の続きから鳴らすかを確かめる
+await go(6); await sleep(500);
+{
+  const broken = {
+    error: { get: () => ({ code: 4 }) }, currentSrc: { get: () => 'https://media.test/cut.mp4' }, readyState: { get: () => 0 }, paused: { get: () => true },
+    currentTime: { get: () => 0, set() {} }, play: { value: () => Promise.reject(new DOMException('', 'NotSupportedError')) },
+  };
+  let loads = 0;
+  for (const name in broken) Object.defineProperty(video, name, { ...broken[name], configurable: true });
+  Object.defineProperty(video, 'load', { value() { loads++; for (const name of [...Object.keys(broken), 'load']) delete video[name]; video.load(); }, configurable: true });
+  await sleep(500);
+  const time = pageControls.time;
+  pageControls.play();
+  for (const from = performance.now(); (video.paused || video.currentTime < 6.2) && performance.now() - from < 5000;) await sleep(20);
+  result.revived = { loads, time, at: video.currentTime, isPlaying: !video.paused };
+}
 return JSON.stringify(result);

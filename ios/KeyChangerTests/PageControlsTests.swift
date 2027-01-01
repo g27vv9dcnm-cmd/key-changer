@@ -20,6 +20,7 @@ final class PageControlsTests: XCTestCase {
             }
         }
         struct Wish: Decodable { let early, found, later, canceled: Int; let isPlaying: Bool }
+        struct Revived: Decodable { let loads: Int; let time, at: Double; let isPlaying: Bool }
         struct Slide: Decodable { let sets: Int; let took: Double; let end, back: Speeds }
         let skips: [Double]
         let playing, pausedAgain: Bool
@@ -30,6 +31,7 @@ final class PageControlsTests: XCTestCase {
         let ad, afterAd: Ad
         let slide: Slide
         let wish: Wish
+        let revived: Revived
     }
 
     func testControlsVideoInPage() async throws {
@@ -71,6 +73,11 @@ final class PageControlsTests: XCTestCase {
         XCTAssertEqual(result.ad.rate, 1)
         XCTAssertEqual(result.ad.loop, false)
         XCTAssertEqual(result.ad.hidesTime, true, "広告の位置を、曲の位置として渡している")
+        XCTAssertEqual(result.revived.time, 6, accuracy: 0.05, "読み込みを切られた動画の位置を、0 と取り違えている")
+        XCTAssertEqual(result.revived.loads, 1, "読み込みを切られた動画を、1 回だけ読み直すはず")
+        XCTAssertTrue(result.revived.isPlaying, "読み込みを切られた動画が、もう一度頼んでも鳴らない")
+        XCTAssertGreaterThan(result.revived.at, 6, "続きからではなく、頭から鳴った")
+
         XCTAssertEqual(result.afterAd.rate, 0.7)
         XCTAssertLessThan(result.afterAd.time, 4.3, "広告のあと、くり返しが戻らない")
         XCTAssertEqual(result.off.ended, 1, "くり返しをやめたのに終わらない")
