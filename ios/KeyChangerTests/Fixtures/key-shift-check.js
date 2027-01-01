@@ -147,6 +147,8 @@ for (let tries = 1; tries <= 3; tries++) {
   Object.assign(result, await findChange(video, () => measure().hz));
   if (isExact(result)) break;
 }
+result.tellsPause = false;
+document.addEventListener('keychanger-paused', () => { result.tellsPause = true; }, { once: true });
 video.pause();
 result.runningWhenPaused = await new Promise(r => setTimeout(() => r(keyShift.status.running), 50));
 for (const from = performance.now(); performance.now() - from < 1500;) { await sleep(100); result.peakWhenPaused = measure().peak || 0; if (result.peakWhenPaused < 0.001) break; }

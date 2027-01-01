@@ -20,6 +20,10 @@ final class PageControlsTests: XCTestCase {
             }
         }
         struct Wish: Decodable { let early, found, later, canceled: Int; let isPlaying: Bool }
+        struct Halted: Decodable {
+            struct Seen: Decodable { let plays: Int; let isPlaying: Bool }
+            let alone, byPage: Seen
+        }
         struct Revived: Decodable { let loads: Int; let time, at: Double; let isPlaying: Bool }
         struct Slide: Decodable { let sets: Int; let took: Double; let end, back: Speeds }
         let skips: [Double]
@@ -31,6 +35,7 @@ final class PageControlsTests: XCTestCase {
         let ad, afterAd: Ad
         let slide: Slide
         let wish: Wish
+        let halted: Halted
         let revived: Revived
     }
 
@@ -73,6 +78,10 @@ final class PageControlsTests: XCTestCase {
         XCTAssertEqual(result.ad.rate, 1)
         XCTAssertEqual(result.ad.loop, false)
         XCTAssertEqual(result.ad.hidesTime, true, "広告の位置を、曲の位置として渡している")
+        XCTAssertTrue(result.halted.alone.isPlaying, "再生を押したすぐあとに、iPhone がひとりでに止めると、鳴らないままになる")
+        XCTAssertTrue((2...4).contains(result.halted.alone.plays), "止まるたびに頼み直すのは、3 回まで(\(result.halted.alone.plays) 回)")
+        XCTAssertFalse(result.halted.byPage.isPlaying, "ページが自分で止めたのに、また鳴らした")
+        XCTAssertEqual(result.halted.byPage.plays, 1, "ページが自分で止めたのに、また鳴らした")
         XCTAssertEqual(result.revived.time, 6, accuracy: 0.05, "読み込みを切られた動画の位置を、0 と取り違えている")
         XCTAssertEqual(result.revived.loads, 1, "読み込みを切られた動画を、1 回だけ読み直すはず")
         XCTAssertTrue(result.revived.isPlaying, "読み込みを切られた動画が、もう一度頼んでも鳴らない")

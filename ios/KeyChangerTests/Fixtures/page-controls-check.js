@@ -123,6 +123,22 @@ result.afterAd = { time: video.currentTime, rate: video.playbackRate };
 pageControls.repeat(null); pageControls.speed(1); await go(11.2);
 result.off = await watch(2000);
 
+// アプリが頼んで鳴り始めたすぐあとに、だれも頼んでいないのに止まったら、もう一度鳴らす(iPhone が、別のページの片付けと重なって止めることがある)。
+// ページが自分で止めたときは(page-media.js が keychanger-paused で知らせる)、鳴らさない
+result.halted = {};
+for (const [name, isByPage] of [['alone', false], ['byPage', true]]) {
+  await go(3);
+  plays = 0;
+  video.addEventListener('playing', () => {
+    if (isByPage) video.dispatchEvent(new CustomEvent('keychanger-paused', { bubbles: true, composed: true }));
+    video.pause();
+  }, { once: true });
+  pageControls.play();
+  for (const from = performance.now(); (video.paused || video.currentTime < 3.5) && performance.now() - from < (isByPage ? 1500 : 5000);) await sleep(20);
+  result.halted[name] = { plays, isPlaying: !video.paused };
+  pageControls.stop(); await sleep(300);
+}
+
 // 次のページを開こうとすると、iPhone は、いまのページの読み込みを全部やめる。その動画は、頼んでも鳴らず、位置も 0 に戻る。
 // そのまねをして、読み直して、いた所の続きから鳴らすかを確かめる
 await go(6); await sleep(500);

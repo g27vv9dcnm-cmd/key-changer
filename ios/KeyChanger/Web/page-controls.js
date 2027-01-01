@@ -71,9 +71,27 @@
     // 長さなどが分かるまで待つ。先に読み込んでおかない設定のものは、頼まないと読み込みが始まらないので、2 秒で頼む
     if (v.readyState < 1 && now - wish.seenAt < 2000) return;
     wish = null;
-    record.add('再生を頼んだ', { だれ: 'アプリ' });
-    v.play().then(tick, refused);
+    asked = { v, at: now, from: v.currentTime, left: 3 };
+    ask(v);
   }
+  function ask(v) {
+    record.add('再生を頼んだ', { だれ: 'アプリ' });
+    v.play().then(tick, error => {
+      if (error?.name !== 'AbortError') asked = null; // 断られたら、くり返し頼まない
+      refused(error);
+    });
+  }
+
+  // アプリが頼んで鳴り始めた動画が、すぐあとに、だれも頼んでいないのに止まることがある(開けなかったページの片付けと重なったとき。iOS 27)。
+  // 押したのに鳴らないままにならないように、0.3 秒も進まないうちに止まったら、もう一度頼む。ページが自分で止めたときは、頼まない
+  let asked = null; // { v: 頼んだ動画, at: 頼んだ時刻, from: 頼んだ時の位置, left: あと何回まで頼むか }
+  function keepPlaying() {
+    if (!asked) return;
+    const { v, at, from, left } = asked;
+    if (v !== find() || v.ended || left === 0 || performance.now() - at > 5000 || Math.abs(v.currentTime - from) > 0.3) asked = null;
+    else if (v.paused) { asked.left--; ask(v); }
+  }
+  addEventListener('keychanger-paused', event => { if (asked?.v === event.composedPath()[0]) asked = null; }, true);
 
   // 次のページを開こうとすると、iPhone は、いまのページの読み込みを全部やめる。次のページが開けずに、いまのページが残ると、その動画は
   // 「読めなかった」ままで、頼んでも鳴らず、位置も 0 に戻っている。そこで読み直して、いた所の続きから鳴らす。
@@ -88,6 +106,7 @@
 
   // 選んだ速さとくり返しを、いまの動画に当てる。ページが元に戻しても、次に見たときにまた当てる。
   function tick() {
+    keepPlaying();
     playIfReady();
     const v = find();
     tell(Boolean(v && !v.paused && !v.ended));
@@ -119,7 +138,7 @@
     // told を忘れて、いまの様子を必ずもう一度知らせる。止めてすぐ鳴らすと、見回りの間に元の様子へ戻り、アプリが「止まったまま」と思い込むため
     play() { told = null; wish = { until: performance.now() + 20000, seenAt: null, isReloaded: false }; tick(); },
     stop() {
-      told = wish = null;
+      told = wish = asked = null;
       const v = find();
       if (v && !v.paused) { record.add('一時停止を頼んだ', { だれ: 'アプリ' }); v.pause(); }
       tick();

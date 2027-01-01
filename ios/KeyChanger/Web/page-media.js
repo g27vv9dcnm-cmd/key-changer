@@ -163,7 +163,10 @@ if (!globalThis.keyShift) (() => {
   };
   // だれが止めたかが分かるように、記録(play-log.js)に残す。頼んだ記録のない「一時停止」は、iPhone か、動画の部品に付いたボタンが止めたもの
   HTMLMediaElement.prototype.pause = function () {
-    if (!this.paused) record.add('一時停止を頼んだ', { だれ: 'ページ' });
+    if (!this.paused) {
+      record.add('一時停止を頼んだ', { だれ: 'ページ' });
+      this.dispatchEvent(new CustomEvent('keychanger-paused', { bubbles: true, composed: true })); // page-controls.js が、ひとりでに止まったのと見分けるため
+    }
     return pause.call(this);
   };
   for (const [name, word] of [['play', '再生'], ['pause', '一時停止'], ['seeking', '移動']]) {

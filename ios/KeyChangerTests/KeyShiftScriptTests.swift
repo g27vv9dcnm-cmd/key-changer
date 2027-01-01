@@ -32,7 +32,7 @@ final class KeyShiftScriptTests: XCTestCase {
         let changeAt, changeLag, changeGap: Double?
         let peakWhenPaused, loudestWhenSlow: Double
         let decodedAtStart: Int
-        let runningBeforeSeek, stopsWhenSeeking, runningWhenPaused: Bool
+        let runningBeforeSeek, stopsWhenSeeking, runningWhenPaused, tellsPause: Bool
         let warm, quietBeforeChange: Bool
     }
 
@@ -140,6 +140,7 @@ final class KeyShiftScriptTests: XCTestCase {
         XCTAssertTrue(result.runningBeforeSeek)
         XCTAssertTrue(result.stopsWhenSeeking, "位置を移しても、前の位置の音が鳴り続けている")
         XCTAssertFalse(result.runningWhenPaused, "止めたのに、すぐには止まらない")
+        XCTAssertTrue(result.tellsPause, "ページが自分で止めたことを、切り離した場所(page-controls.js)へ伝えていない")
         XCTAssertLessThan(result.peakWhenPaused, 0.001, "止めても音が残っている")
         XCTAssertFalse(result.after.reallyMuted, "原曲キーに戻したら元の音に戻る")
         XCTAssertLessThan(try XCTUnwrap(result.after.peak), 0.001, "原曲キーに戻しても変えた音が残っている")
