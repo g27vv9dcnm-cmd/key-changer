@@ -61,6 +61,12 @@ const speeds = () => [video.playbackRate, video.defaultPlaybackRate, video.prese
 pageControls.play();
 video.playbackRate = 1.25; await sleep(1000);
 result.pageSpeed = video.playbackRate;
+// アプリは、速さを続けて変えるとき、0.4 秒に 1 回までにする。Mac が固まって、上の 1 倍へ戻すのが遅れると、次の 0.7 倍も待たされるので、
+// 速さが 0.5 秒変わらないのを見てから頼む。それなら、すぐに変わるはず
+for (let rate = video.playbackRate, at = performance.now(); performance.now() - at < 500;) {
+  await sleep(20);
+  if (video.playbackRate !== rate) { rate = video.playbackRate; at = performance.now(); }
+}
 pageControls.speed(0.7); await sleep(50);
 result.speed = speeds();
 video.playbackRate = 1; await sleep(500);
