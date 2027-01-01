@@ -160,6 +160,7 @@ final class KeyShiftScriptTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(500))
             // アプリが止めるときと同じ。先に iPhone が止めるが、だれが止めたのかは、記録から分かること
             await page.view.pauseAllMediaPlayback()
+            try await Task.sleep(for: .milliseconds(300))  // 間に、0.2 秒ごとの見回りが入っても、分かること
             _ = try await page.view.callAsyncJavaScript("pageControls.stop()", contentWorld: PageScript.apart)
             _ = try await page.view.callAsyncJavaScript("document.querySelector('video, audio').dispatchEvent(new Event('error'))", contentWorld: .page)
             let lines = await page.log(200)

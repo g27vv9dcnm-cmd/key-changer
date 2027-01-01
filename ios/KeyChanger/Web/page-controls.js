@@ -16,6 +16,7 @@
   let isLoopOurs = false;                     // いまのくり返しは、こちらで入れたものか
   let last = 0;                               // ひとつ前に見た位置
   let told = null;
+  let playedAt = -Infinity;                   // 最後に、再生中なのを見た時刻
 
   const isAd = () => document.querySelector('.ad-showing') !== null;
 
@@ -29,6 +30,7 @@
 
   let song = 0;
   function tell(isPlaying) {
+    if (isPlaying) playedAt = performance.now();
     if (isPlaying && chosen.isLoud) song = chosen.song; // 音の出ない自動再生(広告など)は、曲として数えない
     const hasMedia = hasSource(video), text = `${isPlaying} ${song} ${hasMedia}`;
     if (told === text) return;
@@ -141,7 +143,8 @@
     // told を忘れて、いまの様子を必ずもう一度知らせる。止めてすぐ鳴らすと、見回りの間に元の様子へ戻り、アプリが「止まったまま」と思い込むため
     play() { told = null; wish = { until: performance.now() + 20000, seenAt: null, isReloaded: false }; tick(); },
     stop() {
-      const wasPlaying = told?.startsWith('true');
+      const wasPlaying = performance.now() - playedAt < 1000;
+      playedAt = -Infinity;
       told = wish = asked = null;
       const v = find();
       if (v && (!v.paused || wasPlaying)) record.add('一時停止を頼んだ', { だれ: 'アプリ' }); // アプリは、先に iPhone にも頼むので、もう止まっていることがある
