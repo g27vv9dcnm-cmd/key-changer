@@ -57,14 +57,20 @@ const untilDecoderIsQuick = async limit => {
 
 // 始めの再生だけを見張る。仮想の iPhone では、動画の情報が 1 つも読み込まれないまま、再生が始まらないことがある(11 回目の検査の iOS 18)。
 // アプリはまだ何もしていない所なので、TestPage の measure が、この文を見て、ページを開き直す。
-// 情報が読み込まれているのに始まらないときは、アプリのせいかもしれないので、見張らない
+// 情報が読み込まれているのに始まらないときは、アプリのせいかもしれないので、見張らない。
+// iOS 27 では、位置を移しながら頼むと、曲の終わりまで鳴っているのに、「鳴り始めた」という返事だけが来ないことがある(段階 2 の 2 回目の検査)。
+// 測るプログラムがいつまでも待たないように、動画が 0.3 秒進んだら、鳴り始めたとみなす
 {
   const { play } = HTMLMediaElement.prototype;
   HTMLMediaElement.prototype.play = function () {
     HTMLMediaElement.prototype.play = play;
-    return Promise.race([play.call(this), new Promise((_, fail) => globalThis.setTimeout(() => {
+    const from = this.currentTime;
+    let look;
+    return Promise.race([play.call(this), new Promise(done => {
+      look = globalThis.setInterval(() => { if (!this.paused && this.currentTime > from + 0.3) done(); }, 50);
+    }), new Promise((_, fail) => globalThis.setTimeout(() => {
       if (this.readyState === 0 && !this.error) fail(new Error('動画の情報が 1 つも読み込まれず、始めの再生が始まらない'));
-    }, 15000))]);
+    }, 15000))]).finally(() => clearInterval(look));
   };
 }
 

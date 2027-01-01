@@ -87,9 +87,10 @@ final class SongPlayerTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let songs = try ["1", "2", "3"].map { name in
+        // 中身が同じファイルは、名前が違っても同じ曲として扱うので、1 曲ずつ音の高さを変える
+        let songs = try [("1", 440.0), ("2", 550), ("3", 660)].map { name, tone in
             let url = folder.appendingPathComponent(name + ".wav")
-            try SampleSong.writeTone([(440, 5)], to: url)
+            try SampleSong.writeTone([(tone, 5)], to: url)
             return url
         }
         let player = SongPlayer(), manager = PlaybackManager(player: player, page: BrowserPage())
