@@ -165,12 +165,14 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const fetch = piece => track.isAtHand || piece.gotAt ? 0 : piece.askedAt ? Math.max(fetching - seconds(piece.askedAt), 0) : null;
     // 用意している途中の切れの、残りの見込み。見込みより遅れているときは、いままでにかかった時間の半分が、まだかかるとみなす
     const cost = Math.min(wave || 0.5, 3), left = ({ gotAt }, piece) => gotAt ? Math.max(cost - seconds(gotAt), seconds(gotAt) / 2, 0.05) : Math.max(fetch(piece) ?? fetching, 0.05) + cost;
+    const isUrgent = Boolean(run) && !(playedOut(run) && performance.now() - ranOutAt < 10000); // 10 秒以内にまた途切れたら、途切れが続かないように、足りる分がそろうまで待つ
+    // 頭の音が乱れたまま(isRough)の切れは、作り直しが終わるまで、まだ用意できていないとみなす。鳴っている途中か、作り直しに失敗したときは、途切れるよりはよいので、そのまま使う
+    const isMessy = piece => piece.isRough && !piece.failedAt && !isUrgent && piece.from > now - 0.1;
     const last = track.pieces.at(-1), list = track.pieces.map(piece => ({
-      piece, from: piece.from, to: piece.to, isReady: Boolean(piece.ready), needsWork: !piece.sound && working?.piece !== piece,
+      piece, from: piece.from, to: piece.to, isReady: Boolean(piece.ready) && !isMessy(piece), needsWork: !piece.sound && working?.piece !== piece,
       left: working?.piece === piece ? left(working, piece) : null, fetch: fetch(piece),
       rest: piece.failedAt ? Math.max(3 - seconds(piece.failedAt), 0) : 0,
     }));
-    const isUrgent = Boolean(run) && !(playedOut(run) && performance.now() - ranOutAt < 10000); // 10 秒以内にまた途切れたら、途切れが続かないように、足りる分がそろうまで待つ
     const isOpen = Boolean(last) && !track.isAll() && !(last.to >= track.length - 0.1);
     const { start, next } = soundPlan({ now, rate: video.playbackRate, pieces: list, wave: cost, fetch: fetching, make: making, isOpen, isUrgent });
     const canStart = Boolean(start?.isReady) && start.from <= now + 0.05, number = found => found ? list.indexOf(found) : -1, answer = `${number(start)} ${number(next)} ${canStart}`;
@@ -416,11 +418,15 @@ function keyEngine({ current, trackOf, silence, tell }) {
   const wantsOriginal = () => isAsItIs() || document.querySelector('.ad-showing') !== null;
 
   // 変えた音を鳴らせないまま、いつから待っているか(waitingSince)と、最後に何かの音が聞こえていた時刻(heardAt)
-  let waitingSince = null, heardAt = 0;
+  let waitingSince = null, heardAt = 0, tickedAt = performance.now();
   const isNotWaiting = () => { waitingSince = null; heardAt = performance.now(); };
+  // 止まっている間や、位置を移している間は、元の音も出ないので、その間だけ数えるのを休む。初めからは数え直さない(続けて位置が変わると、いつまでも無音になる)
+  const pauseWaiting = passed => { waitingSince = null; heardAt = Math.min(heardAt + passed, performance.now()); };
 
   async function tick() {
-    const video = current();
+    const video = current(), passed = performance.now() - tickedAt;
+    tickedAt += passed;
+    if (passed > 2000) pauseWaiting(passed); // アプリを離れていたなど、見回りができなかった間も、数えない
     for (const other of [...quiet]) if (other !== video && !other.paused) unhush(other);
     const time = video?.currentTime; // 動画の時計は細かくゆれるので、1 回の見回りでは 1 度だけ読み、同じ値で判断する
     if (video) measurePace(video, time);
@@ -432,7 +438,13 @@ function keyEngine({ current, trackOf, silence, tell }) {
       return;
     }
     const isSilent = !isLoud && !run; // 音の出ない自動再生(広告など)のために、データを取りに行かない
-    if (!video || isSilent || video.seeking || video.readyState < 3) { end(run); run = null; isNotWaiting(); return; }
+    if (!video || isSilent || video.seeking || video.readyState < 3) {
+      end(run);
+      run = null;
+      if (video && !isSilent) pauseWaiting(passed);
+      else isNotWaiting();
+      return;
+    }
     watch(video);
 
     const track = trackOf(video, true);
@@ -452,7 +464,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       // 音を作る間は、ほかの仕事が止まる。次の切れは、作り始める前に、部品に渡しておく
       if (!run && decided.canStart && working) await new Promise(done => setTimeout(done));
     }
-    if (video.paused || video.seeking || current() !== video || wantsOriginal()) return; // 待っている間に止まった
+    if (video.paused || video.seeking || current() !== video || wantsOriginal()) { pauseWaiting(passed); return; } // 待っている間に止まった
     const reason = run && staleness(run, video, track), isRunning = track && context.state === 'running';
     if (run && isStopped() && Math.abs(drift(run, time)) > STEADY.drift) { // 動画が進んでいないので、動き出すまで待つ
       end(run);
