@@ -72,22 +72,29 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 波に戻すのは、音の出口とは別の部品で行う(出口が止まっていても、作り直しても、続けられる)
   // 返事がなかなか来ないときは、新しい部品にも同じことを頼み、先に返ってきたほうを使う。大きなものは、時間がかかって当たり前なので、待つ。
   let decoder = null;
-  // データが届いた。頼んでから何秒かかったかを覚える
-  function arrived(track, piece) {
+  // データが届いた。頼んでから(askedAt)何秒かかったかを覚える。待つ間に忘れた切れ(forget)でも、かかった秒数は正しいので、見込みには使う
+  function arrived(track, piece, askedAt) {
     if (piece.gotAt) return;
-    piece.gotAt = performance.now();
-    if (!track.isAtHand) fetching = Math.max(seconds(piece.askedAt), fetching / 2);
-    record.add('届いた', { 切れ: track.pieces.indexOf(piece), 秒: seconds(piece.askedAt) });
+    if (piece.askedAt === askedAt) piece.gotAt = performance.now();
+    if (!track.isAtHand) fetching = Math.max(seconds(askedAt), fetching / 2);
+    record.add('届いた', { 切れ: track.pieces.indexOf(piece), 秒: seconds(askedAt) });
+  }
+  // 先に頼んだ切れの、最後の 1 つ。データは、使うまで手元に残る
+  let prefetched = null;
+  function askAhead(track, piece) {
+    if (prefetched === piece) prefetched = null; // いま使った
+    const coming = track.fetchNext(piece);
+    if (!coming) return;
+    const next = prefetched = track.pieces[track.pieces.indexOf(piece) + 1], askedAt = next.askedAt ??= performance.now();
+    coming.then(() => arrived(track, next, askedAt), () => { if (next.askedAt === askedAt) next.askedAt = null; }); // 届かなかった分は、使うときに、もう一度頼む
   }
   // isWanted: 届いたあとも、まだ要るか。要らなければ、波に戻さずに null を返す
   const toWave = async (track, piece, sound = {}, isWanted = () => true) => {
-    piece.askedAt ??= performance.now();
+    const askedAt = piece.askedAt ??= performance.now();
     const data = await track.encoded(piece), number = track.pieces.indexOf(piece);
-    arrived(track, piece);
+    arrived(track, piece, askedAt);
     sound.gotAt = progressAt = performance.now();
-    // 波に戻している間に、次の切れを頼んでおく(通信が要るときだけ)
-    const next = track.pieces[number + 1], coming = track.fetchNext(piece);
-    if (coming) { next.askedAt ??= performance.now(); coming.then(() => arrived(track, next), () => {}); }
+    askAhead(track, piece); // 波に戻している間に、次の切れを頼んでおく(通信が要るときだけ)
     if (!data || !isWanted()) return null;
     const ask = bytes => (decoder ??= new OfflineAudioContext(2, 1, RATE)).decodeAudioData(bytes.buffer);
     const timers = [], later = (ms, act) => new Promise((done, fail) => { timers.push(setTimeout(() => act().then(done, fail), ms)); });
@@ -137,7 +144,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     } catch (error) {
       note(error);
       record.add('戻せない', { 切れ: track.pieces.indexOf(piece) });
-      if (isCurrent()) { piece.sound = null; piece.failedAt = performance.now(); } // 通信がとぎれただけかもしれないので、3 秒休んだら、もう一度試す
+      if (isCurrent()) Object.assign(piece, { sound: null, askedAt: null, gotAt: null, failedAt: performance.now() }); // 通信がとぎれただけかもしれないので、3 秒休んだら、もう一度頼む
     }
     if (working !== sound) return;
     working = null;
@@ -157,7 +164,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
     record.add('飛ばした', { 切れ: track.pieces.indexOf(piece) });
     return true;
   }
-  const forget = piece => { piece.sound = piece.ready = piece.askedAt = piece.gotAt = null; };
+  const forget = piece => {
+    piece.sound = piece.ready = null;
+    if (piece !== prefetched) piece.askedAt = piece.gotAt = null; // 先に頼んだ分は、要るところ(6 秒先まで)に入る前から待っているので、いつ頼んだかを忘れない
+  };
 
   // いまの様子を数にして、いつから鳴らせるか、次に何を用意するかを決めてもらう(start-plan.js)
   let ranOutAt = -Infinity, planned = null;

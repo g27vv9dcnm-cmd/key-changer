@@ -117,6 +117,18 @@ final class DeliveryTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(result.seconds), 1.5, "切れ目の先まで録れていない")
         XCTAssertLessThan(try XCTUnwrap(result.wobble), 0.02, "切れ目で波が乱れている")
         XCTAssertGreaterThan(try XCTUnwrap(result.quietest), 0.8, "切れ目で音が途切れている")
+
+        // 先に頼んでおいた切れや、1 回届かなかった切れでも、頼んでから届くまでの秒数を、正しく測る(長くまちがえると、いつまでも間に合わないと思い込んで、鳴らし始めない)
+        struct Arrivals: Decodable { let isDone: Bool; let failed: Int; let seen, real: [[Double]] }
+        try await page.open("https://media.test/empty")
+        let arrivals: Arrivals = try await page.measure("arrival-check", after: library, in: PageScript.apart)
+        XCTAssertTrue(arrivals.isDone, "1 回届かなかった切れを、頼み直していない: \(arrivals.seen)")
+        XCTAssertEqual(arrivals.failed, 2, "通信が切れた場面になっていない")
+        XCTAssertGreaterThan(arrivals.seen.count, 3, "届いた切れの記録が足りない: \(arrivals.seen)")
+        for seen in arrivals.seen {
+            XCTAssertTrue(arrivals.real.contains { $0[0] == seen[0] && abs($0[1] - seen[1]) < 0.1 },
+                          "\(Int(seen[0])) 番目の切れが届くまでの秒数を、まちがえている: \(arrivals.seen)、本当は \(arrivals.real)")
+        }
     }
 
     /// 途中から聴き始めて前へ戻っても、始めに用意した所とのつなぎ目で、音が乱れないこと
