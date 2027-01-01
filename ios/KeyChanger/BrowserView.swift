@@ -224,8 +224,9 @@ private struct WebPage: UIViewRepresentable {
     let webView: WKWebView
     /// 下の端のうち、操作が重なっている高さ。ページの終わりまで見え、下に固定された部品も隠れないようにする。
     let covered: CGFloat
-    /// ほかの画面の後ろに残している間は false。読み上げ(VoiceOver)がページの中へ入らないようにする。
-    /// SwiftUI の accessibilityHidden だけでは、iOS 18 で、ページの中身が読み上げられる
+    /// ほかの画面の後ろに残している間は false。このときは、部品ごと隠して、読み上げ(VoiceOver)がページの中へ入らないようにする。
+    /// SwiftUI の accessibilityHidden や、accessibilityElementsHidden だけでは、ページの中身が読み上げられる(ページは別のプログラムが描くため)。
+    /// iPhone がページを「見えていない」とみなすのは、画面から外したときと、アプリが後ろへ回ったときだけなので、隠しても、音は止まらない
     let isShown: Bool
 
     /// 重なっている高さをページに伝えられるか(iOS 26 から)。できないときは、重ねずに並べる。
@@ -239,7 +240,7 @@ private struct WebPage: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { webView }
 
     func updateUIView(_ view: WKWebView, context: Context) {
-        view.accessibilityElementsHidden = !isShown
+        for part in [view, view.scrollView] as [UIView] { part.isHidden = !isShown }  // SwiftUI が外側の部品だけを飛ばしても、中身には届かないように、2 段とも隠す
         view.scrollView.contentInset.bottom = covered
         view.scrollView.verticalScrollIndicatorInsets.bottom = covered
         #if compiler(>=6.2)
