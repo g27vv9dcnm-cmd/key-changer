@@ -62,13 +62,17 @@ async function slide(move, last) {
     if (i % 2 === 0) move(i / 100);
     await listen();
   }
+  const released = keyShift.status.starts;
   keyShift.set(last); // 指を離した
   while (performance.now() - from < 2500) await listen(); // 動画の時計は、指を離した少しあとに止まることもある
+  // アプリは、指を離してから最後の速さが動画に届き(0.4 秒まで)、さらに 0.6 秒たってから、1 回だけ鳴らし直す。遅い Mac では、
+  // ここまでにまだ済んでいないことがある。その前の音は、高さを追いかけている途中なので、最後の音ではない。5 秒待っても済まなければ、そのまま測る
+  await until(() => keyShift.status.starts > released, 5000);
   // 遅れた分に動画の時計が気づいて止まり、動き出すと、もう 1 回合わせ直すことがある。それが済んだあとの、最後の音を測る
   const end = {};
   let isSettled = false;
   for (let tries = 1; tries <= 8 && !isSettled; tries++) {
-    await until(() => isRunning() && Math.abs(keyShift.drift) < 0.08 && !(media.currentTime > 5.2 && media.currentTime < 6.6), 5000); // 6 秒の所で、見本の高さが変わる
+    await until(() => isRunning() && Math.abs(keyShift.drift) < 0.08 && !(media.currentTime > 4.8 && media.currentTime < 6.6), 5000); // 6 秒の所で、見本の高さが変わる。1.5 倍で 0.5 秒測る分と、遅い Mac の分をあける
     const { starts } = keyShift.status, time = media.currentTime;
     await sleep(500);
     Object.assign(end, await measure(), { drift: keyShift.drift, time: media.currentTime, tries });
