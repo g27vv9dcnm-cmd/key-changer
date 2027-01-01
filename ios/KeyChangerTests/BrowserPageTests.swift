@@ -87,6 +87,8 @@ final class BrowserPageTests: XCTestCase {
     }
 
     private func changeKey(to key: Double, line: UInt = #line) async throws {
+        // 見本の曲は 12 秒。仮想の iPhone がページごと 6 秒固まると、音の用意ができる前に曲が終わり、いつまでも鳴らない(iOS 18 で 1 回)。くり返しておく
+        _ = try await page.webView.callAsyncJavaScript("const media = document.querySelector('audio, video'); if (media) media.loop = true;", contentWorld: .page)
         page.key = KeyChange(key)
         try await wait("変えた音が鳴る", line: line) { await page.details().contains("\"running\":true") }
         XCTAssertNil(page.errorMessage, line: line)
