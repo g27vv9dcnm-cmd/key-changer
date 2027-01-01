@@ -91,6 +91,8 @@ final class BrowserPage: NSObject, Playback {
     @ObservationIgnored private var isBlocked = false
     /// 再生を頼まれたが、ページにまだ伝わっていないか
     @ObservationIgnored private var isAsking = false
+    /// 次のページを開こうとして、やめたか失敗した。そのとき iPhone は、いまのページの動画の読み込みをやめているので、次に鳴らすときは読み直す
+    @ObservationIgnored private var isCut = false
 
     init(book: SongBook? = nil, history: History? = nil) {
         self.book = book
@@ -218,6 +220,7 @@ final class BrowserPage: NSObject, Playback {
         clearError()
         isLeaving = false
         isAsking = false
+        isCut = false
         frame = nil
         songNumber = 0
         hasFoundMedia = false
@@ -355,6 +358,7 @@ final class BrowserPage: NSObject, Playback {
         let script = "return JSON.stringify(globalThis.keyShift?.status ?? null)"
         let page = try? await call(script, in: PageScript.page) as? String
         let apart = try? await call(script, in: PageScript.apart) as? String
+        let video = try? await call("return JSON.stringify(globalThis.pageControls?.state ?? null)", in: PageScript.apart) as? String
         var logs: [[String]] = []
         for world in [PageScript.page, PageScript.apart] {
             logs.append((try? await call("return globalThis.keyShift?.log(40) ?? []", in: world) as? [String]) ?? [])
@@ -367,6 +371,7 @@ final class BrowserPage: NSObject, Playback {
             キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)、効果 \(effects.script)
             \(page ?? "音の情報なし")
             \(apart ?? "音の情報なし")
+            動画 \(video ?? "なし")
             起きたこと(ページを開いてからの秒数)
             \(PageScript.merged(logs, last: 40).joined(separator: "\n"))
             """
@@ -436,8 +441,11 @@ final class BrowserPage: NSObject, Playback {
 
     /// 表示されたばかりのページには、操作するプログラムがまだ入っていないことがある。そのときは、次の知らせ(received)が来た時に頼み直す
     private func askToPlay() {
-        webView.evaluateJavaScript("globalThis.pageControls ? (pageControls.play(), true) : false", in: frame, in: PageScript.apart) { [weak self] answer in
-            if case .success(let isAsked) = answer, isAsked as? Bool == true { self?.isAsking = false }
+        webView.evaluateJavaScript("globalThis.pageControls ? (pageControls.play(\(isCut)), true) : false", in: frame, in: PageScript.apart) { [weak self] answer in
+            if case .success(let isAsked) = answer, isAsked as? Bool == true {
+                self?.isAsking = false
+                self?.isCut = false
+            }
         }
     }
 
@@ -570,6 +578,7 @@ extension BrowserPage: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         let isInTheWay = Self.isInTheWay(error), mine = opening?.navigation === navigation ? opening : nil
         if !isInTheWay { isLeaving = false }
+        isCut = true
         url = webView.url ?? url
         if let mine, mine.isChosen || mine.isDone {
             mine.end(isInTheWay ? CancellationError() : NotOpened())

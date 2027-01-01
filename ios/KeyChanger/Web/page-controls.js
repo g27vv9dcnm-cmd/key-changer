@@ -1,6 +1,6 @@
 // ページの中の動画や音声の再生・5 秒の移動・速さ・くり返しを、アプリから操作する。音の高さ(key-engine.js)とは別に動く。
 // 相手は、ページ側(page-media.js)が決めたもの(file-media.js の chosen)。
-//   pageControls.play()        … 再生。動画にまだ中身がなければ、見つかった時に 1 回だけ鳴らす
+//   pageControls.play(isCut)   … 再生。動画にまだ中身がなければ、見つかった時に 1 回だけ鳴らす。isCut が true なら、読み直してから、続きを鳴らす
 //   pageControls.stop()        … 一時停止。まだ鳴らしていない頼みも、取り消す
 //   pageControls.skip(秒)      … いまの位置から動かす
 //   pageControls.speed(倍)     … ページ側で選んだ速さより、こちらを優先する。1 のときも、必ず 1 倍にする
@@ -62,7 +62,7 @@
   function playIfReady() {
     const v = find(), now = performance.now();
     if (!wish) return;
-    const isCut = isBroken(v) && !wish.isReloaded;
+    const isCut = (isBroken(v) || (wish.isCut && isLoadable(v))) && !wish.isReloaded;
     if (now > wish.until || (v && !v.paused && !v.ended && !isCut)) { wish = null; return; } // もう鳴っている
     if (!hasSource(v)) return;
     if (isCut) {
@@ -101,7 +101,9 @@
   // 次のページを開こうとすると、iPhone は、いまのページの読み込みを全部やめる。次のページが開けずに、いまのページが残ると、その動画は
   // 「読めなかった」ままで、頼んでも鳴らず、位置も 0 に戻っている。そこで読み直して、いた所の続きから鳴らす。
   // 細切れで届く動画(blob:。YouTube など)は、ページの部品が自分で読み直すので、触らない
-  const isBroken = v => Boolean(v?.error) && /^https?:/.test(v.currentSrc);
+  // 「読めなかった」という印が出ないまま、鳴らすとすぐ止まることもある(iOS 27。わけは未確認)。アプリが play(true) で伝えたら、印がなくても読み直す
+  const isLoadable = v => /^https?:/.test(v?.currentSrc ?? '');
+  const isBroken = v => Boolean(v?.error) && isLoadable(v);
   function reload(v) {
     const at = last;
     record.add('読み直した', { 位置: at });
@@ -141,7 +143,7 @@
 
   globalThis.pageControls = {
     // told を忘れて、いまの様子を必ずもう一度知らせる。止めてすぐ鳴らすと、見回りの間に元の様子へ戻り、アプリが「止まったまま」と思い込むため
-    play() { told = null; wish = { until: performance.now() + 20000, seenAt: null, isReloaded: false }; tick(); },
+    play(isCut = false) { told = null; wish = { until: performance.now() + 20000, seenAt: null, isReloaded: false, isCut }; tick(); },
     stop() {
       const wasPlaying = performance.now() - playedAt < 1000;
       playedAt = -Infinity;
@@ -160,6 +162,11 @@
     get time() {
       const v = find();
       return !v || isAd() ? null : isBroken(v) ? last : v.currentTime;
+    },
+    // うまく鳴らないときに見る、動画の様子
+    get state() {
+      const v = find();
+      return v && { error: v.error?.code ?? 0, network: v.networkState, ready: v.readyState, paused: v.paused, ended: v.ended, time: v.currentTime, duration: String(v.duration), last, isAsked: asked !== null };
     },
     get isRunning() { return [find(), ...document.querySelectorAll('video, audio')].some(v => v && !v.paused && !v.ended); },
   };

@@ -174,4 +174,17 @@ for (const when of ['before', 'after', 'late']) {
   if (loads === 0) video.load(); // 直っていないときも、次の場面を試せるように元へ戻す
   pageControls.stop(); await sleep(500);
 }
+// 次のページを開けなかったあと、動画には何の印も出ていないのに、鳴らすとすぐ止まることがある(iOS 27)。
+// アプリが play(true) で「読み込みを切られた」と伝えたら、印がなくても、必ず読み直して、続きから鳴らす
+await go(6); await sleep(500);
+{
+  let loads = 0;
+  Object.defineProperty(video, 'currentSrc', { get: () => 'https://media.test/cut.mp4', configurable: true });
+  Object.defineProperty(video, 'load', { value() { loads++; HTMLMediaElement.prototype.load.call(video); }, configurable: true });
+  pageControls.play(true);
+  for (const from = performance.now(); (loads === 0 || video.paused || video.currentTime < 6.2) && performance.now() - from < 5000;) await sleep(20);
+  result.cutForSure = { loads, time: 6, at: video.currentTime, isPlaying: !video.paused };
+  delete video.currentSrc; delete video.load;
+  pageControls.stop(); await sleep(300);
+}
 return JSON.stringify(result);

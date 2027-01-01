@@ -40,6 +40,7 @@ final class PageControlsTests: XCTestCase {
         let wish: Wish
         let halted: Halted
         let revived: Revived
+        let cutForSure: Revived.Seen
     }
 
     func testControlsVideoInPage() async throws {
@@ -85,7 +86,7 @@ final class PageControlsTests: XCTestCase {
         XCTAssertTrue((2...4).contains(result.halted.alone.plays), "止まるたびに頼み直すのは、3 回まで(\(result.halted.alone.plays) 回)")
         XCTAssertFalse(result.halted.byPage.isPlaying, "ページが自分で止めたのに、また鳴らした")
         XCTAssertEqual(result.halted.byPage.plays, 1, "ページが自分で止めたのに、また鳴らした")
-        for (when, seen) in [("頼む前", result.revived.before), ("鳴り始めたすぐあと", result.revived.after), ("もう一度頼んだあと", result.revived.late)] {
+        for (when, seen) in [("頼む前", result.revived.before), ("鳴り始めたすぐあと", result.revived.after), ("もう一度頼んだあと", result.revived.late), ("印が出ないまま", result.cutForSure)] {
             XCTAssertEqual(seen.time, 6, accuracy: 0.05, "\(when)に読み込みを切られた動画の位置を、0 と取り違えている")
             XCTAssertEqual(seen.loads, 1, "\(when)に読み込みを切られた動画を、1 回だけ読み直すはず")
             XCTAssertTrue(seen.isPlaying, "\(when)に読み込みを切られた動画が、鳴らない")
