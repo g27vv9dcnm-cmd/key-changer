@@ -665,3 +665,42 @@ date = 2027-01-01
 what = "サイトで速さを 1.25 倍にしてあると、アプリの速さが 100% でも、1.25 倍で鳴る(コードを読んで見つけた。段階 2 の 1 回目の検査で確かめた)"
 cause = "100% のときは、動画の速さに触らなかった。100% も「1.0 倍」という選んだ速さとして、ほかの速さと同じように、いつも当てる(12-30 に決めたこと)"
 tests = ["ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage"]
+
+[[bug]]
+date = 2027-01-01
+what = "先のほうの音を早めに頼んだあと、キーを変えた音が鳴らないままになる(段階 2 の 3 回目の検査の iOS 26・27 で分かった。配った版にはない)"
+cause = "待っている間に、いつ頼んだかを忘れ、ページを開いてからの秒数を「届くまでにかかった時間」と取り違えた。どこから鳴らしても間に合わないと思い込んだ。頼んだ時刻を、届くまで持って回る"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testNoGapBeforeNextPieceIsRead",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSWithSeparateSound",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "音の出口を作り直す間にページが 5 秒ほど固まると、「変えられませんでした」と出る(段階 2 の 3 回目の検査の iOS 27 で分かった)"
+cause = "1 回の見回りの途中で固まった時間を、音が出ないまま待った時間に数えていた。見回りができなかった間と同じように、数えない"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundComesBackWhenOutputGetsStuck"]
+
+[[bug]]
+date = 2027-01-01
+what = "音の用意が遅い iPhone で、変えた音が鳴り始めて 1.5 秒ほどで途切れる(段階 2 の 3 回目の検査の iOS 18 で分かった)"
+cause = "2.5 秒分そろったら、その先は鳴らし始めてから用意していた。用意にかかる時間を見ていなかった。届くまでと波に戻すまでの見込みを足した分の先があるときだけ、後回しにする"
+tests = [
+  "ios/KeyChangerTests/StartPlanTests.swift::StartPlanTests.testStartsAtOnceWhenReady",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "開けないページを選んだあと、前の曲の再生を押しても、すぐ止まったままになる(段階 2 の 3 回目・4 回目の検査の iOS 27 で分かった)"
+cause = "次のページを開こうとすると、iPhone は前の動画の読み込みをやめる。それが鳴らし始めたあとに分かると、位置が 0 に戻る。それを「もう進んだ」と取り違えて、鳴らし直すのをやめていた。読み込みを切られていたら、1 回だけ読み直して、続きから鳴らす"
+tests = [
+  "ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage",
+  "ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testFailedPageKeepsSong",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "ファイルやマイキー帳の画面にいる間も、後ろに残したページの中身が、読み上げの対象に残る(段階 2 の 2〜4 回目の検査で分かった)"
+cause = "【見立て】後ろのページを透明にして残していた。透明な部品の中では、「読み上げない」「隠す」という印が効かない。透明にせず、部品を隠して、上に別の画面をかぶせる"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundContinuesAcrossScreens"]
