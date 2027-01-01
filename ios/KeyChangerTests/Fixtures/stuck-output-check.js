@@ -23,6 +23,7 @@ async function freeze(context) {
   pretend(context, { state: 'running', currentTime: context.currentTime });
   context.resume = async () => {};
 }
+let cleaned = null; // わざと固めた印を、消し終わる約束
 let isHeavy = false; // 次に作る出口は、作り終わるまでに 4.5 秒かかる
 const Output = AudioContext;
 globalThis.AudioContext = class extends Output {
@@ -34,7 +35,7 @@ globalThis.AudioContext = class extends Output {
     for (const from = performance.now(); performance.now() - from < 4500;);
     pretend(this, { state: 'suspended' }); // 作ったばかりの出口は、動き出すまでに、少し間がある
     globalThis.setTimeout(() => { delete this.state; }, 300);
-    if (isOurs) globalThis.setTimeout(() => { delete dataset.trouble; }, 1500); // わざと固めた分は、測り直すわけ(common.js)に数えない
+    if (isOurs) cleaned = new Promise(done => globalThis.setTimeout(() => { delete dataset.trouble; done(); }, 1500)); // わざと固めた分は、測り直すわけ(common.js)に数えない
   }
 };
 
@@ -55,4 +56,5 @@ for (const [name, stop] of [
   await sleep(500);
 }
 globalThis.AudioContext = Output;
+await cleaned; // 印が残ったまま終わると、毎回、むだに測り直す
 return JSON.stringify(result);
