@@ -231,7 +231,7 @@ final class OpenPageTests: XCTestCase {
 
         app.buttons["ファイル"].tap()
         XCTAssertTrue(app.buttons["曲のファイルを選ぶ"].waitForExistence(timeout: 10), app.oneLine)
-        XCTAssertTrue(isGone(page.buttons["再生する"]), "後ろに残したページが、読み上げられる")
+        XCTAssertTrue(isGone(page.buttons["再生する"]), "後ろに残したページが、読み上げられる: \(app.oneLine)")
         XCTAssertFalse(app.buttons["一時停止"].exists, "ファイルを開いていないのに、ページの操作が出ている")
         app.buttons["マイキー帳"].tap()
         let star = app.buttons["お気に入りに入れる"].firstMatch
