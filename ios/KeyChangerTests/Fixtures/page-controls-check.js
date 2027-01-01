@@ -141,21 +141,31 @@ for (const [name, isByPage] of [['alone', false], ['byPage', true]]) {
 }
 
 // 次のページを開こうとすると、iPhone は、いまのページの読み込みを全部やめる。その動画は、頼んでも鳴らず、位置も 0 に戻る。
-// そのまねをして、読み直して、いた所の続きから鳴らすかを確かめる
-await go(6); await sleep(500);
-{
-  const broken = {
-    error: { get: () => ({ code: 4 }) }, currentSrc: { get: () => 'https://media.test/cut.mp4' }, readyState: { get: () => 0 }, paused: { get: () => true },
-    currentTime: { get: () => 0, set() {} }, play: { value: () => Promise.reject(new DOMException('', 'NotSupportedError')) },
-  };
+// そのまねをして、読み直して、いた所の続きから鳴らすかを確かめる。切られたことが分かるのは、次の 3 通り
+//   before: 頼む前 / after: 鳴り始めたすぐあと / late: ひとりでに止まったので、もう一度頼んだあと(「再生中」のまま、鳴らない)
+result.revived = {};
+for (const when of ['before', 'after', 'late']) {
+  await go(6); await sleep(500);
   let loads = 0;
-  for (const name in broken) Object.defineProperty(video, name, { ...broken[name], configurable: true });
-  Object.defineProperty(video, 'load', { value() { loads++; for (const name of [...Object.keys(broken), 'load']) delete video[name]; video.load(); }, configurable: true });
-  await sleep(500);
+  const cut = isPaused => {
+    const broken = {
+      error: { get: () => ({ code: 4 }) }, currentSrc: { get: () => 'https://media.test/cut.mp4' }, readyState: { get: () => 0 }, paused: { get: () => isPaused },
+      currentTime: { get: () => 0, set() {} }, play: { value: () => Promise.reject(new DOMException('', 'NotSupportedError')) },
+    };
+    for (const name in broken) Object.defineProperty(video, name, { ...broken[name], configurable: true });
+    Object.defineProperty(video, 'load', { value() { loads++; for (const name of [...Object.keys(broken), 'load', 'play']) delete video[name]; video.load(); }, configurable: true });
+  };
+  if (when === 'before') { cut(true); await sleep(500); }
+  else video.addEventListener('playing', () => {
+    video.pause();
+    if (when === 'after') cut(true);
+    else Object.defineProperty(video, 'play', { value() { cut(false); return video.play(); }, configurable: true });
+  }, { once: true });
   const time = pageControls.time;
   pageControls.play();
-  for (const from = performance.now(); (video.paused || video.currentTime < 6.2) && performance.now() - from < 5000;) await sleep(20);
-  result.revived = { loads, time, at: video.currentTime, isPlaying: !video.paused };
+  for (const from = performance.now(); (loads === 0 || video.paused || video.currentTime < 6.2) && performance.now() - from < 5000;) await sleep(20);
+  result.revived[when] = { loads, time, at: video.currentTime, isPlaying: !video.paused };
+  if (loads === 0) video.load(); // 直っていないときも、次の場面を試せるように元へ戻す
   pageControls.stop(); await sleep(500);
 }
 return JSON.stringify(result);

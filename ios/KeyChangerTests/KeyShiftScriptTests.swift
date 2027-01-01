@@ -158,8 +158,12 @@ final class KeyShiftScriptTests: XCTestCase {
             XCTAssertTrue(result.isActive, "\(options): 変えた音が鳴らない")
             _ = try await page.view.callAsyncJavaScript("pageControls.play()", contentWorld: PageScript.apart)  // アプリの再生ボタンと同じ
             try await Task.sleep(for: .milliseconds(500))
+            // アプリが止めるときと同じ。先に iPhone が止めるが、だれが止めたのかは、記録から分かること
+            await page.view.pauseAllMediaPlayback()
+            _ = try await page.view.callAsyncJavaScript("pageControls.stop()", contentWorld: PageScript.apart)
+            _ = try await page.view.callAsyncJavaScript("document.querySelector('video, audio').dispatchEvent(new Event('error'))", contentWorld: .page)
             let lines = await page.log(200)
-            for word in ["届いた", "戻した", "鳴らし始め", "鳴らし直し", "一時停止", "再生を頼んだ だれ=アプリ"] {
+            for word in ["届いた", "戻した", "鳴らし始め", "鳴らし直し", "一時停止", "再生を頼んだ だれ=アプリ", "一時停止を頼んだ だれ=アプリ", "読めなくなった"] {
                 XCTAssertTrue(lines.contains { $0.contains(word) }, "\(options): 「\(word)」が残っていない: \(lines)")
             }
             for line in lines + [result.odd] {

@@ -24,7 +24,10 @@ final class PageControlsTests: XCTestCase {
             struct Seen: Decodable { let plays: Int; let isPlaying: Bool }
             let alone, byPage: Seen
         }
-        struct Revived: Decodable { let loads: Int; let time, at: Double; let isPlaying: Bool }
+        struct Revived: Decodable {
+            struct Seen: Decodable { let loads: Int; let time, at: Double; let isPlaying: Bool }
+            let before, after, late: Seen
+        }
         struct Slide: Decodable { let sets: Int; let took: Double; let end, back: Speeds }
         let skips: [Double]
         let playing, pausedAgain: Bool
@@ -82,10 +85,12 @@ final class PageControlsTests: XCTestCase {
         XCTAssertTrue((2...4).contains(result.halted.alone.plays), "止まるたびに頼み直すのは、3 回まで(\(result.halted.alone.plays) 回)")
         XCTAssertFalse(result.halted.byPage.isPlaying, "ページが自分で止めたのに、また鳴らした")
         XCTAssertEqual(result.halted.byPage.plays, 1, "ページが自分で止めたのに、また鳴らした")
-        XCTAssertEqual(result.revived.time, 6, accuracy: 0.05, "読み込みを切られた動画の位置を、0 と取り違えている")
-        XCTAssertEqual(result.revived.loads, 1, "読み込みを切られた動画を、1 回だけ読み直すはず")
-        XCTAssertTrue(result.revived.isPlaying, "読み込みを切られた動画が、もう一度頼んでも鳴らない")
-        XCTAssertGreaterThan(result.revived.at, 6, "続きからではなく、頭から鳴った")
+        for (when, seen) in [("頼む前", result.revived.before), ("鳴り始めたすぐあと", result.revived.after), ("もう一度頼んだあと", result.revived.late)] {
+            XCTAssertEqual(seen.time, 6, accuracy: 0.05, "\(when)に読み込みを切られた動画の位置を、0 と取り違えている")
+            XCTAssertEqual(seen.loads, 1, "\(when)に読み込みを切られた動画を、1 回だけ読み直すはず")
+            XCTAssertTrue(seen.isPlaying, "\(when)に読み込みを切られた動画が、鳴らない")
+            XCTAssertGreaterThan(seen.at, 6, "\(when)に読み込みを切られた動画が、続きからではなく、頭から鳴った")
+        }
 
         XCTAssertEqual(result.afterAd.rate, 0.7)
         XCTAssertLessThan(result.afterAd.time, 4.3, "広告のあと、くり返しが戻らない")

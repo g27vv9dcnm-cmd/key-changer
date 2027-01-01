@@ -169,7 +169,7 @@ if (!globalThis.keyShift) (() => {
     }
     return pause.call(this);
   };
-  for (const [name, word] of [['play', '再生'], ['pause', '一時停止'], ['seeking', '移動']]) {
+  for (const [name, word] of [['play', '再生'], ['pause', '一時停止'], ['seeking', '移動'], ['error', '読めなくなった']]) {
     addEventListener(name, ({ target }) => { if (target instanceof HTMLMediaElement) record.add(word, { 位置: target.currentTime, 音: !target.muted }); }, true);
   }
   for (const name of ['play', 'playing', 'loadedmetadata']) {
