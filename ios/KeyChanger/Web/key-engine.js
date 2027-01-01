@@ -446,7 +446,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
       learnLength(track, video);
       for (const piece of track.pieces) if (piece.to <= time - 1 || piece.from >= time + 6) forget(piece); // 使わない所の波は捨てる
       decided = decide(video, track, time);
-      if (decided.next && !working) work(track, decided.next);
+      // 鳴らし始めるのに足りる分(2.5 秒)がそろい、音の出口が開くのを待つだけのときは、その先は、鳴らし始めてから用意する
+      const isEnough = !run && decided.canStart && decided.next?.from >= time + 2.5 * video.playbackRate;
+      if (decided.next && !working && !isEnough) work(track, decided.next);
       // 音を作る間は、ほかの仕事が止まる。次の切れは、作り始める前に、部品に渡しておく
       if (!run && decided.canStart && working) await new Promise(done => setTimeout(done));
     }
