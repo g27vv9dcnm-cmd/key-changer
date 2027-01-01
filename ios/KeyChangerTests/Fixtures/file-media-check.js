@@ -12,6 +12,18 @@ const play = () => Promise.race([media.play(), sleep(20000).then(() => {
   const ready = [...Array(media.buffered.length).keys()].map(i => `${media.buffered.start(i)}〜${media.buffered.end(i)}`);
   throw new Error(`再生が始まらない: readyState=${media.readyState} 届いた所=${ready} error=${media.error?.message}`);
 })]);
+// 仮想の iPhone では、速さを 1.5 倍から 0.8 倍へ変えても、動画だけが 1.5 倍のまま進むことがあった(iOS 18)。位置が合わないのはそのせいなので、
+// わけ(common.js)を書いて測り直す。見るのは、動いている動画が、移動も速さの変更もなしに、1 秒の間、決めた速さの 1.3 倍より速く進んだときだけ
+let pace = null;
+for (const name of ['seeking', 'seeked', 'pause', 'play', 'ratechange']) media.addEventListener(name, () => { pace = null; });
+setInterval(() => {
+  const now = performance.now(), { currentTime: time, playbackRate: rate } = media;
+  if (media.paused || media.seeking || media.ended || pace?.rate !== rate) { pace = { time, now, rate }; return; }
+  if (now - pace.now < 1000) return;
+  const seen = (time - pace.time) / ((now - pace.now) / 1000);
+  if (seen > rate * 1.3) trouble(`動画が、決めた速さ ${rate} 倍ではなく、${seen.toFixed(2)} 倍で進んだ(位置 ${time.toFixed(2)})`);
+  pace = { time, now, rate };
+}, 100);
 await play();
 result.quietBeforeChange = keyShift.output === null; // キーを変えるまでは、何もしない
 
