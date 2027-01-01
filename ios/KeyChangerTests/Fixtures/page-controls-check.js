@@ -24,6 +24,7 @@ video.src = newTone();
 await new Promise(r => video.addEventListener('loadeddata', r, { once: true }));
 await sleep(1000);
 result.wish.found = plays; result.wish.isPlaying = !video.paused;
+for (const from = performance.now(); video.currentTime < 0.5 && performance.now() - from < 10000;) await sleep(20); // 鳴り始めてしばらくしてから、止める
 video.pause(); await sleep(1000);
 result.wish.later = plays; // ページが止めたあと、こちらがまた鳴らしたりしない
 let ended = 0;
@@ -155,5 +156,6 @@ await go(6); await sleep(500);
   pageControls.play();
   for (const from = performance.now(); (video.paused || video.currentTime < 6.2) && performance.now() - from < 5000;) await sleep(20);
   result.revived = { loads, time, at: video.currentTime, isPlaying: !video.paused };
+  pageControls.stop(); await sleep(500);
 }
 return JSON.stringify(result);

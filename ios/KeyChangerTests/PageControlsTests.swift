@@ -49,7 +49,7 @@ final class PageControlsTests: XCTestCase {
         XCTAssertEqual(result.wish.found, 1, "中身が見つかった時に、1 回だけ鳴らすはず")
         XCTAssertTrue(result.wish.isPlaying)
         XCTAssertEqual(result.wish.later, 1, "ページが止めたのに、また鳴らした")
-        XCTAssertEqual(result.wish.canceled, 1, "「止める」を頼んだのに、中身が見つかった時に鳴らした")
+        XCTAssertEqual(result.wish.canceled, 0, "「止める」を頼んだのに、中身が見つかった時に鳴らした")
         for (time, expected) in zip(result.skips, [8, 12, 0.0]) { XCTAssertEqual(time, expected, accuracy: 0.05, "5 秒の移動") }
         XCTAssertTrue(result.playing)
         XCTAssertTrue(result.pausedAgain)
