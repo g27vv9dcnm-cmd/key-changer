@@ -137,6 +137,9 @@ final class PlaybackManagerTests: XCTestCase {
             if source === page {
                 XCTAssertTrue(page.isBlocked, "ページが、自分で鳴り始められる")
                 XCTAssertEqual(manager.pageNotice, "止めてあります。聴くには、下の再生ボタンを押してください。")
+                page.hasMedia = false
+                XCTAssertNil(manager.pageNotice, "鳴らせるもののないページなのに、案内を出した")
+                page.hasMedia = true
             }
             await manager.togglePlay(source)
             XCTAssertTrue(source.isPlaying, "再生を押しても鳴らない")
@@ -414,6 +417,7 @@ private final class FakeSource: SoundSource {
     var whenPlayingChanges: (() -> Void)?
     var isLoading = false
     var hasFailed = false
+    var hasMedia = true
     private(set) var isBlocked = false
 
     // まねたいこと

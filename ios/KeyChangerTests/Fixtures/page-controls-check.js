@@ -1,9 +1,25 @@
 // ページの中の動画を、アプリから操作できるか確かめる(引数: tone。12 秒の音)。
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const video = document.querySelector('video');
+const result = {};
+// まだ中身のない動画に頼むと、中身が見つかった時に 1 回だけ鳴らす。先に「止める」を頼んだら、鳴らさない
+let plays = 0;
+video.addEventListener('play', () => plays++);
+pageControls.play(); await sleep(500);
+pageControls.stop(); pageControls.play(); await sleep(500);
+result.wish = { early: plays };
 video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(tone), c => c.charCodeAt(0))], { type: 'video/mp4' }));
 await new Promise(r => video.addEventListener('loadeddata', r, { once: true }));
-const result = {};
+await sleep(1000);
+result.wish.found = plays; result.wish.isPlaying = !video.paused;
+video.pause(); await sleep(1000);
+result.wish.later = plays; // ページが止めたあと、こちらがまた鳴らしたりしない
+video.removeAttribute('src'); video.load(); await sleep(300);
+pageControls.play(); await sleep(300); pageControls.stop();
+video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(tone), c => c.charCodeAt(0))], { type: 'video/mp4' }));
+await new Promise(r => video.addEventListener('loadeddata', r, { once: true }));
+await sleep(1000);
+result.wish.canceled = plays;
 let ended = 0;
 video.addEventListener('ended', () => ended++);
 const go = async time => { video.currentTime = time; await new Promise(r => video.addEventListener('seeked', r, { once: true })); };
@@ -27,15 +43,15 @@ await go(1);
 ended = 0;
 
 // 再生と一時停止
-pageControls.toggle(); await sleep(500);
+pageControls.play(); pageControls.play(); await sleep(500);
 result.playing = !video.paused;
-pageControls.toggle(); await sleep(500);
+pageControls.stop(); pageControls.stop(); await sleep(500);
 result.pausedAgain = video.paused;
 result.time = Math.abs(pageControls.time - video.currentTime);
 
 // 速さ。ページが変えても、選んだ速さを保つ。100%のときも、必ず 1 倍にする
 const speeds = () => [video.playbackRate, video.defaultPlaybackRate, video.preservesPitch];
-pageControls.toggle();
+pageControls.play();
 video.playbackRate = 1.25; await sleep(1000);
 result.pageSpeed = video.playbackRate;
 pageControls.speed(0.7); await sleep(50);

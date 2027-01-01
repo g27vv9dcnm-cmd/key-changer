@@ -6,16 +6,22 @@ import WebKit
 /// ページの見た目や広告には手を加えず、音をファイルに保存することもしない。
 @MainActor
 @Observable
-final class BrowserPage: NSObject, Playback, SoundSource {
+final class BrowserPage: NSObject, Playback {
     private(set) var isOpen = false
     private(set) var isPlaying = false { didSet { if isPlaying != oldValue { whenPlayingChanges?() } } }
     @ObservationIgnored var whenPlayingChanges: (() -> Void)?
+    /// 封じている間に、本人がページの中の再生ボタンを押したとき
+    @ObservationIgnored var whenPressed: (() -> Void)?
+    /// いまのページに、動画か音声があるか
+    private var hasFoundMedia = false
     /// いまの曲がどこのものか。YouTube の動画のページか、音の出る再生が始まったページ
     private(set) var source: SavedSong.Source?
     /// いまの曲の名前。まだ分からなければ nil
     private(set) var songTitle: String?
     private(set) var errorMessage: String?
-    /// いま開いているページ
+    /// 表示したあとで、だめになったか。開き直さないと聴けない
+    private var isBroken = false
+    /// いま開いているページ。読み込み中は、これから表示するページ
     private(set) var url: URL?
     private(set) var canGoBack = false
     private(set) var canGoForward = false
@@ -76,6 +82,15 @@ final class BrowserPage: NSObject, Playback, SoundSource {
     @ObservationIgnored private var frame: WKFrameInfo?
     /// そこで最後に始まった曲の番号
     @ObservationIgnored private var songNumber = 0
+    /// アプリから開こうとしているページ
+    @ObservationIgnored private var opening: Opening?
+    /// 次のページへ移り始めたか
+    @ObservationIgnored private var isLeaving = false
+    /// ページを表示する部品(webView)を、もう作ったか
+    @ObservationIgnored private var isMade = false
+    @ObservationIgnored private var isBlocked = false
+    /// 再生を頼まれたが、ページにまだ伝わっていないか
+    @ObservationIgnored private var isAsking = false
 
     init(book: SongBook? = nil, history: History? = nil) {
         self.book = book
@@ -102,12 +117,14 @@ final class BrowserPage: NSObject, Playback, SoundSource {
         }
         // 動画の切り替えは、ページを読み直さずに行われることがある。場所と題名の変化を見て気づく。
         observations = [
-            webView.observe(\.url) { [weak self] view, _ in MainActor.assumeIsolated { self?.moved(to: view.url) } },
+            webView.observe(\.url) { [weak self] view, _ in MainActor.assumeIsolated { self?.addressChanged(to: view.url) } },
             webView.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.checkTitleSoon() } },
             webView.observe(\.canGoBack) { [weak self] view, _ in MainActor.assumeIsolated { self?.canGoBack = view.canGoBack } },
             webView.observe(\.canGoForward) { [weak self] view, _ in MainActor.assumeIsolated { self?.canGoForward = view.canGoForward } },
             Self.keepPageVisibleBehindPanel(webView.scrollView.layer),
         ]
+        isMade = true
+        if isBlocked { webView.setAllMediaPlaybackSuspended(true) }
         return webView
     }()
 
@@ -123,16 +140,41 @@ final class BrowserPage: NSObject, Playback, SoundSource {
         }
     }
 
-    /// 貼られた URL や、打たれた言葉から決めたページを開く
-    func open(_ text: String) {
-        if let url = Address.url(from: text) { open(url) }
-    }
+    func open(_ url: URL) { open(url, isChosen: false) }
 
-    func open(_ url: URL) {
+    private func open(_ url: URL, isChosen: Bool) {
         clearError()
         isOpen = true
-        moved(to: url)
-        webView.load(URLRequest(url: url))
+        let navigation = go(to: URLRequest(url: url))
+        self.url = url
+        opening?.end(CancellationError())
+        opening = Opening(navigation, isChosen: isChosen)
+    }
+
+    @discardableResult
+    private func go(to request: URLRequest) -> WKNavigation? {
+        isLeaving = true
+        return webView.load(request)
+    }
+
+    /// 開こうとしているページの結果。表示されるまでは、うまくいくか分からないので、いまの曲を替えない
+    private final class Opening {
+        let navigation: WKNavigation?
+        /// マイキー帳や共有から選んだ曲か。開けなかったわけは、再生の管理役が出す
+        let isChosen: Bool
+        private(set) var isDone = false
+        private(set) var problem: (any Error)?
+
+        init(_ navigation: WKNavigation?, isChosen: Bool) {
+            self.navigation = navigation
+            self.isChosen = isChosen
+        }
+
+        func end(_ problem: (any Error)? = nil) {
+            guard !isDone else { return }
+            isDone = true
+            self.problem = problem
+        }
     }
 
     func goBack() { webView.goBack() }
@@ -140,7 +182,7 @@ final class BrowserPage: NSObject, Playback, SoundSource {
 
     func reload() {
         clearError()
-        if webView.url == nil, let url { webView.load(URLRequest(url: url)) } else { webView.reload() }
+        if webView.url == nil, let url { go(to: URLRequest(url: url)) } else { webView.reload() }
     }
 
     /// 開いたサイトが iPhone に残したもの(クッキーなど)をすべて消し、いまのページを読み直す
@@ -154,10 +196,15 @@ final class BrowserPage: NSObject, Playback, SoundSource {
 
     var songID: String? { source?.id }
 
-    /// 場所が変わった。YouTube は、動画の番号が変われば別の曲。
+    /// 場所が変わった。ページを読み込んでいる途中なら、表示されるまで(entered)、曲は替えない。開けないこともあるため
+    private func addressChanged(to url: URL?) {
+        self.url = url ?? self.url  // 開けなかったときも、もう一度開けるように残しておく
+        if !(isLeaving && webView.isLoading) { moved(to: url) }
+    }
+
+    /// 別の場所になった。YouTube は、動画の番号が変われば別の曲。
     /// ほかのサイトは、聴いたままページだけが変わることがあるので、読み直すか(entered)、次の曲が始まるまでは同じ曲とみなす。
     private func moved(to url: URL?) {
-        self.url = url ?? self.url  // 開けなかったときも、もう一度開けるように残しておく
         if let id = url.flatMap(YouTubeLink.videoID(of:)) {
             show(.youTube(id: id))
         } else if case .youTube = source {
@@ -169,9 +216,14 @@ final class BrowserPage: NSObject, Playback, SoundSource {
     /// 新しいページに入った
     private func entered() {
         clearError()
+        isLeaving = false
+        isAsking = false
         frame = nil
         songNumber = 0
+        hasFoundMedia = false
         isPlaying = false
+        url = webView.url ?? url
+        moved(to: url)
         if case .youTube = source { return }
         show(nil)
     }
@@ -259,7 +311,6 @@ final class BrowserPage: NSObject, Playback, SoundSource {
 
     // MARK: - ページの中の動画を操作する
 
-    func togglePlay() { control("toggle()") }
     func skip(_ seconds: TimeInterval) { control("skip(\(seconds))") }
 
     func now() async -> TimeInterval? {
@@ -324,6 +375,7 @@ final class BrowserPage: NSObject, Playback, SoundSource {
     private func clearError() {
         errorMessage = nil
         isSoundProblem = false
+        isBroken = false
     }
 
     #if DEBUG
@@ -344,39 +396,69 @@ final class BrowserPage: NSObject, Playback, SoundSource {
     }
     #endif
 
-    func pause() {
-        guard isOpen else { return }
-        webView.pauseAllMediaPlayback()
-        isPlaying = false
-    }
-
     // MARK: - 再生の管理役から頼まれること
 
-    var isLoading: Bool { isOpen && webView.isLoading && songNumber == 0 }
-    var hasFailed: Bool { errorMessage != nil }
+    var hasMedia: Bool { songID != nil || hasFoundMedia }
+    /// 曲が始まったあとも、絵などの読み込みが続くことがあるので、始まったら読み込み中とはみなさない
+    var isLoading: Bool { opening?.isDone == false || (isOpen && webView.isLoading && songNumber == 0) }
+    var hasFailed: Bool { isBroken || isSoundProblem }
 
+    /// 選んだページを開き、表示されるまで待つ
     func load(_ song: SongRequest) async throws {
         guard case .page(let url) = song else { return }
-        open(url)
-        repeat { try await Task.sleep(for: .milliseconds(500)) } while webView.isLoading
-        if let errorMessage { throw NotOpened(errorDescription: errorMessage) }
+        open(url, isChosen: true)
+        guard let opening else { return }
+        var idle = 0
+        while !opening.isDone {
+            try await Task.sleep(for: .milliseconds(50))
+            idle = webView.isLoading ? 0 : idle + 1
+            if idle > 40 { opening.end(NotOpened()) }  // 読み込みが、何も知らせずに終わった
+        }
+        if let problem = opening.problem { throw problem }
     }
 
-    private struct NotOpened: LocalizedError { let errorDescription: String? }
+    struct NotOpened: LocalizedError {
+        var errorDescription: String? = "ページを開けませんでした。URLが合っているかと、インターネットにつながっているかを確かめて、もう一度開いてください。"
+    }
 
-    func cancelLoading() {}
+    func cancelLoading() {
+        guard let opening, !opening.isDone else { return }
+        opening.end(CancellationError())
+        webView.stopLoading()
+    }
 
     func start() -> Bool {
-        if !isPlaying { control("toggle()") }
+        guard isOpen else { return false }
+        isAsking = true
+        askToPlay()
         return true
     }
 
-    func stop() { pause() }
+    /// 表示されたばかりのページには、操作するプログラムがまだ入っていないことがある。そのときは、次の知らせ(received)が来た時に頼み直す
+    private func askToPlay() {
+        webView.evaluateJavaScript("globalThis.pageControls ? (pageControls.play(), true) : false", in: frame, in: PageScript.apart) { [weak self] answer in
+            if case .success(let isAsked) = answer, isAsked as? Bool == true { self?.isAsking = false }
+        }
+    }
+
+    func stop() {
+        isAsking = false
+        guard isOpen else { return }
+        webView.pauseAllMediaPlayback()
+        control("stop()")
+        isPlaying = false
+    }
+
+    /// iPhone に聞く。封じているか、まだ曲が始まっていないページには、聞かない(読み込みで忙しいと、返事が遅れるため)
     func isStopped() async -> Bool {
-        guard isOpen else { return true }
+        guard isOpen, !isBlocked, songNumber > 0 else { return true }
         return await webView.requestMediaPlaybackState() != .playing
     }
-    func block(_ isBlocked: Bool) {}
+
+    func block(_ isBlocked: Bool) {
+        self.isBlocked = isBlocked
+        if isMade { webView.setAllMediaPlaybackSuspended(isBlocked) }  // まだなら、作る時に封じる
+    }
 
     // MARK: - ページからの知らせ
 
@@ -394,6 +476,8 @@ final class BrowserPage: NSObject, Playback, SoundSource {
         }
         guard isCurrent(other) else { return }
         isPlaying = isHeard
+        hasFoundMedia = playing.hasMedia
+        if isAsking { askToPlay() }
         noteHeard()
         // ページが読み直されても、選んだ設定を保つ
         sendKey()
@@ -402,8 +486,13 @@ final class BrowserPage: NSObject, Playback, SoundSource {
     }
 
     private func received(_ sound: PageScript.Sound, from other: WKFrameInfo) {
+        if sound == .pressed {
+            frame = other.isMainFrame ? nil : other
+            whenPressed?()
+        }
         guard isCurrent(other) else { return }
         switch sound {
+        case .pressed: break
         case .ready: sendKey()  // ページが読み直されても、選んだキーを保つ
         case .active: clearError()
         case .failed, .protected, .live, .stream:
@@ -417,7 +506,7 @@ private extension PageScript.Sound {
     /// キーを変えられない理由
     var reason: String? {
         switch self {
-        case .ready, .active: nil
+        case .ready, .active, .pressed: nil
         case .failed: "この音のキーは変えられませんでした。キーをもう一度選ぶか、別の動画やページで試してください。"
         case .protected: "コピー防止が付いた音なので、キーを変えられません。"
         case .live: "生放送の音は、キーを変えられません。終わったあとの録画なら、変えられることがあります。"
@@ -432,41 +521,78 @@ extension BrowserPage: WKNavigationDelegate, WKUIDelegate {
         guard let target = action.targetFrame, target.isMainFrame else { return .allow }
         let isWeb = scheme == "http" || scheme == "https"
         guard action.navigationType == .linkActivated else {
-            return isWeb || ["about", "blob", "data"].contains(scheme) ? .allow : .cancel  // ほかのアプリを開こうとする合図は、受けない
+            guard isWeb || ["about", "blob", "data"].contains(scheme) else { return .cancel }  // ほかのアプリを開こうとする合図は、受けない
+            leave(for: url)
+            return .allow
         }
         if ["mailto", "tel", "sms"].contains(scheme) { await UIApplication.shared.open(url) }
         guard isWeb else { return .cancel }
-        if url.host() == webView.url?.host() { return .allow }
+        if url.host() == webView.url?.host() {
+            leave(for: url)
+            return .allow
+        }
         // よそのサイトへのリンクをそのまま通すと、YouTube などのアプリが代わりに開くことがある。ここで開き直して、このアプリの中に留める。
-        webView.load(action.request)
+        go(to: action.request)
         return .cancel
+    }
+
+    /// 次のページへ移り始めた。同じページの中の、別の場所(「#」より後)へ動くだけのときは、数えない
+    private func leave(for next: URL) {
+        func page(_ url: URL?) -> String? { url?.absoluteString.components(separatedBy: "#").first }
+        if next.fragment() == nil || page(next) != page(webView.url) { isLeaving = true }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         if response.canShowMIMEType { return .allow }
-        if response.isForMainFrame { errorMessage = "このファイルは、アプリの中では開けません。" }
+        if response.isForMainFrame {
+            let reason = "このファイルは、アプリの中では開けません。"
+            if let opening, !opening.isDone, opening.isChosen { opening.end(NotOpened(errorDescription: reason)) } else { errorMessage = reason }
+        }
         return .cancel
     }
 
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { entered() }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { isLeaving = true }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        entered()
+        if opening?.navigation === navigation { opening?.end() }
+    }
 
     /// 新しい窓で開こうとしたページは、同じ画面で開く
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let scheme = action.request.url?.scheme?.lowercased(), ["http", "https"].contains(scheme) { webView.load(action.request) }
+        if let scheme = action.request.url?.scheme?.lowercased(), ["http", "https"].contains(scheme) { go(to: action.request) }
         return nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let isInTheWay = Self.isInTheWay(error), mine = opening?.navigation === navigation ? opening : nil
+        if !isInTheWay { isLeaving = false }
+        url = webView.url ?? url
+        if let mine, mine.isChosen || mine.isDone {
+            mine.end(isInTheWay ? CancellationError() : NotOpened())
+        } else {
+            mine?.end(error)
+            if !isInTheWay { errorMessage = NotOpened().errorDescription }
+        }
+    }
+
+    /// 表示したあとで、残りを読み込めなかったとき。前のページは、もう残っていない
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard !Self.isInTheWay(error) else { return }
+        errorMessage = "ページを最後まで読み込めませんでした。読み直すか、マイキー帳から開き直してください。"
+        isBroken = true
+    }
+
+    /// 読み込みの途中で、別のページへ移ったか、やめただけか。失敗として扱わない
+    private static func isInTheWay(_ error: Error) -> Bool {
         let error = error as NSError
-        // 読み込みの途中で別のページへ移っただけのときは、失敗として扱わない
-        if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
-        if error.domain == "WebKitErrorDomain", error.code == 102 { return }
-        errorMessage = "ページを開けませんでした。URLが合っているかと、インターネットにつながっているかを確かめて、もう一度開いてください。"
+        return error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled || error.domain == "WebKitErrorDomain" && error.code == 102
     }
 
     /// ページが重すぎて落ちたとき
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        isPlaying = false
         webView.reload()
     }
 

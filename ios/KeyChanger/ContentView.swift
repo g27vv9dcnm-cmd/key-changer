@@ -8,6 +8,7 @@ struct ContentView: View {
 
     let player: SongPlayer
     let page: BrowserPage
+    let manager: PlaybackManager
     let book: SongBook
     let history: History
     @State var tab = Tab.browser
@@ -30,31 +31,32 @@ struct ContentView: View {
                 }
                 .padding([.horizontal, .bottom])
             }
-            switch tab {
-            case .browser: BrowserView(page: page, book: book)
-            case .file: FileView(player: player, book: book)
-            case .book: SongBookView(book: book, history: history, kind: $bookKind, open: open)
+            ZStack {
+                // ほかの画面へ移っても、ページは外さず、透明にして後ろに残す。外すと、鳴っている音が途切れるため
+                BrowserView(page: page, manager: manager, book: book, isShown: tab == .browser)
+                    .opacity(tab == .browser ? 1 : 0)
+                    .allowsHitTesting(tab == .browser)
+                    .accessibilityHidden(tab != .browser)
+                switch tab {
+                case .browser: EmptyView()
+                case .file: FileView(player: player, manager: manager, book: book)
+                case .book: SongBookView(book: book, history: history, kind: $bookKind, open: open)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
         .tint(Theme.accent)
-        .onChange(of: tab) {
-            player.pause()
-            page.pause()
-        }
-        // 聴いている間は、画面が自動で暗くならないようにする
-        .onChange(of: player.isPlaying || page.isPlaying) { _, isPlaying in
-            UIApplication.shared.isIdleTimerDisabled = isPlaying
-        }
         // 「共有」から届いたページを開く
         .task(id: Inbox.shared.url) {
             guard let url = Inbox.shared.take() else { return }
-            tab = .browser
-            page.open(url)
+            choose(.page(url))
         }
         .onChange(of: scenePhase) {
+            // 通知の一覧を開いただけ(inactive)では、止めない
+            if scenePhase == .background { manager.appWentToBackground() }
             if scenePhase == .active {
+                manager.appCameBack()
                 if book.notice == .notReadableYet { book.retry() }
             } else {
                 book.save()
@@ -76,21 +78,22 @@ struct ContentView: View {
     /// マイキー帳の曲を開く
     private func open(_ song: SavedSong) {
         switch song.source {
-        case .youTube(let id):
-            tab = .browser
-            page.open("https://youtu.be/\(id)")
-        case .page(let url):
-            tab = .browser
-            page.open(url)
-        case .file(let bookmark):
-            tab = .file
-            Task { await player.open(bookmark: bookmark) }
+        case .youTube(let id): if let url = Address.url(from: "https://youtu.be/\(id)") { choose(.page(url)) }
+        case .page(let url): choose(.page(url))
+        case .file(let bookmark): choose(.savedFile(bookmark, id: song.id))
         }
+    }
+
+    /// 曲を選んだので、その画面へ移って鳴らす
+    private func choose(_ song: SongRequest) {
+        tab = song.isFile ? .file : .browser
+        Task { await manager.choose(song) }
     }
 }
 
 private struct FileView: View {
     let player: SongPlayer
+    let manager: PlaybackManager
     let book: SongBook
     @State private var isPicking = false
 
@@ -100,18 +103,22 @@ private struct FileView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("iPhoneの中にある曲を、キー(音の高さ)と速さを変えて聴けます。何曲か選ぶと、名前の順に続けて流せます。")
                         .foregroundStyle(Theme.muted)
-                    if let message = player.errorMessage { ErrorCard(message: message) }
+                    if let message = manager.errorMessage(for: player) ?? player.errorMessage { ErrorCard(message: message) }
                     pickButton
                     if let song = player.song { PositionCard(player: player, book: book, song: song) }
                     if !player.queue.isEmpty { QueueCard(player: player) }
                 }
                 .padding()
             }
-            if player.song != nil { ControlPanel(playback: player, place: .underSong) }
+            if player.song != nil { ControlPanel(playback: player, manager: manager, place: .underSong) }
         }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let urls): Task { await player.open(urls) }
+            case .success(let urls):
+                Task {
+                    // 1 曲だけなら、選んだらすぐ鳴らす。何曲かのときは、一覧を見せるだけにする
+                    if urls.count == 1 { await manager.choose(.file(urls[0])) } else { await player.open(urls) }
+                }
             case .failure(let error): player.show(error)
             }
         }

@@ -33,7 +33,7 @@ final class OnlyOneSoundTests: XCTestCase {
     override func tearDown() async throws {
         watcher?.cancel()
         player.pause()
-        page.pause()
+        page.stop()
         page.webView.removeFromSuperview()
         page = nil
         try? FileManager.default.removeItem(at: folder)

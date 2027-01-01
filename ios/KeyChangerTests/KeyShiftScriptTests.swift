@@ -155,7 +155,7 @@ final class KeyShiftScriptTests: XCTestCase {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("log-check", after: PageScript.load("play-log"), in: world)
             XCTAssertTrue(result.isActive, "\(options): 変えた音が鳴らない")
-            _ = try await page.view.callAsyncJavaScript("pageControls.toggle()", contentWorld: PageScript.apart)  // アプリの再生ボタンと同じ
+            _ = try await page.view.callAsyncJavaScript("pageControls.stop()", contentWorld: PageScript.apart)  // アプリの再生ボタンと同じ
             try await Task.sleep(for: .milliseconds(500))
             let lines = await page.log(200)
             for word in ["届いた", "戻した", "鳴らし始め", "鳴らし直し", "一時停止", "再生を頼んだ だれ=アプリ"] {

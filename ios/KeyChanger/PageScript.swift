@@ -3,15 +3,17 @@ import WebKit
 /// ページの中で動かすプログラム(Web フォルダの .js)を組み込み、知らせを受け取る
 @MainActor
 enum PageScript {
-    /// 音の高さを変える部分からの知らせ。protected から後は、変えられない理由
+    /// 音の高さを変える部分からの知らせ。protected から後は、変えられない理由。
+    /// pressed は、封じている間に、本人がページの中の再生ボタンを押したこと
     enum Sound: String {
-        case ready, active, failed, protected, live, stream
+        case ready, active, pressed, failed, protected, live, stream
     }
 
-    /// 再生の様子。song は、音の出る再生が始まった曲の番号で、まだなら 0
+    /// 再生の様子。song は、音の出る再生が始まった曲の番号で、まだなら 0。hasMedia は、鳴らせるものがあるか
     struct Playing: Equatable {
         let isPlaying: Bool
         let song: Int
+        let hasMedia: Bool
     }
 
     /// ページ自身と同じ場所。ページが受け取る音のデータを扱う
@@ -40,7 +42,7 @@ enum PageScript {
         }
         controller.add(Receiver { body, frame in
             guard let body = body as? [String: Any], let isPlaying = body["isPlaying"] as? Bool, let song = body["song"] as? Int else { return }
-            onPlaying(Playing(isPlaying: isPlaying, song: song), frame)
+            onPlaying(Playing(isPlaying: isPlaying, song: song, hasMedia: body["hasMedia"] as? Bool ?? false), frame)
         }, contentWorld: apart, name: "pageControls")
         controller.addScriptMessageHandler(loader, contentWorld: apart, name: "mediaLoader")
     }

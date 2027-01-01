@@ -143,11 +143,23 @@ if (!globalThis.keyShift) (() => {
     if (m.isConnected && !document.contains(m)) known.add(m);
     setTimeout(look, 0);
   }
+  // 本人が、ページの中のボタンなどを押した時刻。プログラムが押したことにしたもの(isTrusted が false)は数えない。
+  // navigator.userActivation は使えない。アプリがページに何かを頼むだけでも、「押した」ことになるため
+  let pressedAt = -Infinity;
+  for (const name of ['touchend', 'click', 'keydown']) addEventListener(name, event => { if (event.isTrusted) pressedAt = performance.now(); }, true);
   const { play, pause } = HTMLMediaElement.prototype;
   HTMLMediaElement.prototype.play = function () {
     safely(() => noticed(this));
     if (this.paused) record.add('再生を頼んだ', { だれ: 'ページ' });
-    return play.call(this);
+    const isPressed = performance.now() - pressedAt < 1000, answer = play.call(this);
+    // ファイルを鳴らしている間などは、ページが鳴れないように、アプリが封じている。本人が押したのに断られたら、アプリに知らせて、替わってもらう
+    if (isPressed) answer?.catch(error => {
+      if (error?.name !== 'NotAllowedError') return;
+      media = this;
+      look();
+      tell('pressed');
+    });
+    return answer;
   };
   // だれが止めたかが分かるように、記録(play-log.js)に残す。頼んだ記録のない「一時停止」は、iPhone か、動画の部品に付いたボタンが止めたもの
   HTMLMediaElement.prototype.pause = function () {

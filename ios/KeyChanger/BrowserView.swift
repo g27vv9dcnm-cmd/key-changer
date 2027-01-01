@@ -3,7 +3,10 @@ import WebKit
 
 struct BrowserView: View {
     let page: BrowserPage
+    let manager: PlaybackManager
     let book: SongBook
+    /// いま見えている画面か。ほかの画面のときは、後ろに残して鳴らし続ける
+    let isShown: Bool
     @State private var text = ""
     @State private var isCopied = false
     @State private var isMenuOpen = false
@@ -15,7 +18,7 @@ struct BrowserView: View {
     var body: some View {
         VStack(spacing: 0) {
             addressRow
-            if let message = page.errorMessage {
+            if let message = manager.errorMessage(for: page) ?? page.errorMessage {
                 VStack(spacing: 4) {
                     ErrorCard(message: message)
                     if page.isSoundProblem {
@@ -38,6 +41,11 @@ struct BrowserView: View {
         .onChange(of: page.errorMessage) { isCopied = false }
         .onChange(of: page.url, initial: true) { if !isTyping { showAddress() } }
         .onChange(of: isTyping) { if !isTyping { showAddress() } }
+        .onChange(of: isShown) {
+            guard !isShown else { return }
+            isTyping = false
+            if page.isOpen { page.webView.endEditing(true) }  // ページの中の欄に打っている途中でも、キーボードを閉じる
+        }
         .sheet(isPresented: $isFixingSync) { SyncSheet(page: page) }
         .confirmationDialog("サイトのデータを消しますか?", isPresented: $isAskingToClear, titleVisibility: .visible) {
             Button("消す", role: .destructive) { Task { await page.clearSiteData() } }
@@ -158,13 +166,17 @@ struct BrowserView: View {
 
     /// 操作は、ページの上に半透明で重ねる。検索や一覧など、動画のないページでは出さない。
     private var pageAndPanel: some View {
-        let height = page.songID == nil ? 0 : panelHeight, canOverlap = WebPage.canTellCovered
+        let notice = manager.pageNotice, showsPanel = page.songID != nil || notice != nil
+        let height = showsPanel ? panelHeight : 0, canOverlap = WebPage.canTellCovered
         return ZStack(alignment: .bottom) {
             WebPage(webView: page.webView, covered: canOverlap ? height : 0)
                 .padding(.bottom, canOverlap ? 0 : height)
-            if page.songID != nil {
-                ControlPanel(playback: page, place: .overPage)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+            if showsPanel {
+                VStack(spacing: 8) {
+                    if let notice { NoticeCard(text: notice) }
+                    ControlPanel(playback: page, manager: manager, place: .overPage)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
             }
         }
     }
@@ -180,7 +192,30 @@ struct BrowserView: View {
     private func open(_ text: String) {
         isTyping = false
         // 出ている場所をそのまま開こうとしたときは、読み直す
-        if page.isOpen, text == Address.label(of: page.url) { page.reload() } else { page.open(text) }
+        if page.isOpen, text == Address.label(of: page.url) {
+            page.reload()
+        } else if let url = Address.url(from: text) {
+            manager.pageIsOpening()
+            page.open(url)
+        }
+    }
+}
+
+/// ページの曲を聴くには、どうすればよいか。操作の上に出す
+private struct NoticeCard: View {
+    let text: String
+
+    var body: some View {
+        WholeText(text)
+            .font(.subheadline)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.track))
+            .padding(.horizontal, 8)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 

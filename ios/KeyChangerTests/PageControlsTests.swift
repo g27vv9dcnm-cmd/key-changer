@@ -19,6 +19,7 @@ final class PageControlsTests: XCTestCase {
                 self.init(try list.decode(Double.self), try list.decode(Double.self), try list.decode(Bool.self))
             }
         }
+        struct Wish: Decodable { let early, found, later, canceled: Int; let isPlaying: Bool }
         struct Slide: Decodable { let sets: Int; let took: Double; let end, back: Speeds }
         let skips: [Double]
         let playing, pausedAgain: Bool
@@ -28,6 +29,7 @@ final class PageControlsTests: XCTestCase {
         let part, lastPart, song, off: Watch
         let ad, afterAd: Ad
         let slide: Slide
+        let wish: Wish
     }
 
     func testControlsVideoInPage() async throws {
@@ -36,6 +38,11 @@ final class PageControlsTests: XCTestCase {
         try await page.load(TestPage.strict)
         let result: Result = try await page.measure("page-controls-check", arguments: ["tone": TestPage.tone()], in: PageScript.apart)
 
+        XCTAssertEqual(result.wish.early, 0)
+        XCTAssertEqual(result.wish.found, 1, "中身が見つかった時に、1 回だけ鳴らすはず")
+        XCTAssertTrue(result.wish.isPlaying)
+        XCTAssertEqual(result.wish.later, 1, "ページが止めたのに、また鳴らした")
+        XCTAssertEqual(result.wish.canceled, 1, "「止める」を頼んだのに、中身が見つかった時に鳴らした")
         for (time, expected) in zip(result.skips, [8, 12, 0.0]) { XCTAssertEqual(time, expected, accuracy: 0.05, "5 秒の移動") }
         XCTAssertTrue(result.playing)
         XCTAssertTrue(result.pausedAgain)

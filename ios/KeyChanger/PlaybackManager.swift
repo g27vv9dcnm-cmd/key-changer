@@ -26,7 +26,10 @@ enum SongRequest: Equatable {
 /// 自分の判断では鳴らし始めず、管理役(PlaybackManager)に頼まれたときだけ鳴らす
 @MainActor
 protocol SoundSource: AnyObject {
+    /// いまの曲を見分ける番号。曲を開いていなければ nil
     var songID: String? { get }
+    /// 再生ボタンを押したら、鳴らせるものがあるか
+    var hasMedia: Bool { get }
     var isPlaying: Bool { get }
     /// 曲を開いている途中か。ページは、自分で鳴り始めることがあるので、住所の欄から開いたときも含む
     var isLoading: Bool { get }
@@ -94,6 +97,8 @@ final class PlaybackManager {
     @ObservationIgnored private var failedID: String?
     @ObservationIgnored private let limits: Limits
     @ObservationIgnored private let keepScreenOn: (Bool) -> Void
+    /// iPhone からの知らせを受け取る係(SoundNotices)。管理役といっしょに消えるように、ここに置く
+    @ObservationIgnored var notices: AnyObject?
 
     init(file: any SoundSource, page: any SoundSource, limits: Limits = Limits(), keepScreenOn: @escaping (Bool) -> Void) {
         self.file = file
@@ -116,6 +121,7 @@ final class PlaybackManager {
     /// ページの曲を聴くには、どうすればよいか。ふつうに聴けるときは nil
     var pageNotice: String? {
         if let message, !message.isError { message.text }
+        else if !page.hasMedia { nil }  // 検索の結果など、鳴らせるもののないページ
         else if isHoldingPage { "止めてあります。聴くには、下の再生ボタンを押してください。" }
         else if file.isPlaying { "ファイルの曲が鳴っています。ページの曲を聴くには、下の再生ボタンを押してください。" }
         else { nil }

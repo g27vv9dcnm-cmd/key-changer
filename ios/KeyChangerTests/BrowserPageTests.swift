@@ -21,7 +21,7 @@ final class BrowserPageTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        page.pause()
+        page.stop()
         page.webView.removeFromSuperview()
         page = nil
     }
@@ -75,7 +75,7 @@ final class BrowserPageTests: XCTestCase {
             page.speed = Speed(percent: 90)
             let time = await page.now()
             XCTAssertGreaterThan(try XCTUnwrap(time), 0)
-            page.togglePlay()
+            page.stop()
             try await wait("止まる") { !page.isPlaying }
             try await wait("履歴に、名前付きで残る") { history.songs.map(\.title) == ["テストの音"] }
             XCTAssertEqual(history.songs.map(\.source.id), ["page:" + Self.song])
@@ -106,7 +106,7 @@ final class BrowserPageTests: XCTestCase {
             XCTAssertTrue(details.contains("blog.test の中の www.youtube.com"), details)
             let time = await page.now()
             XCTAssertNotNil(time)
-            page.togglePlay()
+            page.stop()
             try await wait("止まる") { !page.isPlaying }
         }
     }

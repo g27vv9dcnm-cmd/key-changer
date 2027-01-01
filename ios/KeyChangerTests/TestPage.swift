@@ -293,6 +293,21 @@ func show(_ view: UIView) throws {
     window.addSubview(view)
 }
 
+extension BrowserPage {
+    /// 上の欄に打つのと同じ
+    func open(_ text: String) {
+        if let url = Address.url(from: text) { open(url) }
+    }
+}
+
+extension SongPlayer {
+    /// 管理役を通さずに、開くだけ。開けなかったら、わけを出す
+    func open(_ url: URL) async { await open([url]) }
+    func open(bookmark: Data) async {
+        do { try await load(.savedFile(bookmark, id: "")) } catch { show(error) }
+    }
+}
+
 /// 音を波に戻す部品(decodeAudioData)が返事をするかを、別のページで見張る。
 ///
 /// iOS 27 のシミュレーターでは、この部品が何分も返事をしなくなることがある(2026-12-26 の検査では 3 分半)。

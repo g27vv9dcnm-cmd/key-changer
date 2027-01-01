@@ -1,17 +1,18 @@
 // ページの中の動画や音声の再生・5 秒の移動・速さ・くり返しを、アプリから操作する。音の高さ(key-engine.js)とは別に動く。
 // 相手は、ページ側(page-media.js)が決めたもの(file-media.js の chosen)。
-//   pageControls.toggle()      … 再生・一時停止
+//   pageControls.play()        … 再生。動画にまだ中身がなければ、見つかった時に 1 回だけ鳴らす
+//   pageControls.stop()        … 一時停止。まだ鳴らしていない頼みも、取り消す
 //   pageControls.skip(秒)      … いまの位置から動かす
-//   pageControls.speed(倍)     … 1 のときは、ページ側で選んだ速さに触らない
+//   pageControls.speed(倍)     … ページ側で選んだ速さより、こちらを優先する。1 のときも、必ず 1 倍にする
 //   pageControls.repeat(null か 'song' か { from, to })
 //   pageControls.time          … いまの位置(秒)。広告の間は null
-// アプリへは { isPlaying: 再生中か, song: 音の出る再生が始まった曲の番号。まだなら 0 } を知らせる。
+// アプリへは { isPlaying: 再生中か, song: 音の出る再生が始まった曲の番号。まだなら 0, hasMedia: 鳴らせるものがあるか } を知らせる。
 // 広告の間は、速さもくり返しも効かせず、飛ばしもしない。
 (() => {
   'use strict';
 
   let rate = 1, repeat = null, video = null, timer = null, every = 0;
-  let isRateOurs = false, isLoopOurs = false; // いまの速さ・くり返しは、こちらで入れたものか
+  let isLoopOurs = false;                     // いまのくり返しは、こちらで入れたものか
   let last = 0;                               // ひとつ前に見た位置
   let told = null;
 
@@ -19,7 +20,7 @@
 
   function find() {
     const next = chosen?.media ?? null;
-    if (next !== video) { video = next; isRateOurs = isLoopOurs = false; last = 0; }
+    if (next !== video) { video = next; isLoopOurs = false; last = 0; }
     return video;
   }
 
@@ -28,43 +29,56 @@
   let song = 0;
   function tell(isPlaying) {
     if (isPlaying && chosen.isLoud) song = chosen.song; // 音の出ない自動再生(広告など)は、曲として数えない
-    const text = `${isPlaying} ${song}`;
+    const hasMedia = hasSource(video), text = `${isPlaying} ${song} ${hasMedia}`;
     if (told === text) return;
     told = text;
-    webkit.messageHandlers.pageControls.postMessage({ isPlaying, song });
+    webkit.messageHandlers.pageControls.postMessage({ isPlaying, song, hasMedia });
   }
 
-  // 動画の速さを変える。変えたら true。
+  // 動画の速さを変える。
   // iPhone では、変えるたびに再生がほんの少し遅れる。指で動かしている間のように続けて変えると、遅れがたまって、
   // 動画の時計が止まって見え、変えた音も途切れる。そこで、続けて変えるのは 0.4 秒に 1 回までにし、最後の速さには必ずする
   const SPACING = 400;
   let rateSetAt = -SPACING, waiting = null;
   function setRate(v, value) {
-    if (v.defaultPlaybackRate === value && v.playbackRate === value) return true;
+    if (v.defaultPlaybackRate === value && v.playbackRate === value) return;
     const left = rateSetAt + SPACING - performance.now();
     clearTimeout(waiting);
-    if (left > 0) { waiting = setTimeout(tick, left); return false; }
+    if (left > 0) { waiting = setTimeout(tick, left); return; }
     rateSetAt = performance.now();
     if (v.defaultPlaybackRate !== value) v.defaultPlaybackRate = value;
     if (v.playbackRate !== value) v.playbackRate = value;
-    return true;
   }
 
   // 再生を断られたわけを、記録(play-log.js)に残す
   const refused = error => record.add('断られた', { わけ: { NotAllowedError: '押さないと鳴らせない', AbortError: '取り消された', NotSupportedError: '鳴らせない形' }[error?.name] ?? 'ほか' });
 
+  const hasSource = v => Boolean(v && (v.currentSrc || v.srcObject));
+  // アプリに再生を頼まれたが、まだ動画に中身がない。{ until: いつまで待つか, seenAt: 中身が見つかった時刻 }
+  let wish = null;
+  function playIfReady() {
+    const v = find(), now = performance.now();
+    if (!wish) return;
+    if (now > wish.until || (v && !v.paused && !v.ended)) { wish = null; return; } // もう鳴っている
+    if (!hasSource(v)) return;
+    wish.seenAt ??= now;
+    // 長さなどが分かるまで待つ。先に読み込んでおかない設定のものは、頼まないと読み込みが始まらないので、2 秒で頼む
+    if (v.readyState < 1 && now - wish.seenAt < 2000) return;
+    wish = null;
+    record.add('再生を頼んだ', { だれ: 'アプリ' });
+    v.play().then(tick, refused);
+  }
+
   // 選んだ速さとくり返しを、いまの動画に当てる。ページが元に戻しても、次に見たときにまた当てる。
   function tick() {
+    playIfReady();
     const v = find();
     tell(Boolean(v && !v.paused && !v.ended));
     if (!v) return;
     const ad = isAd();
 
-    const wantedRate = ad ? 1 : rate;
-    if (wantedRate !== 1 || isRateOurs) {
-      v.preservesPitch = true; // 速さを変えても、高さは変えない
-      if (setRate(v, wantedRate)) isRateOurs = wantedRate !== 1;
-    }
+    v.preservesPitch = true; // 速さを変えても、高さは変えない
+    setRate(v, ad ? 1 : rate);
 
     const part = !ad && repeat instanceof Object ? repeat : null;
     // 区間の終わりが曲の終わりに近いときは、先に曲が終わって次の動画へ進まないように、曲のくり返しも使う
@@ -85,12 +99,13 @@
   }
 
   globalThis.pageControls = {
-    toggle() {
+    // told を忘れて、いまの様子を必ずもう一度知らせる。止めてすぐ鳴らすと、見回りの間に元の様子へ戻り、アプリが「止まったまま」と思い込むため
+    play() { told = null; wish = { until: performance.now() + 20000, seenAt: null }; tick(); },
+    stop() {
+      told = wish = null;
       const v = find();
-      if (!v) return;
-      const isStopped = v.paused || v.ended;
-      record.add(isStopped ? '再生を頼んだ' : '一時停止を頼んだ', { だれ: 'アプリ' });
-      if (isStopped) v.play().catch(refused); else v.pause();
+      if (v && !v.paused) { record.add('一時停止を頼んだ', { だれ: 'アプリ' }); v.pause(); }
+      tick();
     },
     skip(seconds) {
       const v = find();
