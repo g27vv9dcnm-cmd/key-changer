@@ -9,6 +9,13 @@ const isRunning = () => keyShift.status.running;
 const canSeek = () => media.seekable.length > 0 && media.seekable.end(0) > 2.5; // 届いていない所へは移れない
 const play = () => Promise.race([media.play(), sleep(20000).then(() => { throw new Error(`再生が始まらない: readyState=${media.readyState} error=${media.error?.message}`); })]);
 const isHeadMissing = location.search.includes('late'); // 曲の頭がまだ届いていないページでは、頭からは再生できない
+// 初めて前へ戻ったときに、波に戻すのを 2 回だけ遅くする。頭の音が乱れたままの切れを、作り直す前に使っていないかを見る
+const isTired = location.search.includes('tired'), decode = BaseAudioContext.prototype.decodeAudioData;
+let slowReplies = 0;
+if (isTired) BaseAudioContext.prototype.decodeAudioData = async function (...args) {
+  if (slowReplies > 0) { slowReplies--; await sleep(700); }
+  return decode.apply(this, args);
+};
 // iPhone は、HLS の再生が始まる前に位置を移すと、そのまま動かなくなることがある(iOS 18・27 のシミュレーター)。先に少し再生してから移す
 if (!isHeadMissing) {
   await play();
@@ -29,6 +36,7 @@ keyShift.output.connect(meter);
 // 測っている間に鳴らし直した回は、つなぎ目とは別の乱れが入るので、もう一度測る
 while (result.wobble === null && result.tries < 4) {
   result.tries++;
+  if (isTired && result.tries === 1) slowReplies = 2;
   await seek(0.3);
   await until(() => isRunning() && media.currentTime > 1.5, 10000);
   const { starts } = keyShift.status, isInTime = media.currentTime < 1.6;

@@ -25,9 +25,15 @@ const breakDecoder = () => { BaseAudioContext.prototype.decodeAudioData = () => 
 const repairDecoder = () => { BaseAudioContext.prototype.decodeAudioData = decode; };
 
 breakDecoder();
+const brokeAt = performance.now();
 media.currentTime = 10; // まだ波に戻していない所
-await sleep(100);
+await sleep(2000);
+// 待っている間に、また位置が変わっても(曲の終わりから頭へ戻ったときなど)、聞こえない時間を数え直さない。移すのに 0.3 秒かかる場面を、必ず作る
+const { get } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'seeking'), arrivesAt = performance.now() + 300;
+Object.defineProperty(media, 'seeking', { configurable: true, get: () => performance.now() < arrivesAt || get.call(media) });
+media.currentTime = 7;
 result.restored = await until(() => !isQuiet(), 12000);
+if (result.restored !== null) result.restored = Math.round(performance.now() - brokeAt);
 repairDecoder();
 result.again = await until(() => isRunning() && isQuiet(), 20000);
 

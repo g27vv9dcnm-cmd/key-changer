@@ -123,7 +123,8 @@ final class DeliveryTests: XCTestCase {
     func testJoinsSmoothlyAfterGoingBack() async throws {
         struct Result: Decodable { let started: Bool; let tries: Int; let wobble: Double?; let sizes: String? }
         for (options, world) in [("src=/media/ts/index.m3u8", PageScript.apart), ("src=/media/mp3ts/index.m3u8", PageScript.apart),
-                                 ("tag=audio&src=/media/cbr.mp3", PageScript.apart), ("how=mse&late&src=/media/mixed.mp4", PageScript.page)] {
+                                 ("tag=audio&src=/media/cbr.mp3", PageScript.apart), ("how=mse&late&src=/media/mixed.mp4", PageScript.page),
+                                 ("how=mse&late&tired&src=/media/mixed.mp4", PageScript.page)] {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("rewind-check", in: world)
             XCTAssertTrue(result.started, "\(options): 変えた音が鳴らない")
