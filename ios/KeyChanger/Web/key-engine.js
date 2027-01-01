@@ -505,6 +505,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
 
     const now = performance.now(), isHeard = run && !playedOut(run);
     if (isHeard) { isNotWaiting(); report('active'); return; }
+    // この見回りの途中で、ページが固まっていた(iPhone では、音の出口を作るだけで 5 秒ほど固まることがある)。見回りができなかった間と同じで、待った時間に数えない
+    if (now - tickedAt > 2000) { pauseWaiting(now - tickedAt); return; }
     // 「再生中」でも、映像の用意などで、動画がなかなか動き出さないことがある。元の音も出ていないので、変えた音が出ないのは当たり前。待った時間に数えない
     if (!run && clock.pace === 0 && now - clock.movedAt > 500) { isNotWaiting(); return; }
     waitingSince ??= now;
