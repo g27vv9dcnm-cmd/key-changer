@@ -184,7 +184,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       rest: piece.failedAt ? Math.max(3 - seconds(piece.failedAt), 0) : 0,
     }));
     const isOpen = Boolean(last) && !track.isAll() && !(last.to >= track.length - 0.1);
-    const { start, next } = soundPlan({ now, rate: video.playbackRate, pieces: list, wave: cost, fetch: fetching, make: making, isOpen, isUrgent });
+    const { start, next, canWait } = soundPlan({ now, rate: video.playbackRate, pieces: list, wave: cost, fetch: fetching, make: making, isOpen, isUrgent });
     const canStart = Boolean(start?.isReady) && start.from <= now + 0.05, number = found => found ? list.indexOf(found) : -1, answer = `${number(start)} ${number(next)} ${canStart}`;
     if (planned !== answer) { // 同じ数を渡せば、手元でも同じ答えになる。用意: 1 はできた、2 は途中、3 は休み、0 はまだ
       planned = answer;
@@ -192,7 +192,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       record.add('計算', { 位置: now, 速さ: video.playbackRate, 戻す: cost, 届く: fetching, 作る: making, 続き: isOpen, 急ぎ: isUrgent, 切れ: number(near[0]),
         用意: near.map(p => p.isReady ? 1 : p.left !== null ? 2 : p.rest ? 3 : 0).join(''), から: number(start), 次: number(next), 鳴らせる: canStart });
     }
-    return { start: start?.piece ?? null, next: next?.piece ?? null, canStart };
+    return { start: start?.piece ?? null, next: next?.piece ?? null, canStart, canWait };
   }
 
   // 動画の本当の長さを覚える。iPhone では、長さの決まっていない細切れの動画は、duration が「いままでに届いた分の終わり」になる。
@@ -470,8 +470,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
       learnLength(track, video);
       for (const piece of track.pieces) if (piece.to <= time - 1 || piece.from >= time + 6) forget(piece); // 使わない所の波は捨てる
       decided = decide(video, track, time);
-      // 鳴らし始めるのに足りる分(2.5 秒)がそろい、音の出口が開くのを待つだけのときは、その先は、鳴らし始めてから用意する
-      const isEnough = !run && decided.canStart && decided.next?.from >= time + 2.5 * video.playbackRate;
+      // 鳴らし始めるのに足りる分がそろい、音の出口が開くのを待つだけのときは、その先は、鳴らし始めてから用意する
+      const isEnough = !run && decided.canStart && decided.canWait;
       if (decided.next && !working && !isEnough) work(track, decided.next);
       // 音を作る間は、ほかの仕事が止まる。次の切れは、作り始める前に、部品に渡しておく
       if (!run && decided.canStart && working) await new Promise(done => setTimeout(done));

@@ -6,11 +6,13 @@
 //   wave・fetch・make … 1 つを波に戻す・頼んでから届く・鳴らし始める分の音を作る、のにかかる見込み
 //   isOpen    … 一覧の後ろに、まだ続きが届くはずか
 //   isUrgent  … もう変えた音で鳴らしている(元の音は消してある)。足りなくなると何も聞こえないので、続きが全部間に合うかは見ずに、いちばん近い所から続ける
-// 時間は、どれも秒。返すのは { start: ここから鳴らせる切れ(用意できるのを待つ分も含む。なければ null)、next: 次に用意する切れ(なければ null) }。
+// 時間は、どれも秒。返すのは { start: ここから鳴らせる切れ(用意できるのを待つ分も含む。なければ null)、next: 次に用意する切れ(なければ null)、
+//   canWait: 次の用意は、鳴らし始めてからでも間に合うか }。
 //
 // 動画は待ってくれないので、切れごとに「この時刻までに用意できれば間に合う」という期限がある。続きが全部間に合う切れのうち、いちばん早いものから鳴らす。
 function soundPlan({ now, rate, pieces, wave, fetch, make, isOpen, isUrgent }) {
   const AHEAD = 6;           // 何秒先の分まで見るか(曲の中の秒数)
+  const ENOUGH = 2.5;        // 鳴らし始めるのに、何秒分あれば足りるか(そのあとの用意にかかる時間は、別に足す)
   const spare = 0.4 + make;  // 期限より、どれだけ早く用意できていればよいか。音は 0.3 秒ずつ作り、端数は次の切れがないと作れない。作る間は、ほかの仕事も止まる
   const list = pieces.filter(p => p.to > now && p.from < now + AHEAD), until = time => (time - now) / rate;
   const canWork = p => p.needsWork && p.rest === 0;
@@ -33,7 +35,10 @@ function soundPlan({ now, rate, pieces, wave, fetch, make, isOpen, isUrgent }) {
   }
 
   const first = list.findIndex((_, i) => isOnTime(i));
-  if (first >= 0) return { start: list[first], next: list.slice(first).find(canWork) ?? null };
+  if (first >= 0) {
+    const next = list.slice(first).find(canWork) ?? null;
+    return { start: list[first], next, canWait: next !== null && until(next.from) >= ENOUGH + (next.fetch ?? fetch) + wave };
+  }
   // どこから始めても間に合わない見込みのとき。何もしないと、見込みを測り直せず、ずっと鳴らせなくなるので、いちばん先の分を用意する
-  return { start: null, next: list.findLast(canWork) ?? null };
+  return { start: null, next: list.findLast(canWork) ?? null, canWait: false };
 }

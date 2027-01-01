@@ -76,6 +76,12 @@ const checks = (() => {
     // 全部そろっているときの答え。速さを変えても同じ
     allReady: () => [0.5, 1, 2].map(rate => plan({ rate, now: 3, pieces: line(6, () => ready) })),
 
+    // 次の用意を、鳴らし始めてからにしてよいか。次の切れは、いまの 2.6 秒先か 4.6 秒先から。波に戻すのが速い(0.03 秒)ときと、遅い(1.05 秒)とき
+    canWait: () => {
+      const ask = (wave, now) => soundPlan({ now, rate: 1, wave, fetch: 0, make: 0.2, isOpen: false, isUrgent: false, pieces: line(6, i => i < 3 ? ready : {}) }).canWait;
+      return { quick: ask(0.03, 3.4), slow: ask(1.05, 3.4), slowButFar: ask(1.05, 1.4) };
+    },
+
     // 1 つ目は、あと 0.7 秒で終わる。波に戻すのに 1 秒かかるので、間に合わない
     tooLate: () => plan({ now: 1.3, wave: 1, pieces: line(6) }),
 

@@ -42,6 +42,13 @@ final class StartPlanTests: XCTestCase {
     func testStartsAtOnceWhenReady() throws {
         let plans: [Plan] = try check("allReady")
         XCTAssertEqual(plans, [Plan(1, nil), Plan(1, nil), Plan(1, nil)])
+
+        // 足りる分がそろっていて、そのあとの用意も間に合うなら、先に鳴らし始める。用意が遅いときは、待たずに続けないと、すぐに途切れる
+        struct CanWait: Decodable { let quick, slow, slowButFar: Bool }
+        let canWait: CanWait = try check("canWait")
+        XCTAssertTrue(canWait.quick, "足りる分がそろったのに、先の分まで用意してから鳴らし始める")
+        XCTAssertFalse(canWait.slow, "用意が遅くて、鳴らし始めてからでは間に合わないのに、あと回しにする")
+        XCTAssertTrue(canWait.slowButFar, "遠い先の分まで用意してから鳴らし始める")
     }
 
     /// 間に合わない切れは用意せずに飛ばし、次の切れから鳴らすこと
