@@ -99,7 +99,7 @@ final class TestPage {
 
     /// ページを開いて、読み込みを待つ。待つ間に、仮想の iPhone の部品が止まって開けなかったときは(DecoderWatch)、新しい画面で開き直す
     private func openPage(_ opening: @escaping Opening) async throws {
-        var triesLeft = DecoderWatch.tries
+        var triesLeft = DecoderWatch.tries, canReopen = true
         while true {
             await DecoderWatch.shared.waitUntilAnswers()
             DecoderWatch.shared.start()
@@ -112,12 +112,28 @@ final class TestPage {
             }
             let wasStuck = await DecoderWatch.shared.stop()
             guard let reason = problem else { break }
+            // 仮のページが届ききらないことがある(iOS 26 で 1 回)。ページのプログラムが返事をするなら、アプリのプログラムが固めたのではないので、
+            // 1 回だけ開き直す。返事がないとき、開き直しても同じときは、そのまま落ちる
+            if !wasStuck, canReopen, reason is TookTooLong, let state = await pageState() {
+                print("MEASURE ページが届ききらないので、1 回だけ開き直す: \(reason)、様子 \(state)")
+                canReopen = false
+                try renew()
+                continue
+            }
             guard wasStuck, triesLeft > 0 else { throw reason }
             print("MEASURE 音を波に戻す部品が止まっていて、ページを開けなかったので、開き直す(残り \(triesLeft) 回): \(reason)")
             triesLeft -= 1
             try renew()
         }
         reopen = opening
+    }
+
+    /// ページのプログラムが動いていれば、いまの様子(住所、どこまで読めたか、届いたもの)。返事がなければ nil
+    private func pageState() async -> String? {
+        try? await answer("""
+            const got = performance.getEntriesByType("resource").map(r => `${r.name.split("/").at(-1)} ${Math.round(r.duration)}`);
+            return `${location.href} ${document.readyState} [${got.join(", ")}]`;
+            """, [:], in: .page, within: 5)
     }
 
     /// 読み込みを待つ。組み込めていなければ、原因の分かる形で失敗させる
