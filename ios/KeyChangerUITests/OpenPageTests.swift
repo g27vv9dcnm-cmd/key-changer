@@ -651,7 +651,30 @@ final class OpenPageTests: XCTestCase {
         }
         field.typeText(address)
         app.buttons["開く"].tap()
-        XCTAssertTrue(app.webViews.staticTexts[text].waitForExistence(timeout: 60), app.oneLine)
+        let found = app.webViews.staticTexts[text]
+        if found.waitForExistence(timeout: 60) { return }
+        // 仮の iPhone の通信が止まり、仮のページが 1 文字も届かないことがある(iOS 27 で 1 回。わけは未確認)。真っ白なときだけ、もう一度開く。
+        // ページが出ているのに文がないとき、アプリが「開けない」と知らせているとき、もう一度でもだめなときは、ここで落ちる
+        let isRefused = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'ページを開けませんでした'")).firstMatch.exists
+        if app.webViews.staticTexts.count == 0, !isRefused {
+            shoot("blank-page")
+            print("** ページが真っ白なままだった: \(address)。仮のサイトに届いた頼み: \(Self.siteLog)")
+            noteMissedTap("ページを開くボタン", line: #line)
+            field.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "キーボードが出ない: \(app.oneLine)")
+            app.buttons["入力を全部消す"].tap()
+            field.typeText(address)
+            app.buttons["開く"].tap()
+        }
+        XCTAssertTrue(found.waitForExistence(timeout: 60), app.oneLine)
+    }
+
+    /// 仮のサイト(ci/fake-site.py)の記録の、新しいほう。頼みが届いていなければ、仮の iPhone から出ていない
+    private static var siteLog: String {
+        guard let shots = ProcessInfo.processInfo.environment["SHOTS"] else { return "分からない" }
+        let file = URL(fileURLWithPath: shots).deletingLastPathComponent().appendingPathComponent("site.log")
+        guard let log = try? String(contentsOf: file, encoding: .utf8) else { return "読めない" }
+        return log.split(separator: "\n").filter { $0.contains("HTTP/1.1") }.suffix(8).joined(separator: " / ")
     }
 
     /// キーのスライダーのつまみを、いまの高さ(now)の所で持って、target の所まで動かし、止まった高さを返す。
