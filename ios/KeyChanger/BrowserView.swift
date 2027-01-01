@@ -169,7 +169,7 @@ struct BrowserView: View {
         let notice = manager.pageNotice, showsPanel = page.songID != nil || notice != nil
         let height = showsPanel ? panelHeight : 0, canOverlap = WebPage.canTellCovered
         return ZStack(alignment: .bottom) {
-            WebPage(webView: page.webView, covered: canOverlap ? height : 0)
+            WebPage(webView: page.webView, covered: canOverlap ? height : 0, isShown: isShown)
                 .padding(.bottom, canOverlap ? 0 : height)
             if showsPanel {
                 VStack(spacing: 8) {
@@ -224,6 +224,9 @@ private struct WebPage: UIViewRepresentable {
     let webView: WKWebView
     /// 下の端のうち、操作が重なっている高さ。ページの終わりまで見え、下に固定された部品も隠れないようにする。
     let covered: CGFloat
+    /// ほかの画面の後ろに残している間は false。読み上げ(VoiceOver)がページの中へ入らないようにする。
+    /// SwiftUI の accessibilityHidden だけでは、iOS 18 で、ページの中身が読み上げられる
+    let isShown: Bool
 
     /// 重なっている高さをページに伝えられるか(iOS 26 から)。できないときは、重ねずに並べる。
     static var canTellCovered: Bool {
@@ -236,6 +239,7 @@ private struct WebPage: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { webView }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        view.accessibilityElementsHidden = !isShown
         view.scrollView.contentInset.bottom = covered
         view.scrollView.verticalScrollIndicatorInsets.bottom = covered
         #if compiler(>=6.2)
