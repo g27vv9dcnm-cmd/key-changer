@@ -111,7 +111,7 @@ final class DeliveryTests: XCTestCase {
     func testNoGapBeforeNextPieceIsRead() async throws {
         struct Result: Decodable { let started: Bool; let wobble, quietest, seconds: Double? }
         try await page.open("https://media.test/empty")
-        let library = ["play-log", "pv-shifter", "sound-shaper", "key-engine"].map { PageScript.load($0) }.joined(separator: "\n")
+        let library = ["play-log", "start-plan", "pv-shifter", "sound-shaper", "key-engine"].map { PageScript.load($0) }.joined(separator: "\n")
         let result: Result = try await page.measure("gap-check", after: library, in: PageScript.apart)
         XCTAssertTrue(result.started, "変えた音が鳴らない")
         XCTAssertGreaterThan(try XCTUnwrap(result.seconds), 1.5, "切れ目の先まで録れていない")
@@ -240,6 +240,20 @@ final class DeliveryTests: XCTestCase {
             XCTAssertEqual(result.gaps, 0, "\(options): 鳴り始めたあと、変えた音が止まっている")
             XCTAssertGreaterThan(try XCTUnwrap(result.quietest, options), 0.5, "\(options): 鳴り始めたあと、音が途切れている")
             XCTAssertFalse(page.sounds.contains(.failed), "\(options): 待っているだけなのに、変えられないと知らせた")
+        }
+    }
+
+    /// 初めの返事が 3 秒近く遅れても、音の用意が進んでいる間は、「変えられませんでした」と知らせない(あきらめるまでの時間は、用意が進むたびに数え直す)
+    func testDoesNotGiveUpWhileSoundIsComing() async throws {
+        struct Result: Decodable { let startTook: Double? }
+        for file in ["head.mp4", "song.m4a"] {
+            page.loader.late = (file, 0, 2.9) // 手元では、直す前は 4.1 秒たった所で知らせたのに、6.3 秒で鳴り始めた
+            page.forgetSounds()
+            try await page.open("https://media.test/play?src=/media/" + file)
+            let result: Result = try await page.measure("slow-start-check", in: PageScript.apart)
+            XCTAssertTrue(page.loader.wasLate, "\(file): 返事が遅れた場面になっていない")
+            XCTAssertFalse(page.sounds.contains(.failed), "\(file): 音の用意が進んでいるのに、変えられないと知らせた")
+            XCTAssertNotNil(result.startTook, "\(file): 変えた音が鳴らない")
         }
     }
 

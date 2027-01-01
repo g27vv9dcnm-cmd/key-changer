@@ -19,7 +19,7 @@ enum PageScript {
     /// ページのプログラムからは見えない、切り離した場所。アプリが代わりに取ってきたデータは、ここから外へ出さない
     static let apart = WKContentWorld.defaultClient
 
-    private static let shared = ["play-log", "pv-shifter", "mp4", "sound-shaper", "key-engine"]
+    private static let shared = ["play-log", "start-plan", "pv-shifter", "mp4", "sound-shaper", "key-engine"]
     private static let parts = [
         (page, shared + ["page-media"]),
         (apart, shared + ["remote-file", "file-track", "file-media", "page-controls"]),
