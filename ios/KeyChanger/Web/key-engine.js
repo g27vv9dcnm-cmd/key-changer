@@ -30,7 +30,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
   const restarts = {};
   const note = error => { lastError = String(error); console.warn('keyShift', error); };
 
-  const report = state => { if (reported !== state) { reported = state; tell(state); } };
+  // 知らせと、鳴らし直した理由を、記録(play-log.js)に残すときの言葉
+  const STATES = { active: '変えた', failed: '失敗', protected: '保護', live: '生放送', stream: '通話' };
+  const REASONS = { song: '曲', choice: '選び直し', late: '途切れ', drift: 'ずれ' };
+  const report = state => { if (reported !== state) { reported = state; record.add('知らせ', { わけ: STATES[state] }); tell(state); } };
   const hush = media => { if (!quiet.has(media)) { quiet.add(media); silence(media, true); } };
   const unhush = media => { if (quiet.delete(media)) silence(media, false); };
 
@@ -62,6 +65,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
   async function dropContext() {
     const old = context;
+    record.add('出口の作り直し');
     end(run);
     run = context = master = shaper = null;
     await Promise.race([old.close().catch(note), new Promise(done => setTimeout(done, 500))]); // 閉じられないまま、待ち続けない
@@ -71,14 +75,15 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // 返事がなかなか来ないときは、新しい部品にも同じことを頼み、先に返ってきたほうを使う。大きなものは、時間がかかって当たり前なので、待つ。
   let decoder = null;
   const toWave = async (track, piece) => {
-    const data = await track.encoded(piece);
+    const asked = performance.now(), data = await track.encoded(piece), number = track.pieces.indexOf(piece);
+    record.add('届いた', { 切れ: number, 秒: (performance.now() - asked) / 1000 });
     track.fetchNext(piece);
     if (!data) return null;
     const ask = bytes => (decoder ??= new OfflineAudioContext(2, 1, RATE)).decodeAudioData(bytes.buffer);
     const timers = [], later = (ms, act) => new Promise((done, fail) => { timers.push(setTimeout(() => act().then(done, fail), ms)); });
     const spare = data.length < 2 ** 20 ? data.slice() : null, limit = 8000 + (piece.to - piece.from) * 100;
     const replies = [ask(data), later(limit, async () => { throw new Error('音を波に戻す部品が、返事をしない'); })];
-    if (spare) replies.push(later(2000, () => { decoder = null; retries++; return ask(spare); }));
+    if (spare) replies.push(later(2000, () => { decoder = null; retries++; record.add('頼み直し', { 切れ: number }); return ask(spare); }));
     try { return await Promise.race(replies); }
     catch (error) { decoder = null; throw error; } // 次は、新しい部品で試す
     finally { timers.forEach(clearTimeout); }
@@ -103,6 +108,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const sound = piece.sound = (async () => {
       const buffer = await toWave(track, piece);
       slowness = Math.max((performance.now() - from) / 1000, slowness / 2);
+      record.add('戻した', { 切れ: track.pieces.indexOf(piece), 秒: (performance.now() - from) / 1000 });
       if (!buffer || piece.sound !== sound) return; // 戻している間に、要らなくなったか、やり直すことになった
       if (piece.isWhole) piece.to = buffer.duration;
       piece.isRough = false;
@@ -112,7 +118,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       };
     })();
     // 通信がとぎれただけかもしれないので、少したったら、もう一度試せるようにする
-    sound.catch(() => setTimeout(() => { if (piece.sound === sound) piece.sound = null; }, 3000));
+    sound.catch(() => { record.add('戻せない', { 切れ: track.pieces.indexOf(piece) }); setTimeout(() => { if (piece.sound === sound) piece.sound = null; }, 3000); });
     return sound;
   }
 
@@ -298,9 +304,22 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (clock.rate !== video.playbackRate) Object.assign(clock, { rate: video.playbackRate, rateChangedAt: now });
     if (clock.media === video && passed < 0.06) return; // 短すぎて測れない
     const time = video.currentTime;
+    watchClocks(video, time, passed, now);
     clock.pace = clock.media === video ? (time - clock.time) / passed : 0;
     if (clock.media !== video || time !== clock.time) clock.movedAt = now;
     Object.assign(clock, { media: video, time, at: now });
+  }
+  // 時計の乱れを、記録に残す(鳴らし方は変えない)。動画の時計が飛んだ・止まった・動き出した、音の時計が、ふつうの時計とずれた
+  const beat = { context: null, time: 0, at: 0, isStill: false };
+  function watchClocks(video, time, passed, now) {
+    if (clock.media === video && passed < 1 && !video.seeking) {
+      if (Math.abs(time - clock.time - passed) > 0.3 && time !== clock.time) record.add('動画が飛んだ', { 位置: time, 秒: time - clock.time - passed });
+      if (time === clock.time && !beat.isStill && now - clock.movedAt > 500) { beat.isStill = true; record.add('動画が止まった', { 位置: time }); }
+      if (time !== clock.time && beat.isStill) { beat.isStill = false; record.add('動画が動いた', { 位置: time, 秒: (now - clock.movedAt) / 1000 }); }
+    }
+    const isRunning = context?.state === 'running', slip = isRunning && beat.context === context ? (now - beat.at) / 1000 - (context.currentTime - beat.time) : 0;
+    if (Math.abs(slip) > 0.05) record.add('音の時計がずれた', { 秒: slip });
+    if (!isRunning || beat.context !== context || Math.abs(slip) > 0.05) Object.assign(beat, { context: isRunning ? context : null, time: context?.currentTime ?? 0, at: now });
   }
   const isMoving = () => clock.pace > 0.5 && clock.pace < 2;
   // iPhone では、速さを変えてから 1 秒ほどあとに、動画の時計だけが止まって見えることがある(速さを変えるたびに再生が少し遅れ、
@@ -324,7 +343,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
     return track.isAll() || track.pieces.some(p => p.to >= Math.min(until, (track.length ?? Infinity) - 0.1))
       || (waitingSince !== null && performance.now() - waitingSince > 2000);
   }
-  const playedOut = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate < context.currentTime + 0.05;
+  const ahead = run => run.startAt + run.made * run.chunk / run.rate / context.sampleRate - context.currentTime; // 何秒先の分まで作ってあるか
+  const playedOut = run => ahead(run) < 0.05;
 
   // 何秒先の分までが波に戻るのを、待ってから鳴らすか。待たなくてよければ null。
   // 鳴っている間は、キーを変えるときや合わせ直すときも待たない。待っている間は作り足しも止まるので、鳴っている音まで途切れてしまう。
@@ -340,6 +360,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
 
   function rest() { // 元の音に戻す
+    if (run || quiet.size) record.add('元の音');
     end(run);
     run = null;
     [...quiet].forEach(unhush);
@@ -350,7 +371,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     if (watched.has(media)) return;
     watched.add(media);
     for (const name of ['seeking', 'pause', 'emptied']) {
-      media.addEventListener(name, () => { if (run?.video === media) { end(run); run = null; } });
+      media.addEventListener(name, () => { if (run?.video === media) { record.add('止めた', { 位置: media.currentTime }); end(run); run = null; } });
     }
   }
 
@@ -412,7 +433,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
       if (next) {
         restarts[reason] = (restarts[reason] ?? 0) + 1;
         if (playedOut(run)) ranOutAt = performance.now();
-        end(run, fadeIn(next));
+        const at = fadeIn(next);
+        end(run, at);
+        record.add('鳴らし直し', { わけ: REASONS[reason], 位置: video.currentTime, 先: ahead(next), ゆとり: at - context.currentTime }); // ゆとりが負なら、前の音を消す予約が間に合っていない
         run = next;
         hush(video);
       } else if (track === run.track && context.state === 'running' && !playedOut(run)) extend(run); // 続きが届くまで、いまの音を続ける
@@ -422,6 +445,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
       const next = prepare(video, track);
       if (next) {
         run = next;
+        record.add('鳴らし始め', { 位置: video.currentTime, 先: ahead(next) });
         setTimeout(() => { if (run === next) hush(video); }, (fadeIn(next) - context.currentTime) * 1000);
       }
     } else if (run) extend(run);
@@ -435,7 +459,11 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
 
   let turn = null; // いま進めている回。since: 変えた音が聞こえなくなってからの時刻
+  let lookedAt = performance.now();
   async function safeTick() {
+    const now = performance.now(), gap = now - lookedAt - plan.every;
+    lookedAt = now;
+    if (gap > 300) record.add('見回りがあいた', { 秒: gap / 1000 }); // ページが固まっていた
     if (isReleased && !isSettling()) follow(STEADY);
     if (turn) { watchOver(); return; }
     const mine = turn = { since: performance.now() };
@@ -465,6 +493,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
   let isReleased = false;
   const isSettling = () => plan === SLIDING && performance.now() - clock.rateChangedAt < 600;
   function change(value, next) {
+    if (semitones !== value) record.add('キー', { 半音: value });
     semitones = value;
     if (next === STEADY && isSettling()) isReleased = true;
     else follow(next);
@@ -496,6 +525,8 @@ function keyEngine({ current, trackOf, silence, tell }) {
     // ページの消音ボタンに合わせる
     loud(value) { isLoud = value; if (master) master.gain.value = value ? 1 : 0; },
     note,
+    // 起きたことの記録の、新しいほうから count 件(play-log.js)
+    log: count => record.last(count),
     get drift() { return run ? drift(run) : null; },
     get output() { return master; },
     // うまく動かないときに原因を探すための情報

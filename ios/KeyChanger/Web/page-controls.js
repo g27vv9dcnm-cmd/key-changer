@@ -50,6 +50,9 @@
     return true;
   }
 
+  // 再生を断られたわけを、記録(play-log.js)に残す
+  const refused = error => record.add('断られた', { わけ: { NotAllowedError: '押さないと鳴らせない', AbortError: '取り消された', NotSupportedError: '鳴らせない形' }[error?.name] ?? 'ほか' });
+
   // 選んだ速さとくり返しを、いまの動画に当てる。ページが元に戻しても、次に見たときにまた当てる。
   function tick() {
     const v = find();
@@ -85,7 +88,9 @@
     toggle() {
       const v = find();
       if (!v) return;
-      if (v.paused || v.ended) v.play().catch(() => {}); else v.pause();
+      const isStopped = v.paused || v.ended;
+      record.add(isStopped ? '再生を頼んだ' : '一時停止を頼んだ', { だれ: 'アプリ' });
+      if (isStopped) v.play().catch(refused); else v.pause();
     },
     skip(seconds) {
       const v = find();

@@ -303,6 +303,10 @@ final class BrowserPage: NSObject, Playback {
         let script = "return JSON.stringify(globalThis.keyShift?.status ?? null)"
         let page = try? await call(script, in: PageScript.page) as? String
         let apart = try? await call(script, in: PageScript.apart) as? String
+        var logs: [[String]] = []
+        for world in [PageScript.page, PageScript.apart] {
+            logs.append((try? await call("return globalThis.keyShift?.log(40) ?? []", in: world) as? [String]) ?? [])
+        }
         let info = Bundle.main.infoDictionary ?? [:]
         return """
             キー変更 \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))
@@ -311,6 +315,8 @@ final class BrowserPage: NSObject, Playback {
             キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)、効果 \(effects.script)
             \(page ?? "音の情報なし")
             \(apart ?? "音の情報なし")
+            起きたこと(ページを開いてからの秒数)
+            \(PageScript.merged(logs, last: 40).joined(separator: "\n"))
             """
     }
 

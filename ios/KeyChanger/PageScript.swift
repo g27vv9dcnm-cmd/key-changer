@@ -19,7 +19,7 @@ enum PageScript {
     /// ページのプログラムからは見えない、切り離した場所。アプリが代わりに取ってきたデータは、ここから外へ出さない
     static let apart = WKContentWorld.defaultClient
 
-    private static let shared = ["pv-shifter", "mp4", "sound-shaper", "key-engine"]
+    private static let shared = ["play-log", "pv-shifter", "mp4", "sound-shaper", "key-engine"]
     private static let parts = [
         (page, shared + ["page-media"]),
         (apart, shared + ["remote-file", "file-track", "file-media", "page-controls"]),
@@ -43,6 +43,12 @@ enum PageScript {
             onPlaying(Playing(isPlaying: isPlaying, song: song), frame)
         }, contentWorld: apart, name: "pageControls")
         controller.addScriptMessageHandler(loader, contentWorld: apart, name: "mediaLoader")
+    }
+
+    /// 2 つの場所の記録(play-log.js)を、起きた順に並べて、新しいほうから count 件を返す。頭の数字が、ページを開いてからの秒数
+    static func merged(_ logs: [[String]], last count: Int) -> [String] {
+        func time(_ line: String) -> Double { Double(line.prefix { $0 != " " }) ?? 0 }
+        return logs.joined().sorted { time($0) < time($1) }.suffix(count)
     }
 
     static func load(_ name: String) -> String {

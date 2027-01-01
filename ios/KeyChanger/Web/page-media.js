@@ -131,6 +131,7 @@ if (!globalThis.keyShift) (() => {
     const text = `${kind} ${media.muted ? 0 : 1} ${song}`;
     if (told?.media === media && told.text === text) return;
     told = { media, text };
+    record.add('相手', { わけ: { file: 'ファイル', mse: '細切れ', stream: '通話', protected: '保護' }[kind] ?? '動画なし', 音: !media.muted, 番号: song });
     engine.loud(!media.muted);
     media.dispatchEvent(new CustomEvent('keychanger-media', { detail: text, bubbles: true, composed: true }));
   }
@@ -142,11 +143,20 @@ if (!globalThis.keyShift) (() => {
     if (m.isConnected && !document.contains(m)) known.add(m);
     setTimeout(look, 0);
   }
-  const play = HTMLMediaElement.prototype.play;
+  const { play, pause } = HTMLMediaElement.prototype;
   HTMLMediaElement.prototype.play = function () {
     safely(() => noticed(this));
+    if (this.paused) record.add('再生を頼んだ', { だれ: 'ページ' });
     return play.call(this);
   };
+  // だれが止めたかが分かるように、記録(play-log.js)に残す。頼んだ記録のない「一時停止」は、iPhone か、動画の部品に付いたボタンが止めたもの
+  HTMLMediaElement.prototype.pause = function () {
+    if (!this.paused) record.add('一時停止を頼んだ', { だれ: 'ページ' });
+    return pause.call(this);
+  };
+  for (const [name, word] of [['play', '再生'], ['pause', '一時停止'], ['seeking', '移動']]) {
+    addEventListener(name, ({ target }) => { if (target instanceof HTMLMediaElement) record.add(word, { 位置: target.currentTime, 音: !target.muted }); }, true);
+  }
   for (const name of ['play', 'playing', 'loadedmetadata']) {
     addEventListener(name, event => { if (event.target instanceof HTMLMediaElement) { if (name === 'play') noticed(event.target); else look(); } }, true);
   }

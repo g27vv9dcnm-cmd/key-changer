@@ -111,7 +111,7 @@ final class DeliveryTests: XCTestCase {
     func testNoGapBeforeNextPieceIsRead() async throws {
         struct Result: Decodable { let started: Bool; let wobble, quietest, seconds: Double? }
         try await page.open("https://media.test/empty")
-        let library = ["pv-shifter", "sound-shaper", "key-engine"].map { PageScript.load($0) }.joined(separator: "\n")
+        let library = ["play-log", "pv-shifter", "sound-shaper", "key-engine"].map { PageScript.load($0) }.joined(separator: "\n")
         let result: Result = try await page.measure("gap-check", after: library, in: PageScript.apart)
         XCTAssertTrue(result.started, "変えた音が鳴らない")
         XCTAssertGreaterThan(try XCTUnwrap(result.seconds), 1.5, "切れ目の先まで録れていない")
