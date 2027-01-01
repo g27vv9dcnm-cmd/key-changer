@@ -32,11 +32,12 @@ async function followOnce(from, to) {
   await until(() => isRunning() && !media.seeking && media.currentTime > from + 0.5, 15000);
   sound(); // 測る部品をつなぎ、音がたまるのを待つ
   await sleep(150);
+  await until(() => sound().size > 0.1, 1000); // 忙しい Mac では、鳴らし始めた音が出口に届くまで、もっとかかる。1 秒待っても聞こえなければ、途切れとして数える
   const seen = [], { starts } = keyShift.status;
-  let quietest = 1, last = null, gap = 0, looked = performance.now();
+  let quietest = 1, quietAt = null, last = null, gap = 0, looked = performance.now();
   while (media.currentTime < to) {
     const { by, size } = sound(), now = Math.round(by * 10) / 10;
-    quietest = Math.min(quietest, size ?? 0);
+    if ((size ?? 0) < quietest) { quietest = size ?? 0; quietAt = media.currentTime; }
     gap = Math.max(gap, (performance.now() - looked) / 1000);
     looked = performance.now();
     // 変わる途中の高さは数えない。同じ高さが 2 回続いたら、そこで変わったことにする
@@ -44,7 +45,7 @@ async function followOnce(from, to) {
     if (!last || last.now !== now) last = { now, time: media.currentTime };
     await sleep(8);
   }
-  return { seen, quietest, gap, restarts: keyShift.status.starts - starts };
+  return { seen, quietest, quietAt, gap, restarts: keyShift.status.starts - starts };
 }
 
 await media.play();

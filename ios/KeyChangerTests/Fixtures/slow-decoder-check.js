@@ -32,6 +32,9 @@ await sleep(2000);
 const { get } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'seeking'), arrivesAt = performance.now() + 300;
 Object.defineProperty(media, 'seeking', { configurable: true, get: () => performance.now() < arrivesAt || get.call(media) });
 media.currentTime = 7;
+// 動画の移動が終わらない間は、アプリは「音が出ない時間」に数えない。仮想の iPhone が移動に 3 秒より長くかかったら、調べたいものではないので、測り直す
+const movedAt = performance.now();
+until(() => !get.call(media), 12000).then(ms => { if (!(ms < 3000)) trouble(`動画の移動に ${((performance.now() - movedAt) / 1000).toFixed(1)} 秒かかった`); });
 result.restored = await until(() => !isQuiet(), 12000);
 if (result.restored !== null) result.restored = Math.round(performance.now() - brokeAt);
 repairDecoder();
