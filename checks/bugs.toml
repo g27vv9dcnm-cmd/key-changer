@@ -7,6 +7,13 @@
 #   what   起きたこと(使う人から見た言葉で)
 #   cause  原因
 #   tests  見張るテスト。「ファイル::名前」。iPhone 版の名前は「クラス.テスト」
+#
+# 見張りのテストがない行は、代わりに、次のどちらかを書く。1 つでも空なら、自動検査が落ちる。
+#   [bug.retired]  廃止。機能ごと消したので、もう起きない。本人の承認がいる。
+#     feature(消した機能。removed.toml と同じ名前) reason(理由) version(版) old_tests(見張っていたテスト)
+#     impact(残す機能への影響。なければ「なし」) replacements(影響があるときの、代わりのテスト) approval(承認へのリンク)
+#   [bug.waiting]  付け替え待ち。1 件でもある間は、TestFlight へ送れない(gate.py)。
+#     until(見張りを付ける段階) reason(いま付けられない理由) old_tests(見張っていたテスト)
 
 [[bug]]
 date = 2026-11-20
