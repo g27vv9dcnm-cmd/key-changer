@@ -17,6 +17,14 @@ result.replies = await untilDecoderIsQuick(30000); // 始めの切れで返事�
 await media.play();
 // 初めて再生したときは、波に戻す部品の下準備に 1 回使う。それを数えないように、済むのを待ってから、頭に戻って始める
 await until(() => keyShift.status.warm, 2000);
+// 音の出口を初めて作るときは、仮想の iPhone では 1 秒より長くかかることがある(段階 2 の 8 回目の検査の iOS 27 では、6 回続けて 1.3 秒ほど)。
+// その間に曲が進むと、まねたい場面にならない。先に、離れた所(8 秒)で 1 回キーを変えて、出口を作っておく。初めの切れは、まだ波に戻していないまま
+media.currentTime = 8;
+await until(() => !media.seeking, 5000);
+keyShift.set(3);
+await until(() => keyShift.status.running, 10000);
+keyShift.set(0);
+await until(() => !keyShift.status.running, 2000);
 media.currentTime = 0;
 await until(() => !media.seeking, 5000);
 BaseAudioContext.prototype.decodeAudioData = async function (...args) {
