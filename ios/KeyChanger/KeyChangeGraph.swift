@@ -27,7 +27,6 @@ final class KeyChangeGraph {
 
     /// 曲の形式(サンプリング周波数とチャンネル数)に合わせてつなぐ
     func connect(format: AVAudioFormat) {
-        if format.channelCount == 1 { return engine.connect(player, to: engine.mainMixerNode, format: format) }
         engine.connect(player, to: tape, format: format)
         engine.connect(tape, to: pitch, format: format)
         engine.connect(pitch, to: stereo, format: format)

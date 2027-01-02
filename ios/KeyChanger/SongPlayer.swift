@@ -246,7 +246,7 @@ final class SongPlayer: Playback {
         }
         graph.play(file, from: startFrame, loop: loop) { [weak self] in self?.finished() }
         isPlaying = true
-        if let currentSong { history?.heard(currentSong); book?.setFavorite(false, for: currentSong) }
+        if let currentSong { history?.heard(currentSong) }
     }
 
     /// 鳴っている途中で、位置やくり返し方を変えたので、startFrame から鳴らし直す
@@ -287,8 +287,7 @@ final class SongPlayer: Playback {
         let frame = AVAudioFramePosition(seconds * file.processingFormat.sampleRate)
         startFrame = min(max(frame, 0), file.length)
         guard wasPlaying else { return }
-        if startFrame >= file.length { startFrame = 0 }
-        restart()
+        if startFrame < file.length || repeatMode != .off { restart() } else { finished() }
     }
 
     /// 5 秒戻る・進むなど、いまの位置から動かす

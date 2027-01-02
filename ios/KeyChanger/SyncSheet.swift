@@ -25,7 +25,7 @@ struct SyncSheet: View {
                         .frame(minHeight: 44)
                         .foregroundStyle(page.lead == SoundLead() ? Theme.muted.opacity(0.5) : Theme.accent)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TapOnlyButtonStyle())
                 .disabled(page.lead == SoundLead())
                 WholeText("口の動きより音が遅れて聞こえるなら「音を早く」、先に聞こえるなら「音を遅く」を押します。どのページでも、キーを変えている間だけ効きます。")
                     .font(.footnote)
