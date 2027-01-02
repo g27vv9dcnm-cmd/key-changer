@@ -6,13 +6,11 @@ import XCTest
 final class RememberingTests: XCTestCase {
     private var folder: URL!
     private var book: SongBook!
-    private var history: History!
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         book = SongBook(folder: folder)
-        history = History(file: folder.appendingPathComponent("history.json"))
     }
 
     override func tearDown() async throws {
@@ -24,16 +22,13 @@ final class RememberingTests: XCTestCase {
         page.show(.youTube(id: "AAAAAAAAAAA"))
         page.key = KeyChange(-3)
         page.speed = Speed(percent: 85)
-        page.repeatMode = .part(from: 1, to: 9)
         page.show(.youTube(id: "BBBBBBBBBBB"))
         XCTAssertEqual(page.key, KeyChange(0), "前の曲のキーが残っている")
         XCTAssertEqual(page.speed, Speed(percent: 100))
-        XCTAssertEqual(page.repeatMode, .off)
         XCTAssertEqual(book.songs.map(\.id), ["youtube:AAAAAAAAAAA"], "何も変えていない曲は足さない")
         page.show(.youTube(id: "AAAAAAAAAAA"))
         XCTAssertEqual(page.key, KeyChange(-3))
         XCTAssertEqual(page.speed, Speed(percent: 85))
-        XCTAssertEqual(page.repeatMode, .part(from: 1, to: 9))
         page.show(nil)  // 動画ではないページ
         page.key = KeyChange(5)
         XCTAssertEqual(book.songs.count, 1)
@@ -78,7 +73,7 @@ final class RememberingTests: XCTestCase {
         XCTAssertEqual(BrowserPage(book: book).lead, SoundLead(0.1))
     }
 
-    /// 歌詞は曲の名前で探すので、名前がまだ分からないうちは探せない
+    /// 名前がまだ分からないうちは、仮の名前で出し、覚えた名前があれば、それを使う
     func testKnowsWhetherSongHasTitle() throws {
         let page = BrowserPage(book: book), video = SavedSong.Source.youTube(id: "AAAAAAAAAAA")
         page.show(video)
@@ -112,21 +107,22 @@ final class RememberingTests: XCTestCase {
         XCTAssertEqual(book.favorites.map(\.id), ["youtube:AAAAAAAAAAA"])
     }
 
-    /// ファイルは、開いただけでは履歴に残さず、再生したら残す。履歴からも開ける
-    func testFileIsInHistoryAfterPlaying() async throws {
+    /// 聴いただけの曲は、マイキー帳に足さない。キーを変えたら足し、そこから開ける
+    func testPlayedSongIsNotAddedToBook() async throws {
         let file = folder.appendingPathComponent("一曲目.wav")
         try SampleSong.writeTone([(440, 2)], to: file)
-        let player = SongPlayer(book: book, history: history)
-        await player.open(file)
-        XCTAssertEqual(history.songs, [], "まだ聴いていない曲が残っている")
+        let player = SongPlayer(book: book)
+        try await player.load(.file(file))
         player.play()
+        XCTAssertTrue(player.isPlaying, player.errorMessage ?? "")
         player.pause()
-        XCTAssertEqual(history.songs.map(\.title), ["一曲目"])
-        XCTAssertEqual(book.songs, [], "設定を変えていない曲は、マイキー帳には足さない")
-        guard case .file(let bookmark) = try XCTUnwrap(history.songs.first).source else { return XCTFail("ファイルの控えがない") }
-        await player.open(bookmark: bookmark)
-        XCTAssertNil(player.errorMessage)
+        XCTAssertEqual(book.songs, [], "聴いただけの曲が、マイキー帳に足された")
+        player.key = KeyChange(1)
+        XCTAssertEqual(book.songs.map(\.title), ["一曲目"])
+        guard case .file(let bookmark) = try XCTUnwrap(book.songs.first).source else { return XCTFail("ファイルの控えがない") }
+        try await player.load(.savedFile(bookmark, id: try XCTUnwrap(player.songID)))
         XCTAssertEqual(player.song?.title, "一曲目")
+        XCTAssertEqual(player.key, KeyChange(1))
     }
 
     func testReopensFileWithItsSettings() async throws {
@@ -136,17 +132,14 @@ final class RememberingTests: XCTestCase {
         let player = SongPlayer(book: book)
         await player.open(first)
         player.key = KeyChange(4)
-        player.repeatMode = .song
         await player.open(second)
         XCTAssertEqual(player.key, KeyChange(0), "前の曲のキーが残っている")
-        XCTAssertEqual(player.repeatMode, .off)
         XCTAssertEqual(book.songs.map(\.title), ["一曲目"])
 
         guard case .file(let bookmark) = try XCTUnwrap(book.songs.first).source else { return XCTFail("ファイルの控えがない") }
         await player.open(bookmark: bookmark)
         XCTAssertEqual(player.song?.title, "一曲目")
         XCTAssertEqual(player.key, KeyChange(4))
-        XCTAssertEqual(player.repeatMode, .song)
 
         try FileManager.default.removeItem(at: first)
         await player.open(bookmark: bookmark)

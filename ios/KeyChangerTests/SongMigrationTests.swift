@@ -101,13 +101,13 @@ final class SongMigrationTests: XCTestCase {
             XCTAssertEqual(new.key.semitones, old.key.semitones, old.title)
             XCTAssertEqual(new.speed.percent, old.speed.percent, old.title)
             XCTAssertEqual(new.lastUsed, old.lastUsed, old.title)
-            XCTAssertEqual(new.repeatMode, .off, "リピートは移さない")
             switch old.source {
             case .youTube(let id): XCTAssertEqual(new.source, .youTube(id: id))
             case .file(let bookmark): XCTAssertEqual(new.source, .file(bookmark: bookmark))
             }
         }
         XCTAssertEqual(folder.open().songs, book.songs, "開き直すと変わっている")
+        XCTAssertFalse(String(decoding: try Data(contentsOf: folder.list), as: UTF8.self).contains("repeatMode"), "リピートは移さない")
 
         guard case .file(let bookmark) = book.songs[1].source else { return XCTFail("ファイルの場所の控えがない") }
         var isStale = false

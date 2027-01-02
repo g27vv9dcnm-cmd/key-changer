@@ -41,12 +41,18 @@ final class OnlyOneSoundTests: XCTestCase {
 
     // MARK: - 道具
 
-    /// 高さが一定の、短い音のファイル。くり返して、ずっと鳴らす
+    /// テストの間に終わらない、長い音。1 本のテストは 10 分で打ち切られる
+    private static let longTone = Result {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        try SampleSong.writeTone([(440, 600)], to: url, sampleRate: 16_000, channels: 1)
+        return url
+    }
+
+    /// 高さが一定の、長い音のファイルを鳴らす。途中で終わると、2 つが同時に鳴らないことを確かめられない
     private func playFile(line: UInt = #line) async throws -> SongRequest {
         let url = folder.appendingPathComponent("一曲目.wav")
-        try SampleSong.writeTone([(440, 4)], to: url)
+        try FileManager.default.copyItem(at: Self.longTone.get(), to: url)
         await manager.choose(.file(url))
-        player.repeatMode = .song
         XCTAssertTrue(player.isPlaying, "選んだファイルが鳴らない: \(player.errorMessage ?? "")", line: line)
         return .file(url)
     }

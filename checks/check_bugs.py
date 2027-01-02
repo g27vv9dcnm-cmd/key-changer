@@ -1,4 +1,6 @@
 """不具合の台帳(bugs.toml)を調べ、見張るテストのない不具合が 1 件でもあれば失敗する。
+見張りがなくてよいのは、機能ごと消したとき(廃止)と、あとの段階で見張りを付けるとき(付け替え待ち)だけ。
+消した機能の一覧(removed.toml)の機能が、アプリに残っていないかも調べる。
 
   python3 checks/check_bugs.py                               台帳に書かれたテストが本当にあるか
   python3 checks/check_bugs.py --passed 記録 --in フォルダ   そのフォルダのテストが、実際に動いて合格したか
@@ -11,9 +13,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER = ROOT / "checks/bugs.toml"
+REMOVED = ROOT / "checks/removed.toml"
+APP = "ios/KeyChanger"
+
+# 見張りのテストがない行に、かならず書くこと。1 つでも空なら合格しない
+NO_GUARD = {
+    "retired": {"feature": "廃止する機能", "reason": "理由", "version": "廃止した版", "old_tests": "見張っていたテストの名前",
+                "impact": "残す機能への影響。なければ「なし」", "replacements": "影響があるときの、代わりのテスト", "approval": "本人の承認へのリンク"},
+    "waiting": {"until": "見張りを付ける段階", "reason": "いま付けられない理由", "old_tests": "見張っていたテストの名前"},
+}
 
 
-def problems(ledger: str, root: Path) -> list[str]:
+def problems(ledger: str, root: Path, removed: str = "") -> list[str]:
     """台帳の書きもれと、存在しないテストを探す"""
     try:
         bugs = tomllib.loads(ledger).get("bug", [])
@@ -21,13 +32,94 @@ def problems(ledger: str, root: Path) -> list[str]:
         return [f"台帳を読めません: {error}"]
     if not bugs:
         return ["台帳に不具合が 1 件もありません"]
+    features = {item.get("feature") for item in tomllib.loads(removed).get("removed", [])}
     found = []
     for number, bug in enumerate(bugs, 1):
         name = f"{number} 件目「{bug.get('what', '')}」"
-        found += [f"{name}: {item} が書かれていません" for item in ("date", "what", "cause", "tests")
-                  if not str(bug.get(item) or "").strip()]
-        found += [f"{name}: {reason}" for test in bug.get("tests") or [] if (reason := missing(test, root))]
+        forms = [form for form in ("tests", *NO_GUARD) if bug.get(form)]
+        if len(forms) > 1:
+            found.append(f"{name}: 見張りのテストと、見張りのない理由は、どちらか 1 つだけ書きます({'・'.join(forms)})")
+        needed = ("date", "what", "cause") if forms and forms[0] != "tests" else ("date", "what", "cause", "tests")
+        found += [f"{name}: {item} が書かれていません" for item in needed if is_empty(bug.get(item))]
+        found += [f"{name}: {reason}" for form in NO_GUARD if form in bug for reason in no_guard(form, bug[form], features)]
+        found += [f"{name}: {reason}" for test in guards(bug) if (reason := missing(test, root))]
     return found
+
+
+def is_empty(value) -> bool:
+    return not str(value or "").strip()
+
+
+def no_guard(form: str, fields: dict, features: set) -> list[str]:
+    """見張りのない理由(form)の、書きもれ"""
+    items = NO_GUARD[form]
+    empty = [key for key in items if is_empty(fields.get(key))]
+    if form == "retired" and fields.get("impact") == "なし" and fields.get("replacements") == []:
+        empty.remove("replacements")
+    found = [f"{form} の {key}({items[key]})が書かれていません" for key in empty]
+    found += [f"{form} に、知らない項目があります: {key}" for key in fields if key not in items]
+    if form == "retired" and not found:
+        if fields["feature"] not in features:
+            found.append(f"消した機能の一覧(removed.toml)にない機能は、廃止にできません: {fields['feature']}")
+        if not is_link(fields["approval"]):
+            found.append("retired の approval が、リンクではありません")
+    return found
+
+
+def is_link(text) -> bool:
+    return bool(re.fullmatch(r"https://\S+", str(text)))
+
+
+def guards(bug: dict) -> list[str]:
+    """その不具合のために、合格していなければならないテスト"""
+    return (bug.get("tests") or []) + (bug.get("retired", {}).get("replacements") or [])
+
+
+def leftovers(removed: str, root: Path) -> list[str]:
+    """消した機能の一覧の書きもれと、アプリに残っている、消したはずの機能の目印"""
+    try:
+        items = tomllib.loads(removed).get("removed", [])
+    except tomllib.TOMLDecodeError as error:
+        return [f"消した機能の一覧を読めません: {error}"]
+    files = sorted(path for path in (root / APP).rglob("*") if path.suffix in (".swift", ".js"))
+    found, seen = [], set()
+    for number, item in enumerate(items, 1):
+        feature, marks = item.get("feature"), item.get("marks") or []
+        name = f"消した機能 {number}「{feature}」"
+        if is_empty(feature):
+            found.append(f"{name}: feature が書かれていません")
+        if feature in seen:
+            found.append(f"{name}: 2 回書かれています")
+        seen.add(feature)
+        if not is_link(item.get("approval")):
+            found.append(f"{name}: approval(本人の承認へのリンク)が書かれていません")
+        if not marks or any(is_empty(mark) for mark in marks):
+            found.append(f"{name}: marks(探す目印)が書かれていません")
+            continue
+        for path in files:
+            place = path.relative_to(root)
+            found += [f"{name}が残っています: {place}" for mark in marks if mark in path.name]
+            for line, text in enumerate(path.read_text("utf-8").splitlines(), 1):
+                found += [f"{name}が残っています: {place}:{line}({mark})" for mark in marks if mark in text]
+    return found
+
+
+def page_files(root: Path) -> list[str]:
+    """ページの中で動かすファイルの名前の一覧(PageScript.swift)と、Web フォルダの食い違い。名前だけ残ると、アプリは開いたとたんに落ちる"""
+    lists = re.findall(r"\bshared (?:=|\+) \[([^\]]*)\]", (root / APP / "PageScript.swift").read_text("utf-8"))
+    names = set(re.findall(r'"([^"]+)"', " ".join(lists)))
+    if not names:
+        return ["PageScript.swift から、ページ用のファイルの名前を読み取れません"]
+    files = {path.stem for path in (root / APP / "Web").glob("*.js")}
+    return [f"PageScript.swift に名前があるのに、ファイルがありません: {name}.js" for name in sorted(names - files)] \
+        + [f"どこからも使われていないページ用のファイルです: {name}.js" for name in sorted(files - names)]
+
+
+def summary(ledger: str) -> str:
+    """見張りのない行がこっそり増えないよう、数を毎回出す"""
+    bugs = tomllib.loads(ledger)["bug"]
+    retired, waiting = (sum(form in bug for bug in bugs) for form in NO_GUARD)
+    return f"台帳の不具合 {len(bugs)} 件: 見張りのテストあり {len(bugs) - retired - waiting}、廃止 {retired}、付け替え待ち {waiting}"
 
 
 def missing(test: str, root: Path) -> str | None:
@@ -54,7 +146,7 @@ def tests_in(text: str, is_swift: bool) -> set[str]:
 
 def not_passed(ledger: str, folder: str, log: str) -> list[str]:
     """台帳のテストのうち、そのフォルダにあるのに、記録の中で合格していないもの"""
-    tests = {test for bug in tomllib.loads(ledger)["bug"] for test in bug["tests"] if test.startswith(folder + "/")}
+    tests = {test for bug in tomllib.loads(ledger)["bug"] for test in guards(bug) if test.startswith(folder + "/")}
     found = []
     for test in sorted(tests):
         file, _, name = test.partition("::")
@@ -72,14 +164,15 @@ def main() -> int:
     options.add_argument("--passed", type=Path)
     options.add_argument("--in", dest="folder")
     options = options.parse_args()
-    ledger = LEDGER.read_text("utf-8")
-    found = problems(ledger, ROOT)
+    ledger, removed = LEDGER.read_text("utf-8"), REMOVED.read_text("utf-8")
+    found = leftovers(removed, ROOT) + page_files(ROOT)
+    found += problems(ledger, ROOT, removed) if not found else []
     if not found and options.passed:
         found = not_passed(ledger, options.folder, options.passed.read_text("utf-8", errors="replace"))
     for problem in found:
         print(f"::error::{problem}")
     if not found:
-        print(f"台帳の不具合 {len(tomllib.loads(ledger)['bug'])} 件に、見張りのテストがあります")
+        print(summary(ledger))
     return 1 if found else 0
 
 

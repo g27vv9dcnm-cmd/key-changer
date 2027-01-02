@@ -112,17 +112,6 @@ final class SongPlayerTests: XCTestCase {
         XCTAssertEqual(player.song?.title, "3", "読み込み中に選んだ曲が、無視された")
         XCTAssertTrue(player.isPlaying)
         XCTAssertFalse(player.isLoading)
-
-        // 続けて流すときも同じ
-        player.pause()
-        await player.open([songs[0], songs[1]])
-        player.play()
-        let changing = Task { await player.next() }
-        await waitUntilLoading()
-        player.pause()
-        await changing.value
-        XCTAssertEqual(player.place, 1)
-        XCTAssertFalse(player.isPlaying, "止めたのに、次の曲が鳴り始めた")
     }
 
     func testSkipStaysInsideSong() throws {
@@ -137,44 +126,31 @@ final class SongPlayerTests: XCTestCase {
         XCTAssertEqual(player.currentTime, 0)
     }
 
-    func testRepeatsWholeSongUntilTurnedOff() async throws {
-        let player = try makePlayer(seconds: 0.6)
-        player.repeatMode = .song
+    /// 鳴らしている途中で、5 秒進むなどで曲の終わりを越えたら、終わりで止まる。もう一度押せば、頭から鳴る
+    func testStopsWhenSkippingPastEnd() async throws {
+        let player = try makePlayer(seconds: 4)
         player.play()
-        try await Task.sleep(for: .seconds(2))
-        XCTAssertTrue(player.isPlaying, "1 曲のリピートなのに止まった")
-        player.repeatMode = .off
-        XCTAssertTrue(player.isPlaying, "リピートをやめても、曲の終わりまでは続く")
-        for _ in 0..<50 where player.isPlaying { try await Task.sleep(for: .seconds(0.1)) }
-        XCTAssertFalse(player.isPlaying)
-    }
-
-    func testRepeatsPart() async throws {
-        let player = try makePlayer(seconds: 8)
-        player.seek(to: 5)
+        XCTAssertTrue(player.isPlaying, player.errorMessage ?? "")
+        player.skip(5)
+        for _ in 0..<20 where player.isPlaying { try await Task.sleep(for: .seconds(0.1)) }
+        XCTAssertFalse(player.isPlaying, "曲の終わりを越えたのに、止まらない")
+        XCTAssertEqual(player.currentTime, 4, accuracy: 0.01)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(player.isPlaying, "終わりで止まったあと、ひとりでに鳴り始めた")
         player.play()
-        player.repeatMode = .part(from: 1, to: 1.8)
-        var times: [TimeInterval] = []
-        for _ in 0..<60 {
-            try await Task.sleep(for: .seconds(0.05))
-            times.append(player.currentTime)
-        }
         XCTAssertTrue(player.isPlaying)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(times.min()), 1)
-        XCTAssertLessThanOrEqual(try XCTUnwrap(times.max()), 1.8)
-        XCTAssertGreaterThanOrEqual(zip(times, times.dropFirst()).filter { $0 > $1 }.count, 2, "2 回以上戻るはず: \(times)")
+        XCTAssertLessThan(player.currentTime, 2, "頭から鳴らない")
+        player.pause()
     }
 
     func testNewSongStartsWithOriginalSettings() throws {
         let player = try makePlayer(seconds: 2)
         player.key = KeyChange(2)
         player.speed = Speed(percent: 70)
-        player.repeatMode = .song
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
         try SampleSong.writeTone([(440, 1)], to: url)
         try player.load(Song(title: "次の曲", url: url, duration: 1))
         XCTAssertEqual(player.key, KeyChange(0))
         XCTAssertEqual(player.speed, Speed(percent: 100))
-        XCTAssertEqual(player.repeatMode, .off)
     }
 }

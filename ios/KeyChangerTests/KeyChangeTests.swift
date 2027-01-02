@@ -87,75 +87,22 @@ final class KeyChangeTests: XCTestCase {
         }
     }
 
-    /// 速さとキーをいっしょに変えると、テープを速く回したときのように、速さのとおりに高さも変わること
-    func testLinkedSpeedChangesPitchToo() async throws {
-        for percent in [50, 85, 137, 200] {
-            let rate = Double(percent) / 100, name = "\(percent)%"
-            let output = try await render([(440, 1), (660, 1), (440, 1)], seconds: 2.7 / rate) {
-                $0.effects.isLinked = true
-                $0.speed = Speed(percent: percent)
-                $0.key = KeyChange(5)  // いっしょに変えるときは、使わない
+    /// モノラル(音が 1 本)の曲でも、キーと速さが正しく、左右の両方から同じ大きさで聞こえること(つなぎ方が合わないと、アプリが落ちる)
+    func testKeyAndSpeedWorkForMonoSong() async throws {
+        let ratio = pow(2, 3 / 12.0)
+        for side in [0, 1] {
+            let name = "モノラルの曲の\(side == 0 ? "左" : "右")"
+            let output = try await render([(440, 1), (660, 1), (440, 1)], seconds: 2.7 / 0.85, channels: 1, side: side) {
+                $0.key = KeyChange(3)
+                $0.speed = Speed(percent: 85)
             }
-            let changes = pitchChanges(in: output, between: 440 * rate, and: 660 * rate)
-            print("MEASURE いっしょに \(name): \(changes)")
+            let changes = pitchChanges(in: output, between: 440 * ratio, and: 660 * ratio)
+            print("MEASURE \(name): \(changes)、大きさ \(loudness(output, from: 0.6))")
+            XCTAssertGreaterThan(loudness(output, from: 0.6), 0.1, "\(name)から、音が出ていない")
             guard changes.count == 2 else { XCTFail("\(name): 切り替わりが 2 回のはずが \(changes)"); continue }
-            XCTAssertEqual(changes[1] - changes[0], 1 / rate, accuracy: 0.03, name)
+            XCTAssertEqual(changes[1] - changes[0], 1 / 0.85, accuracy: 0.05, name)
             let middle = (changes[0] + changes[1]) / 2
-            assertPitch(output, from: middle - 0.1, to: middle + 0.1, near: 660 * rate, sampleRate: 44_100, name)
-        }
-    }
-
-    /// 低音を強くすると、高い音に比べて低い音だけが大きくなり、大きい曲でも音が割れないこと
-    func testBassGetsStronger() async throws {
-        let usual = try await render([(60, 1), (880, 1)], seconds: 2.2) { _ in }
-        let levels: [(EffectLevel, Double)] = [(.low, 2.4), (.middle, 4.5), (.high, 6.5)]
-        for (bass, wanted) in levels {
-            let output = try await render([(60, 1), (880, 1)], seconds: 2.2) { $0.effects.bass = bass }
-            let change = { (from: Double) in 20 * log10(self.loudness(output, from: from) / self.loudness(usual, from: from)) }
-            print("MEASURE 低音 \(bass): 低い音 \(change(0.4))dB、高い音 \(change(1.5))dB、最大 \(output.map(abs).max() ?? 0)")
-            XCTAssertGreaterThan(change(0.4) - change(1.5), wanted, "\(bass)")
-            XCTAssertGreaterThan(change(1.5), -6, "\(bass): 曲が小さくなりすぎる")
-        }
-        // 天井いっぱいまで大きくした曲でも、割れない(押さえる部品の誤差として、5% まではよいことにする)
-        let loud = try await render([(60, 2)], seconds: 2, size: 0.95) { $0.effects.bass = .high }
-        print("MEASURE 低音 大きい曲の最大 \(loud.map(abs).max() ?? 0)")
-        XCTAssertLessThan(loud.map(abs).max() ?? 9, 1.05, "音が割れる")
-    }
-
-    /// 曲の途中で、決めた時刻にキーが変わること。くり返しで戻れば、前のキーに戻ること
-    func testChangesKeyInTheMiddleOfSong() async throws {
-        let wanted = try await render([(440, 1.5), (880, 1.5)], seconds: 2.8) { _ in }
-        let turned = try await render([(440, 3)], seconds: 2.8) { $0.effects.turns = [KeyTurn(time: 1.5, semitones: 12)] }
-        let right = pitchChanges(in: wanted, between: 440, and: 880), changes = pitchChanges(in: turned, between: 440, and: 880)
-        print("MEASURE 途中で変える: \(changes)、曲そのものが変わるとき \(right)")
-        XCTAssertEqual(changes.count, 1)
-        XCTAssertEqual(try XCTUnwrap(changes.first), try XCTUnwrap(right.first), accuracy: 0.25)
-
-        let looped = try await render([(440, 3)], seconds: 5, loop: 44_100..<88_200) { $0.effects.turns = [KeyTurn(time: 1.5, semitones: 12)] }
-        XCTAssertGreaterThanOrEqual(pitchChanges(in: looped, between: 440, and: 880).count, 6, "くり返すたびに、キーが戻って、また変わる")
-    }
-
-    /// モノラルの曲でも、全部の効果を使えること(つなぎ方が合わないと、アプリが落ちる)
-    func testEffectsWorkForMonoSong() async throws {
-        let output = try await render([(440, 2)], seconds: 1.5, channels: 1) {
-            $0.key = KeyChange(2)
-            $0.effects.bass = .high
-            $0.effects.echo = .high
-        }
-        assertPitch(output, from: 0.8, to: 1.3, near: 440 * pow(2, 2 / 12.0), sampleRate: 44_100, "モノラル")
-    }
-
-    /// 響きを付けると、音が止んだあとにも残り、だんだん消えること。切れば、残らないこと
-    func testEchoRemainsAfterSound() async throws {
-        for echo in EffectLevel.allCases {
-            let output = try await render([(440, 1), (0, 4)], seconds: 4.8) { $0.effects.echo = echo }
-            let sound = loudness(output, from: 0.6), after = loudness(output, from: 1.4), end = loudness(output, from: 4.3)
-            print("MEASURE 響き \(echo): 鳴っている間 \(sound)、直後 \(after)、3 秒後 \(end)")
-            if echo == .off { XCTAssertLessThan(after, 0.001, "切っても響きが残る"); continue }
-            XCTAssertGreaterThan(after / sound, 0.01, "\(echo): 響きがほとんど聞こえない")
-            XCTAssertLessThan(after / sound, 0.6, "\(echo): 響きが大きすぎる")
-            XCTAssertLessThan(end, after / 4, "\(echo): 響きが消えない")
-            XCTAssertLessThanOrEqual(output.map(abs).max() ?? 9, 1, "\(echo): 音が割れる")
+            assertPitch(output, from: middle - 0.1, to: middle + 0.1, near: 660 * ratio, sampleRate: 44_100, name)
         }
     }
 
@@ -167,41 +114,22 @@ final class KeyChangeTests: XCTestCase {
 
     /// 位置は、鳴らした時間 × 速さで進むこと
     func testPositionFollowsSpeed() async throws {
-        for (percent, isLinked) in [(50, false), (100, false), (200, false), (50, true), (200, true)] {
+        for percent in [50, 100, 200] {
             _ = try await render([(440, 4)], seconds: 1.5) {
-                $0.effects.isLinked = isLinked
                 $0.speed = Speed(percent: percent)
             } atEnd: { graph, seconds in
                 let position = Double(try XCTUnwrap(graph.position, "位置が分からない")) / 44_100
-                print("MEASURE 位置 \(percent)% \(isLinked): \(position)、鳴らした時間 \(seconds)")
-                XCTAssertEqual(position, seconds * Double(percent) / 100, accuracy: 0.03, "\(percent)%\(isLinked ? "(いっしょに変える)" : "")")
+                print("MEASURE 位置 \(percent)%: \(position)、鳴らした時間 \(seconds)")
+                XCTAssertEqual(position, seconds * Double(percent) / 100, accuracy: 0.03, "\(percent)%")
             }
         }
     }
 
-    /// 区間のくり返しで、つなぎ目に無音が入らず、何周もすること
-    func testLoopsWithoutGap() async throws {
-        let rate = 44_100.0
-        // 1.0〜1.5 秒の区間。まん中の 1.25 秒で 440Hz から 660Hz に変わる。
-        let output = try await render([(440, 1.25), (660, 2)], seconds: 2.4, start: Int64(rate),
-                                      loop: Int64(rate)..<Int64(rate * 1.5)) { _ in }
-        let changes = pitchChanges(in: output, between: 440, and: 660)
-        print("MEASURE くり返し: \(changes)")
-        XCTAssertGreaterThanOrEqual(changes.count, 7, "3 周以上していない")
-        for (a, b) in zip(changes, changes.dropFirst()) { XCTAssertEqual(b - a, 0.25, accuracy: 0.04) }
-        let sounding = output.drop { abs($0) < 0.1 }
-        var quiet = 0, longest = 0
-        for sample in sounding { quiet = abs(sample) < 0.02 ? quiet + 1 : 0; longest = max(longest, quiet) }
-        XCTAssertLessThan(Double(longest) / rate, 0.005, "つなぎ目に無音がある")
-    }
-
-    func testFrameAfterLooping() {
+    /// 鳴り始める前(先に読み込んだ分が、まだ聞こえていない間)も、始めた位置より前にはならない
+    func testFrameNeverGoesBeforeStart() {
         let frame = KeyChangeGraph.frame
-        XCTAssertEqual(frame(100, 50, nil), 150)
-        XCTAssertEqual(frame(100, -3, nil), 100)
-        XCTAssertEqual(frame(0, 250, 100..<300), 250)
-        XCTAssertEqual(frame(0, 300, 100..<300), 100)
-        XCTAssertEqual(frame(150, 150 + 200 * 3 + 7, 100..<300), 107)
+        XCTAssertEqual(frame(100, 50), 150)
+        XCTAssertEqual(frame(100, -3), 100)
     }
 
     private func assertPitch(_ samples: [Float], from: Double, to: Double, near expected: Double,
@@ -224,7 +152,7 @@ final class KeyChangeTests: XCTestCase {
 
     /// 低い音と高い音が切り替わった時刻(秒)
     private func pitchChanges(in samples: [Float], between low: Double, and high: Double, sampleRate: Double = 44_100) -> [Double] {
-        // 鳴り始める前のごく小さなゆれ(テープのように速く回す部品が、0.0001 ほどの大きさで先に出す)は、音の高さではないので数えない
+        // 鳴り始める前のごく小さなゆれは、音の高さではないので数えない
         let start = Double(samples.firstIndex { abs($0) >= 0.02 } ?? samples.count)
         let crossings = zeroCrossings(samples).filter { $0 >= start }, width = 6
         var isHigh: Bool?, times: [Double] = []
@@ -237,22 +165,22 @@ final class KeyChangeTests: XCTestCase {
         return times
     }
 
-    /// スピーカーから音を出さずに、結果だけを計算する
-    private func render(_ parts: [(Double, Double)], seconds: Double, sampleRate: Double = 44_100, size: Double = 0.4, channels: Int = 2,
-                        start: AVAudioFramePosition = 0,
-                        loop: Range<AVAudioFramePosition>? = nil, prepare: (KeyChangeGraph) -> Void,
+    /// スピーカーから音を出さずに、結果だけを計算する。iPhone と同じように左右の 2 つで受け、side の側(0 が左、1 が右)を返す
+    private func render(_ parts: [(Double, Double)], seconds: Double, sampleRate: Double = 44_100, channels: Int = 2, side: Int = 0,
+                        prepare: (KeyChangeGraph) -> Void,
                         atEnd: (KeyChangeGraph, _ seconds: Double) throws -> Void = { _, _ in }) async throws -> [Float] {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: url) }
-        try SampleSong.writeTone(parts.map { (hz: $0.0, seconds: $0.1) }, to: url, sampleRate: sampleRate, size: size, channels: channels)
+        try SampleSong.writeTone(parts.map { (hz: $0.0, seconds: $0.1) }, to: url, sampleRate: sampleRate, channels: channels)
         let file = try AVAudioFile(forReading: url)
 
         let graph = KeyChangeGraph()
-        try graph.engine.enableManualRenderingMode(.offline, format: file.processingFormat, maximumFrameCount: 4096)
+        let both = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2))
+        try graph.engine.enableManualRenderingMode(.offline, format: both, maximumFrameCount: 4096)
         graph.connect(format: file.processingFormat)
         prepare(graph)
         try graph.engine.start()
-        graph.play(file, from: start, loop: loop) {}
+        graph.play(file, from: 0) {}
 
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: graph.engine.manualRenderingFormat, frameCapacity: 4096))
         var output: [Float] = []
@@ -262,9 +190,7 @@ final class KeyChangeTests: XCTestCase {
                 XCTFail("計算が途中で止まりました")
                 return output
             }
-            output.append(contentsOf: UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
-            graph.follow()  // 本当の再生では、時計が呼ぶ
-            if loop != nil { try await Task.sleep(for: .milliseconds(10)) }  // 次の周を予約する時間をあげる
+            output.append(contentsOf: UnsafeBufferPointer(start: data[side], count: Int(buffer.frameLength)))
         }
         try atEnd(graph, Double(output.count) / sampleRate)  // まとめて計算するので、頼んだ秒数より少し長い
         graph.stop()

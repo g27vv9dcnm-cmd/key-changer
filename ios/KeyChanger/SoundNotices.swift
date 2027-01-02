@@ -38,7 +38,6 @@ extension PlaybackManager {
     convenience init(player: SongPlayer, page: BrowserPage) {
         // 鳴っている間は、画面が自動で暗くならないようにする
         self.init(file: player, page: page) { UIApplication.shared.isIdleTimerDisabled = $0 }
-        player.mayPlayNext = { [weak self] in await self?.mayPlayNext() ?? false }
         page.whenPressed = { [weak self, weak page] in
             if let self, let page { Task { await self.play(page) } }
         }

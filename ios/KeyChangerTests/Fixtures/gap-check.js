@@ -1,5 +1,5 @@
 // 次の切れの正しい始まりが、データを読むまで分からないとき(mp3 の HLS は、一覧に書かれた時刻より少し早く始まる)に、
-// 切れ目で音が途切れないかを測る。前に Web フォルダの pv-shifter.js・sound-shaper.js・key-engine.js をつないで動かす。
+// 切れ目で音が途切れないかを測る。前に Web フォルダの pv-shifter.js・key-engine.js をつないで動かす。
 // 1 回に作る分が、一覧の上ではすき間に見える所でちょうど終わるように、切れ目の場所を、鳴らし始めてから決める。
 //   wobble … 波の間隔の乱れ。quietest … いちばん小さい所(0.02 秒ごと。ふだんの大きさを 1 とする)
 const RATE = 44100, sleep = ms => new Promise(r => setTimeout(r, ms)), CHUNK = 134 * 100; // key-engine.js が 1 回に作る長さ

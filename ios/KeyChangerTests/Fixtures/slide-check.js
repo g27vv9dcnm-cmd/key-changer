@@ -1,12 +1,10 @@
-// 「速さとキーをいっしょに変える」が効くかを測る。0〜6 秒が 440Hz の見本を再生しているページで動かす。
-//   steps … 速さごとの、音の高さ(hz)と波の乱れ(wobble)、動画とのずれ(drift)
-//   slide … 速さを 1 倍から 1.5 倍まで、指で動かすように少しずつ変えた間の、いちばん小さい音(quietest)と、鳴らし直した回数。
-//           アプリと同じように、page-controls.js に頼んで速さを変える。
+// 速さを指で動かしている間も、音が途切れず、キーが変わらないかを測る。0〜6 秒が 440Hz、そのあと 660Hz の見本を再生しているページで動かす。
+//   slide … キー +2 のまま、速さを 1 倍から 1.5 倍まで、指で動かすように少しずつ変えた間の、いちばん小さい音(quietest)と、鳴らし直した回数(starts)、
+//           離したあとの、音の高さ(hz)と波の乱れ(wobble)、動画とのずれ(drift)。アプリと同じように、page-controls.js に頼んで速さを変える。
 //           clock は、原因を探すための、[動かし始めてからのミリ秒, 動画の位置] の記録
-//   both … 別々に変えるとき、速さ(1 → 1.25)とキー(+2 → −3)を、1 つの点で動かすように同時に変えた間
-//   plain … 速さが 1 倍なら、元の音のままか。apart … やめたら、高さが元に戻るか
+//   both … 速さ(1 → 1.25)とキー(+2 → −3)を、同時に変えた間
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const media = document.querySelector('video, audio'), result = { steps: [] };
+const media = document.querySelector('video, audio'), result = {};
 const until = async (is, ms) => { for (const from = performance.now(); performance.now() - from < ms; await sleep(5)) if (is()) return true; return false; };
 const isRunning = () => keyShift.status.running;
 let meter;
@@ -21,23 +19,7 @@ async function measure() {
 }
 
 await media.play();
-keyShift.effects({ isLinked: true });
-await sleep(700);
-result.plain = !isRunning();
-for (const rate of [1.25, 0.8, 2, 0.5]) {
-  for (let tries = 1, isClean = false; tries <= 3 && !isClean; tries++) { // 測っている間に合わせ直した回と、音の時計が止まった回は、測り直す
-    media.currentTime = 0.5;
-    setSpeed(media, rate);
-    await until(() => isRunning() && !media.seeking && media.currentTime > 0.6, 15000);
-    await sleep(900);
-    const { starts } = keyShift.status, lag = watchClock();
-    await sleep(600);
-    const step = { rate, tries, lag: lag(), ...await measure(), drift: keyShift.drift, time: media.currentTime };
-    isClean = keyShift.status.starts === starts && isSteady(step.lag) && media.currentTime < 5.8;
-    if (isClean || tries === 3) result.steps.push(step);
-  }
-}
-
+keyShift.set(2);
 setSpeed(media, 1);
 media.currentTime = 0.5;
 keyShift.slide(0);
@@ -96,13 +78,6 @@ async function slideFrom(start, move, last) {
   }
   return measured;
 }
-result.slide = await slideFrom(0, share => askSpeed(1 + share / 2), 0);
-
-media.currentTime = 0.5;
-keyShift.effects({});
-keyShift.set(2);
-await sleep(1500);
-result.apart = { ...await measure(), time: media.currentTime };
-
+result.slide = await slideFrom(2, share => askSpeed(1 + share / 2), 2);
 result.both = await slideFrom(2, share => { askSpeed(1 + share / 4); keyShift.slide(2 - 5 * share); }, -3);
 return JSON.stringify(result);

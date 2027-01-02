@@ -14,13 +14,8 @@ struct SavedSong: Codable, Identifiable, Equatable {
     var source: Source
     var key = KeyChange(0)
     var speed = Speed(percent: 100)
-    var effects = SoundEffects()
-    var repeatMode = Repeat.off
     var lastUsed: Date
     var isFavorite = false
-
-    /// 保存する項目。効果とくり返しは、アプリを終えるまでだけ覚えている
-    private enum CodingKeys: String, CodingKey { case id, title, source, key, speed, lastUsed, isFavorite }
 }
 
 extension SavedSong.Source {
@@ -122,7 +117,7 @@ final class SongBook {
     /// 曲の設定を覚える。何も変えていない曲は、新しくは足さない。お気に入りの印は、前のまま。
     func remember(_ song: SavedSong) {
         guard isReady else { return }
-        let isAsItIs = song.key == KeyChange(0) && song.speed == Speed(percent: 100) && song.effects.isOff && song.repeatMode == .off
+        let isAsItIs = song.key == KeyChange(0) && song.speed == Speed(percent: 100)
         let old = self.song(song.id)
         if isAsItIs && old == nil { return }
         var song = song

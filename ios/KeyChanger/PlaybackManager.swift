@@ -7,7 +7,7 @@ enum SongRequest: Equatable {
     case page(URL)
     /// ファイルを選ぶ画面で選んだもの
     case file(URL)
-    /// マイキー帳か履歴から選んだファイル。場所の控えと、曲の番号
+    /// マイキー帳から選んだファイル。場所の控えと、曲の番号
     case savedFile(Data, id: String)
 
     var isFile: Bool { if case .page = self { false } else { true } }
@@ -217,15 +217,6 @@ final class PlaybackManager {
         guard mine == number else { return }
         isReconnecting = false
         await start(file, mine)
-    }
-
-    /// 続けて流す曲の、次の 1 曲を鳴らしてよいか。ページの音を止めてから答える(続けて流す機能といっしょに、段階 3 で消す)
-    func mayPlayNext() async -> Bool {
-        guard isInFront, !isInterrupted else { return false }
-        let mine = begin(file)
-        guard await silence([page], mine) else { return false }
-        finish()
-        return true
     }
 
     // MARK: - 中の仕組み

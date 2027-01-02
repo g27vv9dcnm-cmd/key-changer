@@ -16,10 +16,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
   const FADE = 0.02;      // 切り替えるときに音を重ねる長さ(秒)
   const RATE = 44100;     // 音を扱う細かさ(1秒あたりのサンプル数)
 
-  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, shaper = null, run = null, reported = null;
+  let semitones = 0, plan = STEADY, timer = null, context = null, master = null, run = null, reported = null;
   let isLoud = true;           // ページから見て、音が出ているはずか
   let offset = 0;              // 音を、映像より何秒早く出すか(本人が合わせた分。負の値なら遅く出す)
-  let effects = {}, turns = []; // キーのほかの変え方(下の effects() を参照)と、曲の途中で変える所
   const quiet = new Set();     // ここで元の音を消した相手
   const watched = new WeakSet();
   // うまく動かないときに、原因を探すための記録。starts: 鳴らし始めた回数、restarts: 鳴らし直した理由ごとの回数、
@@ -40,8 +39,6 @@ function keyEngine({ current, trackOf, silence, tell }) {
     context = new AudioContext({ sampleRate: RATE, latencyHint: 'playback' });
     master = new GainNode(context, { gain: isLoud ? 1 : 0 });
     master.connect(context.destination);
-    shaper = soundShaper(context, master);
-    shaper.set(effects);
   }
 
   // アプリを離れて戻ったときや電話のあと、音の出口が止まったままになることがある(WebKit bug 263627・276687)。
@@ -65,7 +62,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const old = context;
     record.add('出口の作り直し');
     end(run);
-    run = context = master = shaper = null;
+    run = context = master = null;
     await Promise.race([old.close().catch(note), new Promise(done => setTimeout(done, 500))]); // 閉じられないまま、待ち続けない
   }
 
@@ -231,19 +228,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
   }
 
   // いくつの半音ずらして作るか。再生速度を変えて鳴らすぶんの高さは、先に打ち消しておく。
-  // 速さとキーをいっしょに変えるときは、打ち消さない。作り直さずに速く(遅く)鳴らすだけなので、音が悪くならない。
-  // at は曲の中の位置(サンプル数)
-  function shiftFor(rate, at) {
-    const shift = effects.isLinked ? turnAt(at) : keyAt(at) - 12 * Math.log2(rate);
+  function shiftFor(rate) {
+    const shift = Math.max(-12, Math.min(12, semitones)) - 12 * Math.log2(rate);
     return Math.abs(shift) < 1e-6 ? 0 : shift;
   }
-  // 曲の途中で変えるように決めてあれば、その分を足す
-  const turnAt = at => turns.findLast(turn => turn.at <= at)?.by ?? 0;
-  const keyAt = at => Math.max(-12, Math.min(12, semitones + turnAt(at)));
-
-  // 聞こえる高さが、元の何倍か。声の感じを変えないときに、音色の山をどれだけ戻すかになる(1 なら戻さない)。
-  // 速さとキーをいっしょに変えるときは、高さを作り直さないので、使えない
-  const voiceFor = at => effects.keepsVoice && !effects.isLinked ? 2 ** (keyAt(at) / 12) : 1;
 
   // 耳に届くまでに遅れる分(Bluetooth など。iOS 18.4 から分かる)と、本人が合わせた分だけ、先を鳴らす
   const early = () => (context.outputLatency || 0) + offset;
@@ -255,9 +243,7 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const heard = early();
     const first = Math.round((video.currentTime + (startAt - context.currentTime + heard) * rate) * sampleRate);
     const shifter = new PitchShifter(sampleRate);
-    shifter.setSemitones(shiftFor(rate, first));
-    shifter.keepVoice(voiceFor(first));
-    shifter.quietCenter(effects.center ?? 0);
+    shifter.setSemitones(shiftFor(rate));
     shifter.reset();
     const latency = Math.round(shifter.latency), warm = shifter.N;
     // 音の高さを変える部品は少し遅れて音を出すので、その分だけ手前から通して、最初を捨てる
@@ -266,11 +252,9 @@ function keyEngine({ current, trackOf, silence, tell }) {
     const waste = new Float32Array(warm + latency);
     shifter.process(lead.left, lead.right, waste, new Float32Array(waste.length), waste.length);
     const gain = new GainNode(context, { gain: 0 });
-    gain.connect(shaper.entry);
-    return { video, track, recipe: recipe(rate), plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, off: 0, offTimes: 0, sources: new Set() };
+    gain.connect(master);
+    return { video, track, shift: shiftFor(rate), plan, chunk: chunkFor(rate), rate, shifter, gain, startAt, first, heard, offset, readFrom: first + latency, made: 0, off: 0, offTimes: 0, sources: new Set() };
   }
-  // 作り方が変わったかを見分けるための印
-  const recipe = rate => `${shiftFor(rate, -1)} ${effects.keepsVoice === true} ${effects.center ?? 0} ${JSON.stringify(turns)}`;
   // 元の音を 速さ(%)× size サンプルずつ使うと、鳴らす長さがちょうど 100 × size サンプルになり、つなぎ目がずれない
   const chunkFor = rate => Math.round(rate * 100) * plan.size;
 
@@ -285,16 +269,10 @@ function keyEngine({ current, trackOf, silence, tell }) {
     }
   }
 
-  // 1 回分の音の、高さを変える。途中に変わり目があれば、そこで分ける
+  // 1 回分の音の、高さを変える
   function shape(run, sound, buffer) {
-    const from = run.first + run.made * run.chunk, parts = [sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1)];
-    for (let done = 0; done < run.chunk;) {
-      const at = from + done, next = turns.find(turn => turn.at > at), count = Math.min(run.chunk - done, next ? next.at - at : Infinity);
-      run.shifter.setSemitones(shiftFor(run.rate, at));
-      run.shifter.keepVoice(voiceFor(at));
-      run.shifter.process(...parts.map(part => part.subarray(done, done + count)), count);
-      done += count;
-    }
+    run.shifter.setSemitones(shiftFor(run.rate));
+    run.shifter.process(sound.left, sound.right, buffer.getChannelData(0), buffer.getChannelData(1), run.chunk);
   }
 
   // いまから予約しても確実に間に合う、一番早い時刻(時計は baseLatency くらいずつ飛び飛びに進む)
@@ -421,12 +399,11 @@ function keyEngine({ current, trackOf, silence, tell }) {
   // いまの音を作り直す理由。作り直さなくてよければ null
   function staleness(run, video, track) {
     if (run.video !== video || run.track !== track) return 'song';
-    if (run.plan !== plan || (plan === STEADY && (run.rate !== video.playbackRate || run.recipe !== recipe(run.rate))) || run.offset !== offset) return 'choice';
+    if (run.plan !== plan || (plan === STEADY && (run.rate !== video.playbackRate || run.shift !== shiftFor(run.rate))) || run.offset !== offset) return 'choice';
     return playedOut(run) ? 'late' : run.offTimes >= 3 && clock.pace !== 0 ? 'drift' : null;
   }
 
-  const isAsItIs = () => plan === STEADY && !effects.center && !effects.bass && !effects.echo && !turns.length
-    && (effects.isLinked ? (current()?.playbackRate ?? 1) === 1 : semitones === 0);
+  const isAsItIs = () => plan === STEADY && semitones === 0;
   const wantsOriginal = () => isAsItIs() || document.querySelector('.ad-showing') !== null;
 
   // 変えた音を鳴らせないまま、いつから待っているか(waitingSince)と、最後に何かの音が聞こえていた時刻(heardAt)
@@ -558,19 +535,6 @@ function keyEngine({ current, trackOf, silence, tell }) {
     renew() { reported = null; isNotWaiting(); },
     // 音を映像より何秒早く出すか
     lead(value) { if (offset !== value) { offset = value; safeTick(); } },
-    // キーのほかの変え方。使わないものは書かなくてよい
-    //   isLinked … 速さとキーをいっしょに変える(テープを速く回したときのように、速さのとおりに高さも変わる。set の高さは使わない)
-    //   keepsVoice … 高さを変えても、声の感じ(音色の山の場所)は変えない。isLinked のときは効かない
-    //   center … まん中から聞こえる音(たいてい、歌の声)を、どれだけ小さくするか(0〜1)
-    //   turns … 曲の途中でキーを変える所。from 秒から先は、キーを by だけさらに上げる(時刻の順に並べる)
-    //   bass・echo … 低音の強さと、響きの大きさ(sound-shaper.js)
-    effects(value) {
-      if (JSON.stringify(effects) === JSON.stringify(value)) return;
-      effects = value;
-      turns = (value.turns ?? []).map(({ from, by }) => ({ at: Math.round(from * RATE), by }));
-      shaper?.set(effects);
-      safeTick();
-    },
     // ページの消音ボタンに合わせる
     loud(value) { isLoud = value; if (master) master.gain.value = value ? 1 : 0; },
     note,

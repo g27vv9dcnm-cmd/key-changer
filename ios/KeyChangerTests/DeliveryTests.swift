@@ -34,7 +34,7 @@ final class DeliveryTests: XCTestCase {
         page = nil
     }
 
-    /// 音の効果などを確かめる 2 つの届き方。どちらも、同じプログラムを別の場所で動かす。
+    /// 鳴らす場面を確かめる 2 つの届き方。どちらも、同じプログラムを別の場所で動かす。
     /// iOS 18 を動かす Mac は遅く、両方だと全部のテストが時間切れ(40 分)になるので、YouTube と同じ届き方だけにする。
     private var places: [(String, WKContentWorld)] {
         let video = ("how=mse&src=/media/mixed.mp4", PageScript.page)
@@ -111,7 +111,7 @@ final class DeliveryTests: XCTestCase {
     func testNoGapBeforeNextPieceIsRead() async throws {
         struct Result: Decodable { let started: Bool; let wobble, quietest, seconds: Double? }
         try await page.open("https://media.test/empty")
-        let library = ["play-log", "start-plan", "pv-shifter", "sound-shaper", "key-engine"].map { PageScript.load($0) }.joined(separator: "\n")
+        let library = ["play-log", "start-plan", "pv-shifter", "key-engine"].map { PageScript.load($0) }.joined(separator: "\n")
         let result: Result = try await page.measure("gap-check", after: library, in: PageScript.apart)
         XCTAssertTrue(result.started, "変えた音が鳴らない")
         XCTAssertGreaterThan(try XCTUnwrap(result.seconds), 1.5, "切れ目の先まで録れていない")
@@ -409,98 +409,24 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
-    /// 速さとキーをいっしょに変えられること。指で動かしている間も、音が途切れないこと
-    func testSpeedAndKeyMoveTogether() async throws {
-        struct Sound: Decodable { let hz: Double?; let wobble, drift: Double?; let rate: Double?; let time: Double }
+    /// 速さを指で動かしている間も、音が途切れず、キーが変わらないこと。速さとキーを同時に動かしても同じこと
+    func testKeyStaysWhileSpeedSlides() async throws {
+        struct Sound: Decodable { let hz, wobble: Double?; let drift: Double? }
         struct Slide: Decodable { let usual, quietest: Double; let starts: Int; let end: Sound }
-        struct Result: Decodable { let plain: Bool; let steps: [Sound]; let slide, both: Slide; let apart: Sound }
+        struct Result: Decodable { let slide, both: Slide }
         for (options, world) in places {
             try await page.open("https://media.test/play?" + options)
-            let result: Result = try await page.measure("link-check", in: world)
-            XCTAssertTrue(result.plain, "\(options): 速さが 100% なら、元の音のまま")
-            // 別々に変えるときの、最後の高さは −3
-            var sounds: [(Sound, Double)] = result.steps.map { ($0, $0.rate ?? 1) }
-            sounds.append((result.slide.end, 1.5))
-            sounds.append((result.both.end, pow(2, -3 / 12.0)))
-            for (sound, rate) in sounds {
-                let name = "\(options) 高さ \(rate) 倍", hz = try XCTUnwrap(sound.hz, name + ": 音が出ていない")
-                XCTAssertLessThan(abs(1200 * log2(hz / (440 * rate))), 10, name + ": \(hz)Hz")
-                XCTAssertLessThan(try XCTUnwrap(sound.wobble), 0.02, name + ": 音が途切れている")
-                XCTAssertLessThan(abs(try XCTUnwrap(sound.drift)), 0.08, name + ": 映像とずれている")
+            let result: Result = try await page.measure("slide-check", in: world)
+            let slides = [(result.slide, 2.0, "速さだけ"), (result.both, -3, "速さとキー")]
+            for (slide, semitones, what) in slides {
+                let name = "\(options) \(what)を動かす", hz = try XCTUnwrap(slide.end.hz, name + ": 離したあと、音が出ていない")
+                XCTAssertLessThan(abs(1200 * log2(hz / (440 * pow(2, semitones / 12)))), 10, name + ": 離したあとの高さが \(hz)Hz")
+                XCTAssertLessThan(try XCTUnwrap(slide.end.wobble), 0.02, name + ": 離したあとの音が途切れている")
+                XCTAssertLessThan(abs(try XCTUnwrap(slide.end.drift)), 0.08, name + ": 映像とずれている")
+                XCTAssertGreaterThan(slide.usual, 0.1, name + ": 動かす前の音が小さすぎて、途切れたかを比べられない")
+                XCTAssertGreaterThan(slide.quietest, slide.usual / 2, name + ": 動かしている間に音が途切れる")
+                XCTAssertLessThanOrEqual(slide.starts, 4, name + ": 動かしている間に、何度も鳴らし直している")
             }
-            for slide in [result.slide, result.both] {
-                XCTAssertGreaterThan(slide.quietest, slide.usual / 2, "\(options): 動かしている間に音が途切れる")
-                XCTAssertLessThanOrEqual(slide.starts, 4, "\(options): 動かしている間に、何度も鳴らし直している")
-            }
-            let apart = try XCTUnwrap(result.apart.hz, options)
-            XCTAssertLessThan(abs(1200 * log2(apart / (440 * pow(2, 2 / 12.0)))), 10, "\(options): やめても、別々にならない")
-        }
-    }
-
-    /// キーが原曲のままでも、低音や響きだけを使えること。強さを変えても、音が途切れないこと
-    func testShapesSoundInOriginalKey() async throws {
-        struct Result: Decodable {
-            let plain, starts, stops: Bool
-            let usual, quietest, hz, drift: Double
-            let restarts: Int
-            let changedHz: Double?
-        }
-        for (options, world) in places {
-            try await page.open("https://media.test/play?" + options)
-            let result: Result = try await page.measure("shaping-check", in: world)
-            XCTAssertTrue(result.plain, "\(options): 使う前から、音を作り直している")
-            XCTAssertTrue(result.starts, "\(options): 低音を強くしても、変えた音にならない")
-            XCTAssertEqual(result.hz, 440, accuracy: 1, "\(options): 高さまで変わった")
-            XCTAssertLessThan(abs(result.drift), 0.08, "\(options): 映像とずれている")
-            XCTAssertGreaterThan(result.quietest, result.usual / 3, "\(options): 強さを変えると、音が途切れる")
-            XCTAssertEqual(result.restarts, 0, "\(options): 強さを変えるたびに、鳴らし直している")
-            if let hz = result.changedHz { XCTAssertEqual(hz, 440 * pow(2, 3 / 12.0), accuracy: 2, "\(options): キーも変えられない") }
-            XCTAssertTrue(result.stops, "\(options): 全部やめても、元の音に戻らない")
-        }
-    }
-
-    /// 声の感じを変えないようにすると、再生中の音でも、音色の山(1500Hz)が動かないこと。やめれば、いつもの音に戻ること
-    func testKeepsVoiceWhilePlaying() async throws {
-        struct Result: Decodable { let moved, kept, fast, linked, back: Double }
-        for (options, world) in places {
-            try await page.open("https://media.test/play?" + options)
-            let result: Result = try await page.measure("voice-playing-check", in: world)
-            XCTAssertEqual(result.moved, 1500 * pow(2, -5 / 12.0), accuracy: 40, "\(options): 使わないときは、キーといっしょに動く")
-            XCTAssertEqual(result.back, result.moved, accuracy: 40, "\(options): やめても、戻らない")
-            XCTAssertEqual(result.kept, 1500, accuracy: 150, options)
-            XCTAssertEqual(result.fast, 1500, accuracy: 150, "\(options): 速さも変えると、声の感じが変わる")
-            XCTAssertEqual(result.linked, 1500 * 1.25, accuracy: 40, "\(options): 速さとキーをいっしょに変えるときまで、音を作り直している")
-        }
-    }
-
-    /// 声を小さくすると、再生中の音でも、まん中の音だけが小さくなること。キーが原曲のままでも使えること
-    func testQuietsVoiceWhilePlaying() async throws {
-        struct Level: Decodable { let center, side: Double }
-        struct Result: Decodable { let usual, quiet, original, linked: Level; let stops: Bool }
-        for (options, world) in places {
-            try await page.open("https://media.test/play?" + options)
-            let result: Result = try await page.measure("center-playing-check", in: world)
-            for (name, level) in [("キー +3", result.quiet), ("原曲のキー", result.original), ("いっしょに変えるとき", result.linked)] {
-                XCTAssertLessThan(level.center, result.usual.center - 9, "\(options) \(name): 声が小さくならない")
-                XCTAssertGreaterThan(level.side, result.usual.side - 3, "\(options) \(name): 伴奏まで小さくなる")
-            }
-            XCTAssertTrue(result.stops, "\(options): やめても、元の音に戻らない")
-        }
-    }
-
-    /// 効果を全部重ねても、大きく作った曲の音が割れず、途切れず、映像とずれないこと。作るのが、鳴らすのに間に合うこと
-    func testAllEffectsTogether() async throws {
-        struct Result: Decodable { let peak, quietest, usual, hz, busy: Double; let drift: Double?; let restarts: Int; let stops: Bool }
-        for (options, world) in places {
-            try await page.open("https://media.test/play?" + options)
-            let result: Result = try await page.measure("all-effects-check", in: world)
-            XCTAssertLessThanOrEqual(result.peak, 1, "\(options): 音が割れる")
-            XCTAssertGreaterThan(result.quietest, result.usual / 3, "\(options): 音が途切れる")
-            XCTAssertEqual(result.restarts, 0, "\(options): 途中で鳴らし直している")
-            XCTAssertLessThan(abs(try XCTUnwrap(result.drift)), 0.08, "\(options): 映像とずれている")
-            XCTAssertEqual(result.hz, 700 * pow(2, 5 / 12.0), accuracy: 12, "\(options): 途中で変えたあとの高さ")
-            XCTAssertLessThan(result.busy, 0.7, "\(options): 音を作るのが、鳴らすのに間に合わなくなる")
-            XCTAssertTrue(result.stops, "\(options): 全部やめても、元の音に戻らない")
         }
     }
 
@@ -513,30 +439,6 @@ final class DeliveryTests: XCTestCase {
             XCTFail("終わらないプログラムを、待つのをやめない")
         } catch let problem as TestPage.TookTooLong {
             XCTAssertTrue(problem.description.contains("届いた所"), "動画の様子が書かれていない: \(problem)")
-        }
-    }
-
-    /// 曲の途中で、決めた時刻にキーが変わること。変わり目で音が途切れず、前に戻せば、前のキーに戻ること
-    func testChangesKeyInTheMiddleOfSong() async throws {
-        struct Pass: Decodable { let rate, quietest: Double; let restarts: Int; let seen: [[Double]] }
-        struct Result: Decodable { let passes: [Pass]; let back: [Double]; let linked, fromOriginal: [[Double]] }
-        /// その高さが初めて聞こえた時刻
-        func first(_ by: Double, in seen: [[Double]]) -> Double { seen.first { abs($0[1] - by) < 0.15 }?[0] ?? -1 }
-        for (options, world) in places {
-            try await page.open("https://media.test/play?" + options)
-            let result: Result = try await page.measure("turn-check", in: world)
-            for pass in result.passes {
-                let name = "\(options) 速さ \(pass.rate): \(pass.seen)"
-                XCTAssertLessThan(first(2, in: pass.seen), 2.3, name)
-                XCTAssertEqual(first(7, in: pass.seen), 2.5, accuracy: 0.25, name)
-                XCTAssertEqual(first(-2, in: pass.seen), 3.5, accuracy: 0.25, name)
-                XCTAssertEqual(pass.seen.last?[1] ?? 0, -2, accuracy: 0.15, name)
-                XCTAssertGreaterThan(pass.quietest, 0.1, "\(name) 変わり目で音が途切れる")
-                XCTAssertEqual(pass.restarts, 0, "\(name) 変わり目で鳴らし直している")
-            }
-            XCTAssertTrue(!result.back.isEmpty && result.back.allSatisfy { abs($0 - 2) < 0.15 }, "\(options): 前に戻しても、キーが戻らない \(result.back)")
-            XCTAssertEqual(first(12, in: result.linked), 2.5, accuracy: 0.25, "\(options): \(result.linked)")
-            XCTAssertEqual(first(1, in: result.fromOriginal), 2.5, accuracy: 0.25, "\(options): \(result.fromOriginal)")
         }
     }
 

@@ -44,7 +44,7 @@ struct BrowserView: View {
             Button("消す", role: .destructive) { Task { await page.clearSiteData() } }
             Button("キャンセル", role: .cancel) {}
         } message: {
-            Text("開いたサイトがこのiPhoneに残した記録(ログインの状態など)を、すべて消します。マイキー帳・お気に入り・履歴は消えません。")
+            Text("開いたサイトがこのiPhoneに残した記録(ログインの状態など)を、すべて消します。マイキー帳・お気に入りは消えません。")
         }
     }
 
@@ -136,10 +136,6 @@ struct BrowserView: View {
             if let song = page.currentSong { book.setFavorite(!isFavorite, for: song) }
         }
         .disabled(page.songID == nil)
-        Button("歌詞を探す", systemImage: "text.magnifyingglass") {
-            if let title = page.songTitle { LyricsPage.open(for: title) }
-        }
-        .disabled(page.songTitle == nil)
         Button("映像と音のずれを直す", systemImage: "slider.horizontal.3") { isFixingSync = true }
             .disabled(page.songID == nil)
         Button("ページを読み直す", systemImage: "arrow.clockwise", action: page.reload)

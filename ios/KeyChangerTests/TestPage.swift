@@ -318,7 +318,10 @@ extension BrowserPage {
 
 extension SongPlayer {
     /// 管理役を通さずに、開くだけ。開けなかったら、わけを出す
-    func open(_ url: URL) async { await open([url]) }
+    func open(_ url: URL) async {
+        do { try await load(.file(url)) } catch { show(error) }
+    }
+
     func open(bookmark: Data) async {
         do { try await load(.savedFile(bookmark, id: "")) } catch { show(error) }
     }

@@ -47,21 +47,6 @@ final class BrowserPage: NSObject, Playback {
         }
     }
 
-    let canReshapeSound = true
-    var effects = SoundEffects() {
-        didSet {
-            sendKey()
-            remember()
-        }
-    }
-
-    var repeatMode = Repeat.off {
-        didSet {
-            sendRepeat()
-            remember()
-        }
-    }
-
     /// 映像と音のずれの直し。曲ごとではなく、つないでいるイヤホンなどによるので、1 つだけ覚える
     var lead = SoundLead.saved {
         didSet {
@@ -71,7 +56,6 @@ final class BrowserPage: NSObject, Playback {
     }
 
     @ObservationIgnored private let book: SongBook?
-    @ObservationIgnored private let history: History?
     /// 覚えておいた設定を当てている間は、覚え直さない
     @ObservationIgnored private var isApplying = false
     @ObservationIgnored private var titleCheck: Task<Void, Never>?
@@ -94,9 +78,8 @@ final class BrowserPage: NSObject, Playback {
     /// 次のページを開こうとして、やめたか失敗した。そのとき iPhone は、いまのページの動画の読み込みをやめているので、次に鳴らすときは読み直す
     @ObservationIgnored private var isCut = false
 
-    init(book: SongBook? = nil, history: History? = nil) {
+    init(book: SongBook? = nil) {
         self.book = book
-        self.history = history
         super.init()
         book?.whenReady.append { [weak self] in self?.bookBecameReady() }
     }
@@ -190,7 +173,6 @@ final class BrowserPage: NSObject, Playback {
     /// 開いたサイトが iPhone に残したもの(クッキーなど)をすべて消し、いまのページを読み直す
     func clearSiteData() async {
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-        LyricsPage.clearData()
         if isOpen { reload() }
     }
 
@@ -255,7 +237,7 @@ final class BrowserPage: NSObject, Playback {
 
     var currentSong: SavedSong? {
         source.map { SavedSong(id: $0.id, title: songTitle ?? $0.fallbackTitle, source: $0,
-                               key: key, speed: speed, effects: effects, repeatMode: repeatMode, lastUsed: .now) }
+                               key: key, speed: speed, lastUsed: .now) }
     }
 
     /// マイキー帳をあとから読めた
@@ -273,11 +255,6 @@ final class BrowserPage: NSObject, Playback {
     private func remember() {
         guard !isApplying, !isSlidingKey, let currentSong else { return }
         book?.remember(currentSong)
-    }
-
-    /// 音が鳴っている間だけ、いまの曲を履歴に残す
-    private func noteHeard() {
-        if isPlaying, let currentSong { history?.heard(currentSong) }
     }
 
     /// いまのページの題名。いまの曲のページでなければ nil(聴いたまま別のページへ移ったとき、曲の名前が変わらないように)
@@ -300,7 +277,6 @@ final class BrowserPage: NSObject, Playback {
             guard let title else { return }
             self.songTitle = title
             self.remember()
-            self.noteHeard()
         }
     }
 
@@ -337,14 +313,11 @@ final class BrowserPage: NSObject, Playback {
         }
     }
 
-    private func sendRepeat() { control("repeat(\(repeatMode.script))") }
-
     private func sendKey() {
         keySender.run { [weak self] in
             guard let self, self.isOpen else { return }
             let script = """
                 globalThis.keyShift?.lead(\(self.lead.seconds));
-                globalThis.keyShift?.effects(\(self.effects.script));
                 globalThis.keyShift?.\(self.isSlidingKey ? "slide" : "set")(\(self.key.semitones))
                 """
             // 音の届き方によって、受け持つ場所が違う。どちらにも伝える。
@@ -368,7 +341,7 @@ final class BrowserPage: NSObject, Playback {
             キー変更 \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))
             iOS \(UIDevice.current.systemVersion)
             ページ \(webView.url?.host() ?? "なし")\(frame == nil ? "" : " の中の \(frame?.securityOrigin.host ?? "?")")
-            キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)、効果 \(effects.script)
+            キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)
             \(page ?? "音の情報なし")
             \(apart ?? "音の情報なし")
             動画 \(video ?? "なし")
@@ -392,7 +365,6 @@ final class BrowserPage: NSObject, Playback {
         source = .youTube(id: "AAAAAAAAAAA")
         url = YouTubeLink.page(from: "https://youtu.be/AAAAAAAAAAA")
         speed = Speed(percent: 85)
-        repeatMode = .part(from: 42, to: 65)
         key = KeyChange(-2)
         webView.loadHTMLString("""
             <meta name="viewport" content="width=device-width"><body style="margin:0;font:18px sans-serif">
@@ -488,11 +460,9 @@ final class BrowserPage: NSObject, Playback {
         isPlaying = isHeard
         hasFoundMedia = playing.hasMedia
         if isAsking { askToPlay() }
-        noteHeard()
         // ページが読み直されても、選んだ設定を保つ
         sendKey()
         sendSpeed()
-        sendRepeat()
     }
 
     private func received(_ sound: PageScript.Sound, from other: WKFrameInfo) {

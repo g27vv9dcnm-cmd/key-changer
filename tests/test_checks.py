@@ -1,6 +1,7 @@
 """検査のプログラム(checks/)が、本当に見落としを見つけるかを確かめる。"""
 import json
 import re
+import shutil
 import subprocess
 import sys
 
@@ -50,6 +51,115 @@ def test_a_bug_with_an_existing_test_is_fine(project, test):
 def test_a_bug_nobody_watches_is_reported(project, ledger, reason):
     found = check_bugs.problems(ledger, project)
     assert found and reason in found[0]
+
+
+# ---------------------------------------------------------------- 廃止した機能と、付け替え待ち
+LINK = "https://example.com/ok"
+REMOVED = f'[[removed]]\nfeature = "リピート"\napproval = "{LINK}"\nmarks = ["RepeatPicker"]\n'
+RETIRED = {"feature": "リピート", "reason": "使わない", "version": "0.5", "old_tests": ["RepeatTests.testRepeats"],
+           "impact": "なし", "replacements": [], "approval": LINK}
+WAITING = {"until": "段階 4", "reason": "調べる画面がまだない", "old_tests": ["OpenTests.testNotice"]}
+
+
+def no_guard(form, fields, tests=()):
+    """見張りのない行。form は retired(廃止)か waiting(付け替え待ち)"""
+    lines = "".join(f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in fields.items())
+    return f'[[bug]]\ndate = 2026-12-25\nwhat = "戻る"\ncause = "早い"\ntests = {json.dumps(list(tests))}\n[bug.{form}]\n{lines}'
+
+
+@pytest.mark.parametrize("ledger", [
+    no_guard("retired", RETIRED),
+    no_guard("retired", RETIRED | {"impact": "速さの操作も見張っていた", "replacements": [PYTHON]}),
+    no_guard("waiting", WAITING),
+])
+def test_a_bug_without_a_guard_is_fine_when_the_reason_is_complete(project, ledger):
+    assert check_bugs.problems(ledger, project, REMOVED) == []
+
+
+@pytest.mark.parametrize("key", RETIRED)
+@pytest.mark.parametrize("change", ["ない", "空"])
+def test_a_retired_bug_needs_every_item(project, key, change):
+    fields = {k: v for k, v in RETIRED.items() if k != key}
+    if change == "空":
+        fields[key] = " " if isinstance(RETIRED[key], str) else []
+        if key == "replacements":  # 代わりが要らないのは、残す機能への影響が「なし」のときだけ
+            fields["impact"] = "速さの操作も見張っていた"
+    found = check_bugs.problems(no_guard("retired", fields), project, REMOVED)
+    assert found and key in found[0]
+
+
+@pytest.mark.parametrize("ledger,reason", [
+    (no_guard("retired", RETIRED | {"impact": "ある", "replacements": ["tests/test_start.py::test_gone"]}), "テストがありません"),
+    (no_guard("retired", RETIRED | {"feature": "キーの変更"}), "消した機能の一覧"),  # 残っている機能を、廃止とは書けない
+    (no_guard("retired", RETIRED | {"approval": "聞いた"}), "approval"),
+    (no_guard("retired", RETIRED, tests=[PYTHON]), "どちらか"),
+    (no_guard("waiting", WAITING, tests=[PYTHON]), "どちらか"),
+    (no_guard("retired", RETIRED) + "[bug.waiting]\n" + 'until = "4"\nreason = "x"\nold_tests = ["x"]\n', "どちらか"),
+    (no_guard("retired", RETIRED | {"note": "x"}), "note"),
+    *[(no_guard("waiting", {k: v for k, v in WAITING.items() if k != key}), key) for key in WAITING],
+])
+def test_a_wrong_reason_is_reported(project, ledger, reason):
+    found = check_bugs.problems(ledger, project, REMOVED)
+    assert found and reason in found[0]
+
+
+@pytest.fixture
+def app(tmp_path):
+    (tmp_path / "ios/KeyChanger/Web").mkdir(parents=True)
+    (tmp_path / "ios/KeyChanger/Panel.swift").write_text("struct Panel {}\n", "utf-8")
+    (tmp_path / "ios/KeyChanger/PageScript.swift").write_text(
+        'private static let shared = ["play-log", "mp4"]\nprivate static let parts = [\n    (page, shared + ["page-media"]),\n]\n', "utf-8")
+    for name in ("play-log", "mp4", "page-media"):
+        (tmp_path / f"ios/KeyChanger/Web/{name}.js").write_text("// x\n", "utf-8")
+    return tmp_path
+
+
+def test_removed_features_leave_no_trace(app):
+    assert check_bugs.leftovers(REMOVED, app) == []
+
+
+@pytest.mark.parametrize("file", ["ios/KeyChanger/Panel.swift", "ios/KeyChanger/Web/mp4.js"])
+def test_a_trace_of_a_removed_feature_is_reported(app, file):
+    (app / file).write_text("// 1\nlet x = RepeatPicker()\n", "utf-8")
+    found = check_bugs.leftovers(REMOVED, app)
+    assert len(found) == 1 and "リピート" in found[0] and f"{file}:2" in found[0]
+
+
+def test_a_removed_file_is_reported_while_it_exists(app):
+    (app / "ios/KeyChanger/RepeatPicker.swift").write_text("", "utf-8")
+    assert "RepeatPicker.swift" in check_bugs.leftovers(REMOVED, app)[0]
+
+
+@pytest.mark.parametrize("removed,reason", [
+    (REMOVED.replace(LINK, ""), "approval"),
+    (REMOVED.replace(LINK, "聞いた"), "approval"),
+    (REMOVED.replace('["RepeatPicker"]', "[]"), "marks"),
+    (REMOVED.replace('["RepeatPicker"]', '[" "]'), "marks"),  # 空の目印は、どのファイルにも当たってしまう
+    (REMOVED.replace("リピート", ""), "feature"),
+    (REMOVED + REMOVED, "2 回"),
+    ("[[removed]\n", "読めません"),
+])
+def test_a_wrong_list_of_removed_features_is_reported(app, removed, reason):
+    found = check_bugs.leftovers(removed, app)
+    assert found and reason in found[0]
+
+
+def test_page_files_match_the_list_in_the_app(app):
+    assert check_bugs.page_files(app) == []
+    (app / "ios/KeyChanger/Web/mp4.js").unlink()  # 名前だけ残ると、アプリは開いたとたんに落ちる
+    (app / "ios/KeyChanger/Web/old.js").write_text("", "utf-8")
+    found = check_bugs.page_files(app)
+    assert len(found) == 2 and "mp4" in found[0] and "old" in found[1]
+
+
+def test_page_files_are_not_checked_against_an_empty_list(app):
+    (app / "ios/KeyChanger/PageScript.swift").write_text("// 書き方が変わった\n", "utf-8")
+    assert "読み取れません" in check_bugs.page_files(app)[0]
+
+
+def test_bugs_without_a_guard_are_counted_out_loud(project):
+    ledger = BUG.format(PYTHON) + no_guard("retired", RETIRED) + no_guard("waiting", WAITING) * 2
+    assert check_bugs.summary(ledger) == "台帳の不具合 4 件: 見張りのテストあり 1、廃止 1、付け替え待ち 2"
 
 
 XCODE = "2026-12-25T12:24:24Z Test Case '-[AppTests.OpenTests testOpens]' {} (0.003 seconds).\n"
@@ -111,6 +221,13 @@ def test_gate_opens_only_when_everything_passed():
     assert gate.blockers(ALL_GREEN) == []
 
 
+def test_gate_stays_closed_while_a_bug_waits_for_its_guard():
+    ledger = BUG.format(PYTHON) + no_guard("waiting", WAITING)
+    found = gate.waiting(ledger)
+    assert len(found) == 1 and "2 件目" in found[0] and "段階 4" in found[0]
+    assert gate.waiting(BUG.format(PYTHON) + no_guard("retired", RETIRED)) == []
+
+
 @pytest.mark.parametrize("name", gate.REQUIRED)
 @pytest.mark.parametrize("change,reason", [
     (lambda name: [], "まだ検査していません"),
@@ -132,11 +249,29 @@ def test_gate_looks_at_the_newest_result():
     assert gate.blockers(ALL_GREEN[1:] + [checked(name, id=9), checked(name, "failure", id=8)]) == []
 
 
-def test_gate_command_reads_one_result_per_line():
+@pytest.fixture
+def gate_command(tmp_path):
+    """本物の検問を、別の台帳で動かす。本物の台帳に付け替え待ちがある間は、本物の検問は開かない"""
+    (tmp_path / "checks").mkdir()
+    for name in ("gate.py", "check_bugs.py"):
+        shutil.copy(ROOT / "checks" / name, tmp_path / "checks")
+
+    def start(ledger, lines):
+        (tmp_path / "checks/bugs.toml").write_text(ledger, "utf-8")
+        return run(str(tmp_path / "checks/gate.py"), stdin=lines)
+    return start
+
+
+def test_gate_command_reads_one_result_per_line(gate_command):
     lines = "\n".join(json.dumps(c) for c in ALL_GREEN)
-    assert run("checks/gate.py", stdin=lines).returncode == 0
-    closed = run("checks/gate.py", stdin="")
+    assert gate_command(BUG.format(PYTHON), lines).returncode == 0
+    closed = gate_command(BUG.format(PYTHON), "")
     assert closed.returncode == 1 and "::error::" in closed.stdout
+
+
+def test_gate_command_reads_the_ledger_too(gate_command):
+    closed = gate_command(no_guard("waiting", WAITING), "\n".join(json.dumps(c) for c in ALL_GREEN))
+    assert closed.returncode == 1 and "付け替え待ち" in closed.stdout
 
 
 def jobs(workflow):
