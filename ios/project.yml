@@ -1,0 +1,78 @@
+# XcodeGen(エックスコードジェン)の設定。Xcode のプロジェクトをこのファイルから作る。
+name: KeyChanger
+options:
+  bundleIdPrefix: io.github.g27vv9dcnm-cmd
+  deploymentTarget:
+    iOS: "18.0"  # 自動検査で確かめている、いちばん古い版
+  developmentLanguage: ja
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.9.1"  # 1.0 より前は「途中の版」。検問(checks/gate.py)の決まりが変わる
+    CURRENT_PROJECT_VERSION: "1"
+    # シミュレーター用は、その Mac で動く種類だけを組み立てる(検査の時間切れを防ぐ。本物の iPhone 用には関係しない)
+    "ONLY_ACTIVE_ARCH[sdk=iphonesimulator*]": YES
+targets:
+  KeyChanger:
+    type: application
+    platform: iOS
+    sources: [KeyChanger]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.g27vv9dcnm-cmd.keychanger2  # 途中の版は、0.2.0 とは別のアプリとして入れる
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: KeyChanger/Info.plist
+      properties:
+        CFBundleDisplayName: キー変更 新
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true  # 古いサイトの http のページも開けるようにする(アプリが自分で取りに行くのは https だけ)
+        # ページの「写真を選ぶ」や、画像の長押しから使われたときに出る説明。書いていないと、選んだときに落ちる
+        NSCameraUsageDescription: 開いているページに送る写真を撮るときに使います。
+        NSMicrophoneUsageDescription: 開いているページに送る動画を撮るときに使います。
+        NSPhotoLibraryAddUsageDescription: 開いているページの画像を保存するときに使います。
+  KeyChangerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [KeyChangerTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: KeyChanger
+  KeyChangerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [KeyChangerUITests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: KeyChanger
+    dependencies:
+      - target: KeyChanger
+schemes:
+  # 配る形(Release)のアプリを、画面から操作して確かめる
+  KeyChangerUI:
+    build:
+      targets:
+        KeyChanger: all
+        KeyChangerUITests: [test]
+    test:
+      config: Release
+      captureScreenshotsAutomatically: false  # テストの間ずっと動画を撮るのをやめる(遅い Mac では時間切れになる)。写真は、テストが自分で残す
+      targets: [KeyChangerUITests]
+  KeyChanger:
+    build:
+      targets:
+        KeyChanger: all
+        KeyChangerTests: [test]
+    test:
+      commandLineArguments:
+        "-samplePage": true  # 部品のテストの間は、後ろのアプリに YouTube を開かせず、見本を出しておく
+      targets: [KeyChangerTests]
