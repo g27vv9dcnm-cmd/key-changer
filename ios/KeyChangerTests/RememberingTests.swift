@@ -78,7 +78,7 @@ final class RememberingTests: XCTestCase {
         XCTAssertEqual(BrowserPage(book: book).lead, SoundLead(0.1))
     }
 
-    /// 歌詞は曲の名前で探すので、名前がまだ分からないうちは探せない
+    /// 名前がまだ分からないうちは、仮の名前で出し、覚えた名前があれば、それを使う
     func testKnowsWhetherSongHasTitle() throws {
         let page = BrowserPage(book: book), video = SavedSong.Source.youTube(id: "AAAAAAAAAAA")
         page.show(video)

@@ -190,7 +190,6 @@ final class BrowserPage: NSObject, Playback {
     /// 開いたサイトが iPhone に残したもの(クッキーなど)をすべて消し、いまのページを読み直す
     func clearSiteData() async {
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-        LyricsPage.clearData()
         if isOpen { reload() }
     }
 

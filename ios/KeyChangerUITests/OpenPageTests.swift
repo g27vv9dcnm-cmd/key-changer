@@ -375,7 +375,7 @@ final class OpenPageTests: XCTestCase {
         open("blog.test/second", showing: "次の記事")
     }
 
-    /// ページのメニュー: 音を止めずに、歌詞を探し、映像と音のずれを直し、お気に入りに入れられること。
+    /// ページのメニュー: 音を止めずに、映像と音のずれを直し、お気に入りに入れられること。
     /// 聴いた曲は履歴に残り、そこから開けること
     func testPageMenuAndHistory() {
         openVideo("JJJJJJJJJJJ")
@@ -383,17 +383,6 @@ final class OpenPageTests: XCTestCase {
         play(page.buttons["再生する"], until: "再生中")
         app.buttons["半音上げる"].tap()
         checkHeard("キーを変えても、変えた音が出ていない")
-
-        press(app.buttons["ページのメニュー"])
-        press(app.buttons["歌詞を探す"])
-        let found = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'テストの曲 歌詞'")).firstMatch
-        XCTAssertTrue(sees("テストの曲 歌詞", within: 60) || found.waitForExistence(timeout: 10), "歌詞を探すページが開かない: \(app.oneLine)")
-        shoot("lyrics")
-        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["閉じる", "完了", "Close", "Done"])).firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 10), app.oneLine)
-        close.tap()
-        XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 5), "歌詞を見ている間に、動画が止まった")
-        checkHeard("歌詞を見たあと、変えた音が出ない", within: 5)
 
         press(app.buttons["ページのメニュー"])
         press(app.buttons["映像と音のずれを直す"])
@@ -764,21 +753,6 @@ final class OpenPageTests: XCTestCase {
         guard error.exists else { return }
         if waitForDecoder(), isGone(error, within: 15) { return }
         XCTFail("変えられる音なのに、変えられないと出ている。\(pageNotes)", line: line)
-    }
-
-    /// その言葉が画面に出るのを待つ。
-    /// Safari の画面が開く途中は、遅い Mac では、画面を 1 回読むだけで 1 分かかり、読めずに終わることがある。
-    /// waitForExistence は、1 回読めないだけでテストを落とすので、ここでは、読めなかったら、間をあけて読み直す
-    private func sees(_ text: String, within seconds: TimeInterval) -> Bool {
-        func has(_ part: XCUIElementSnapshot) -> Bool { part.label.contains(text) || part.children.contains(where: has) }
-        let limit = Date.now + seconds
-        var looks = 0
-        while looks < 3 || Date.now < limit {
-            sleep(2)
-            if let now = try? app.snapshot(), has(now) { return true }
-            looks += 1
-        }
-        return false
     }
 
     private func label(startingWith text: String) -> String {
