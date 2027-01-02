@@ -34,7 +34,7 @@ final class DeliveryTests: XCTestCase {
         page = nil
     }
 
-    /// 音の効果などを確かめる 2 つの届き方。どちらも、同じプログラムを別の場所で動かす。
+    /// 鳴らす場面を確かめる 2 つの届き方。どちらも、同じプログラムを別の場所で動かす。
     /// iOS 18 を動かす Mac は遅く、両方だと全部のテストが時間切れ(40 分)になるので、YouTube と同じ届き方だけにする。
     private var places: [(String, WKContentWorld)] {
         let video = ("how=mse&src=/media/mixed.mp4", PageScript.page)
