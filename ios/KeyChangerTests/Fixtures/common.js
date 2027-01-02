@@ -79,9 +79,22 @@ const untilDecoderIsQuick = async limit => {
 //   ページの固まり … 眠り(setTimeout)から起きるのが、1 秒より遅れた。アプリが先に用意しておく音は 1.2 秒分なので、それより長く固まると、音は必ず途切れる
 //   動画の止まり   … 10 秒続けて、移動が終わらないか、データがあって再生中なのに時計が進まないか、だれも頼んでいないのに一時停止している
 //                    (だれも頼んでいないことは、TestPage が、ページとアプリの両方の pause() を見張って確かめ、<html data-alone-now> に書く)
+//   部品の止まり   … 音を波に戻す部品(decodeAudioData)そのものが、3 秒たっても返事をしない。アプリは 4 秒待つと「変えられなかった」と知らせるように作ってある。
+//                    測るプログラムがわざと遅らせる分は、この見張りの外側に付くので、数えない
 const { dataset } = document.documentElement;
 const trouble = text => { dataset.trouble ||= text; };
 delete dataset.trouble;
+if (!globalThis.watchesDecoder) { // 同じページで 2 回測っても、見張りを重ねない
+  globalThis.watchesDecoder = true;
+  const { decodeAudioData } = BaseAudioContext.prototype, clock = globalThis.setTimeout;
+  BaseAudioContext.prototype.decodeAudioData = function (...args) {
+    const reply = decodeAudioData.apply(this, args), from = performance.now();
+    const timer = clock(() => { dataset.trouble ||= `音を波に戻す部品が、${((performance.now() - from) / 1000).toFixed(1)} 秒たっても返事をしなかった`; }, 3000);
+    const end = () => clearTimeout(timer);
+    reply.then(end, end);
+    return reply;
+  };
+}
 function setTimeout(act, ms = 0, ...rest) { // この名前にしておくと、測るプログラムの眠りだけが、ここを通る(アプリのプログラムは通らない)
   const due = performance.now() + ms;
   return globalThis.setTimeout((...given) => {

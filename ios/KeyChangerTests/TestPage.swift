@@ -218,7 +218,7 @@ final class TestPage {
                 problem = error
             }
             let wasStuck = await DecoderWatch.shared.stop()
-            LogWriter.lines = await log(60)  // テストが落ちたら、この記録を書き出す
+            LogWriter.lines = await log(150)  // テストが落ちたら、この記録を書き出す
             // アプリが何もしないうちに、動画の情報が 1 つも読み込まれなかった(common.js)。これも、仮想の iPhone の部品が止まったのと同じに扱う
             let neverBegan = problem.map { "\($0)".contains("始めの再生が始まらない") } ?? false
             let pausedAlone = try? await answer("return document.documentElement.dataset.pausedAlone ?? ''", [:], in: world, within: 5)
