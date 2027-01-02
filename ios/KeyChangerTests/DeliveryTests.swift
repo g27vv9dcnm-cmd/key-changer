@@ -111,19 +111,32 @@ final class DeliveryTests: XCTestCase {
     func testNoGapBeforeNextPieceIsRead() async throws {
         struct Result: Decodable { let started: Bool; let wobble, quietest, seconds: Double? }
         try await page.open("https://media.test/empty")
-        let library = ["pv-shifter", "sound-shaper", "key-engine"].map { PageScript.load($0) }.joined(separator: "\n")
+        let library = ["play-log", "start-plan", "pv-shifter", "sound-shaper", "key-engine"].map { PageScript.load($0) }.joined(separator: "\n")
         let result: Result = try await page.measure("gap-check", after: library, in: PageScript.apart)
         XCTAssertTrue(result.started, "変えた音が鳴らない")
         XCTAssertGreaterThan(try XCTUnwrap(result.seconds), 1.5, "切れ目の先まで録れていない")
         XCTAssertLessThan(try XCTUnwrap(result.wobble), 0.02, "切れ目で波が乱れている")
         XCTAssertGreaterThan(try XCTUnwrap(result.quietest), 0.8, "切れ目で音が途切れている")
+
+        // 先に頼んでおいた切れや、1 回届かなかった切れでも、頼んでから届くまでの秒数を、正しく測る(長くまちがえると、いつまでも間に合わないと思い込んで、鳴らし始めない)
+        struct Arrivals: Decodable { let isDone: Bool; let failed: Int; let seen, real: [[Double]] }
+        try await page.open("https://media.test/empty")
+        let arrivals: Arrivals = try await page.measure("arrival-check", after: library, in: PageScript.apart)
+        XCTAssertTrue(arrivals.isDone, "1 回届かなかった切れを、頼み直していない: \(arrivals.seen)")
+        XCTAssertEqual(arrivals.failed, 2, "通信が切れた場面になっていない")
+        XCTAssertGreaterThan(arrivals.seen.count, 3, "届いた切れの記録が足りない: \(arrivals.seen)")
+        for seen in arrivals.seen {
+            XCTAssertTrue(arrivals.real.contains { $0[0] == seen[0] && abs($0[1] - seen[1]) < 0.1 },
+                          "\(Int(seen[0])) 番目の切れが届くまでの秒数を、まちがえている: \(arrivals.seen)、本当は \(arrivals.real)")
+        }
     }
 
     /// 途中から聴き始めて前へ戻っても、始めに用意した所とのつなぎ目で、音が乱れないこと
     func testJoinsSmoothlyAfterGoingBack() async throws {
         struct Result: Decodable { let started: Bool; let tries: Int; let wobble: Double?; let sizes: String? }
         for (options, world) in [("src=/media/ts/index.m3u8", PageScript.apart), ("src=/media/mp3ts/index.m3u8", PageScript.apart),
-                                 ("tag=audio&src=/media/cbr.mp3", PageScript.apart), ("how=mse&late&src=/media/mixed.mp4", PageScript.page)] {
+                                 ("tag=audio&src=/media/cbr.mp3", PageScript.apart), ("how=mse&late&src=/media/mixed.mp4", PageScript.page),
+                                 ("how=mse&late&tired&src=/media/mixed.mp4", PageScript.page)] {
             try await page.open("https://media.test/play?" + options)
             let result: Result = try await page.measure("rewind-check", in: world)
             XCTAssertTrue(result.started, "\(options): 変えた音が鳴らない")
@@ -134,13 +147,14 @@ final class DeliveryTests: XCTestCase {
 
     /// ほかのアプリへ移って戻ると、音の出口が止まったままになることがある。そのときは作り直して、また鳴らす
     func testSoundComesBackWhenOutputGetsStuck() async throws {
-        struct Times: Decodable { let first, frozen, interrupted, silent: Double? }
+        struct Times: Decodable { let first, frozen, interrupted, silent, blocked: Double? }
         try await page.open("https://media.test/play?tag=audio&src=/media/song.m4a")
         let times: Times = try await page.measure("stuck-output-check", in: PageScript.apart)
         XCTAssertNotNil(times.first, "変えた音が鳴らない")
         XCTAssertLessThan(try XCTUnwrap(times.frozen, "時計が止まった出口のまま、無音が続いている"), 6000)
         XCTAssertLessThan(try XCTUnwrap(times.interrupted, "中断されたまま、無音が続いている"), 9000)
         XCTAssertLessThan(try XCTUnwrap(times.silent, "戻ってきても、出口を作り直していない"), 4000)
+        XCTAssertLessThan(try XCTUnwrap(times.blocked, "作り直す間にページが固まると、無音のまま戻らない"), 10000)
         XCTAssertFalse(page.sounds.contains(.failed), "作り直している間に、変えられないと知らせた")
     }
 
@@ -243,6 +257,20 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 初めの返事が 3 秒近く遅れても、音の用意が進んでいる間は、「変えられませんでした」と知らせない(あきらめるまでの時間は、用意が進むたびに数え直す)
+    func testDoesNotGiveUpWhileSoundIsComing() async throws {
+        struct Result: Decodable { let startTook: Double? }
+        for file in ["head.mp4", "song.m4a"] {
+            page.loader.late = (file, 0, 2.9) // 手元では、直す前は 4.1 秒たった所で知らせたのに、6.3 秒で鳴り始めた
+            page.forgetSounds()
+            try await page.open("https://media.test/play?src=/media/" + file)
+            let result: Result = try await page.measure("slow-start-check", in: PageScript.apart)
+            XCTAssertTrue(page.loader.wasLate, "\(file): 返事が遅れた場面になっていない")
+            XCTAssertFalse(page.sounds.contains(.failed), "\(file): 音の用意が進んでいるのに、変えられないと知らせた")
+            XCTAssertNotNil(result.startTook, "\(file): 変えた音が鳴らない")
+        }
+    }
+
     /// 音の用意に 1 回だけ長くかかっても、そのあとは変えた音が鳴る(「どこも間に合わない」と思い続けて、ページを開き直すまで変わらないままにならない)
     func testChangesKeyAfterOneSlowReply() async throws {
         struct Result: Decodable { let slowest: Double; let took: Double?; let status: String? }
@@ -334,7 +362,7 @@ final class DeliveryTests: XCTestCase {
         struct Result: Decodable {
             struct Skip: Decodable { let by: Double; let starts: Int; let silence, drift: Double? }
             let real: [Skip]
-            let frozen, stall: Frozen
+            let frozen, landed, stall: Frozen
         }
         for (options, world) in [("tag=audio&src=/media/song.m4a", PageScript.apart), ("how=mse&src=/media/mixed.mp4", PageScript.page)] {
             try await page.open("https://media.test/play?" + options)
@@ -345,8 +373,9 @@ final class DeliveryTests: XCTestCase {
                 XCTAssertLessThan(abs(try XCTUnwrap(skip.drift)), 0.08, "\(options): 移ったあと、映像とずれている")
             }
             XCTAssertEqual(result.frozen.starts, 1, "\(options): 動画が動き出す前に鳴らし始め、同じ所が二重に聞こえる")
+            XCTAssertEqual(result.landed.starts, 1, "\(options): 移動が終わって少し先に着いたのを、動き出したと取り違えて、同じ所が二重に聞こえる")
             XCTAssertLessThanOrEqual(result.stall.starts, 2, "\(options): 動画が止まっている間に、何度も鳴らし直している")
-            for (name, seen) in [("移動のあと", result.frozen), ("途中", result.stall)] {
+            for (name, seen) in [("移動のあと", result.frozen), ("少し先に着いたあと", result.landed), ("途中", result.stall)] {
                 XCTAssertLessThan(seen.peakWhileFrozen, 0.01, "\(options): \(name)、動画の時計が止まっているのに音が出ている")
                 XCTAssertLessThan(try XCTUnwrap(seen.waited, "\(options): \(name)、動き出しても音が出ない"), 1500)
             }

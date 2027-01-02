@@ -3,15 +3,17 @@ import WebKit
 /// ページの中で動かすプログラム(Web フォルダの .js)を組み込み、知らせを受け取る
 @MainActor
 enum PageScript {
-    /// 音の高さを変える部分からの知らせ。protected から後は、変えられない理由
+    /// 音の高さを変える部分からの知らせ。protected から後は、変えられない理由。
+    /// pressed は、封じている間に、本人がページの中の再生ボタンを押したこと
     enum Sound: String {
-        case ready, active, failed, protected, live, stream
+        case ready, active, pressed, failed, protected, live, stream
     }
 
-    /// 再生の様子。song は、音の出る再生が始まった曲の番号で、まだなら 0
+    /// 再生の様子。song は、音の出る再生が始まった曲の番号で、まだなら 0。hasMedia は、鳴らせるものがあるか
     struct Playing: Equatable {
         let isPlaying: Bool
         let song: Int
+        let hasMedia: Bool
     }
 
     /// ページ自身と同じ場所。ページが受け取る音のデータを扱う
@@ -19,7 +21,7 @@ enum PageScript {
     /// ページのプログラムからは見えない、切り離した場所。アプリが代わりに取ってきたデータは、ここから外へ出さない
     static let apart = WKContentWorld.defaultClient
 
-    private static let shared = ["pv-shifter", "mp4", "sound-shaper", "key-engine"]
+    private static let shared = ["play-log", "start-plan", "pv-shifter", "mp4", "sound-shaper", "key-engine"]
     private static let parts = [
         (page, shared + ["page-media"]),
         (apart, shared + ["remote-file", "file-track", "file-media", "page-controls"]),
@@ -40,9 +42,15 @@ enum PageScript {
         }
         controller.add(Receiver { body, frame in
             guard let body = body as? [String: Any], let isPlaying = body["isPlaying"] as? Bool, let song = body["song"] as? Int else { return }
-            onPlaying(Playing(isPlaying: isPlaying, song: song), frame)
+            onPlaying(Playing(isPlaying: isPlaying, song: song, hasMedia: body["hasMedia"] as? Bool ?? false), frame)
         }, contentWorld: apart, name: "pageControls")
         controller.addScriptMessageHandler(loader, contentWorld: apart, name: "mediaLoader")
+    }
+
+    /// 2 つの場所の記録(play-log.js)を、起きた順に並べて、新しいほうから count 件を返す。頭の数字が、ページを開いてからの秒数
+    static func merged(_ logs: [[String]], last count: Int) -> [String] {
+        func time(_ line: String) -> Double { Double(line.prefix { $0 != " " }) ?? 0 }
+        return logs.joined().sorted { time($0) < time($1) }.suffix(count)
     }
 
     static func load(_ name: String) -> String {

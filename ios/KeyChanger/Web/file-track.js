@@ -5,10 +5,10 @@
 class FarPieces extends Pieces {
   get isLoading() { return RemoteFile.waiting > 0; }
   // 要るときになってから頼むと、返事が 1 回だけ 1 秒ほど遅れただけで、間に合わずに音が途切れる。
-  // 先に頼んだ分に失敗しても、ここでは何もしない。使うときに、もう一度頼む
+  // 返すのは、届いたら終わる約束。先に頼んだ分に失敗しても、ここでは何もしない。使うときに、もう一度頼む
   fetchNext(piece) {
     const next = this.pieces[this.pieces.indexOf(piece) + 1];
-    if (next && !next.sound) this.fetch(next).catch(() => {});
+    return next && !next.sound ? this.fetch(next) : null;
   }
   // 切れのデータを取りに行き、すぐ使えるように覚えておく
   async fetch(piece) {}
@@ -271,9 +271,8 @@ class HlsTrack extends FarPieces {
   }
 
   async fetch(piece) {
-    if (this.coming?.piece === piece) return;
-    const coming = this.coming = { piece, data: this.data(piece) };
-    try { await coming.data; } catch { if (this.coming === coming) this.coming = null; }
+    const coming = this.coming?.piece === piece ? this.coming : this.coming = { piece, data: this.data(piece) };
+    try { await coming.data; } catch (error) { if (this.coming === coming) this.coming = null; throw error; }
   }
   // 先に取りに行ってあれば、それを使う
   take(piece) {
@@ -304,12 +303,13 @@ class HlsTrack extends FarPieces {
   }
 
   async encoded(piece) {
-    const sound = await this.open(piece);
-    if (!this.starts.has(piece.group)) {
+    const opening = this.open(piece);
+    if (!this.starts.has(piece.group)) { // 時計の始まりは、いっしょに調べる(順に頼むと、途中から鳴らし始めるときに、2 回分待つことになる)
       const first = this.pieces.find(p => p.group === piece.group);
-      this.starts.set(piece.group, (first === piece ? Promise.resolve(sound) : this.open(first)).then(s => first.from - s.first));
+      this.starts.set(piece.group, (first === piece ? opening : this.open(first)).then(s => first.from - s.first));
       this.starts.get(piece.group).catch(() => this.starts.delete(piece.group));
     }
+    const sound = await opening;
     // 一覧に書かれた長さはおおよそなので、中の時計で正しい時刻に直す
     const from = sound.from + await this.starts.get(piece.group), length = sound.to - sound.from;
     if (Math.abs(from - piece.from) < 2) piece.from = from;

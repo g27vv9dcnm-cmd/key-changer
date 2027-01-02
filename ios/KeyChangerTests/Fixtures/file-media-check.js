@@ -12,6 +12,18 @@ const play = () => Promise.race([media.play(), sleep(20000).then(() => {
   const ready = [...Array(media.buffered.length).keys()].map(i => `${media.buffered.start(i)}〜${media.buffered.end(i)}`);
   throw new Error(`再生が始まらない: readyState=${media.readyState} 届いた所=${ready} error=${media.error?.message}`);
 })]);
+// 仮想の iPhone では、速さを 1.5 倍から 0.8 倍へ変えても、動画だけが 1.5 倍のまま進むことがあった(iOS 18)。位置が合わないのはそのせいなので、
+// わけ(common.js)を書いて測り直す。見るのは、動いている動画が、移動も速さの変更もなしに、1 秒の間、決めた速さの 1.3 倍より速く進んだときだけ
+let pace = null;
+for (const name of ['seeking', 'seeked', 'pause', 'play', 'ratechange']) media.addEventListener(name, () => { pace = null; });
+setInterval(() => {
+  const now = performance.now(), { currentTime: time, playbackRate: rate } = media;
+  if (media.paused || media.seeking || media.ended || pace?.rate !== rate) { pace = { time, now, rate }; return; }
+  if (now - pace.now < 1000) return;
+  const seen = (time - pace.time) / ((now - pace.now) / 1000);
+  if (seen > rate * 1.3) trouble(`動画が、決めた速さ ${rate} 倍ではなく、${seen.toFixed(2)} 倍で進んだ(位置 ${time.toFixed(2)})`);
+  pace = { time, now, rate };
+}, 100);
 await play();
 result.quietBeforeChange = keyShift.output === null; // キーを変えるまでは、何もしない
 
@@ -50,7 +62,7 @@ for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]])
   // 遅い Mac では、測っている 0.4 秒の間に、動画に合わせ直すこと、曲が終わること、音の高さが変わる 6 秒の所を通ることがある。
   // 音の時計が止まることもある(common.js)。そのときの乱れは調べたいものではないので、3 回まで測り直す。毎回そうなるなら、最後に測ったままを返す。
   for (let tries = 1, isClean = false; tries <= 3 && !isClean; tries++) {
-    media.playbackRate = rate;
+    setSpeed(media, rate);
     if (at !== null || tries > 1) { media.currentTime = at ?? 1; await until(() => !media.seeking, 10000); }
     if (media.paused) await play();
     keyShift.set(semitones);
@@ -65,7 +77,7 @@ for (const [semitones, at, rate] of [[3, null, 1], [-5, 7, 1.5], [4.4, 1, 0.8]])
 }
 
 // 440Hz から 660Hz へ変わる瞬間が、6 秒の所に来るか
-media.playbackRate = 1;
+setSpeed(media, 1);
 keyShift.set(12);
 meter.fftSize = 2048;
 result.changeAt = null;

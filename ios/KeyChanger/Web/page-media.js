@@ -131,6 +131,7 @@ if (!globalThis.keyShift) (() => {
     const text = `${kind} ${media.muted ? 0 : 1} ${song}`;
     if (told?.media === media && told.text === text) return;
     told = { media, text };
+    record.add('相手', { わけ: { file: 'ファイル', mse: '細切れ', stream: '通話', protected: '保護' }[kind] ?? '動画なし', 音: !media.muted, 番号: song });
     engine.loud(!media.muted);
     media.dispatchEvent(new CustomEvent('keychanger-media', { detail: text, bubbles: true, composed: true }));
   }
@@ -142,11 +143,35 @@ if (!globalThis.keyShift) (() => {
     if (m.isConnected && !document.contains(m)) known.add(m);
     setTimeout(look, 0);
   }
-  const play = HTMLMediaElement.prototype.play;
+  // 本人が、ページの中のボタンなどを押した時刻。プログラムが押したことにしたもの(isTrusted が false)は数えない。
+  // navigator.userActivation は使えない。アプリがページに何かを頼むだけでも、「押した」ことになるため
+  let pressedAt = -Infinity;
+  for (const name of ['touchend', 'click', 'keydown']) addEventListener(name, event => { if (event.isTrusted) pressedAt = performance.now(); }, true);
+  const { play, pause } = HTMLMediaElement.prototype;
   HTMLMediaElement.prototype.play = function () {
     safely(() => noticed(this));
-    return play.call(this);
+    if (this.paused) record.add('再生を頼んだ', { だれ: 'ページ' });
+    const isPressed = performance.now() - pressedAt < 1000, answer = play.call(this);
+    // ファイルを鳴らしている間などは、ページが鳴れないように、アプリが封じている。本人が押したのに断られたら、アプリに知らせて、替わってもらう
+    if (isPressed) answer?.catch(error => {
+      if (error?.name !== 'NotAllowedError') return;
+      media = this;
+      look();
+      tell('pressed');
+    });
+    return answer;
   };
+  // だれが止めたかが分かるように、記録(play-log.js)に残す。頼んだ記録のない「一時停止」は、iPhone か、動画の部品に付いたボタンが止めたもの
+  HTMLMediaElement.prototype.pause = function () {
+    if (!this.paused) {
+      record.add('一時停止を頼んだ', { だれ: 'ページ' });
+      this.dispatchEvent(new CustomEvent('keychanger-paused', { bubbles: true, composed: true })); // page-controls.js が、ひとりでに止まったのと見分けるため
+    }
+    return pause.call(this);
+  };
+  for (const [name, word] of [['play', '再生'], ['pause', '一時停止'], ['seeking', '移動'], ['error', '読めなくなった']]) {
+    addEventListener(name, ({ target }) => { if (target instanceof HTMLMediaElement) record.add(word, { 位置: target.currentTime, 音: !target.muted }); }, true);
+  }
   for (const name of ['play', 'playing', 'loadedmetadata']) {
     addEventListener(name, event => { if (event.target instanceof HTMLMediaElement) { if (name === 'play') noticed(event.target); else look(); } }, true);
   }

@@ -65,7 +65,7 @@ result.quietBeforeChange = keyShift.output === null; // まだ音の出口は作
 for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1.5],
   [-5, 1, 0.7], [4.4, 2, 0.85], [-2, 1, 1.37], [12, 1, 0.5], [-12, 7, 2]]) {
   for (let tries = 1; tries <= 3; tries++) { // 音の時計が止まったら測り直す(common.js)
-    video.playbackRate = rate;
+    setSpeed(video, rate);
     if (tries > 1 || Math.abs(video.currentTime - at) > 1.5) video.currentTime = at;
     keyShift.set(semitones);
     await sleep(600);
@@ -83,7 +83,7 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   const watch = new AnalyserNode(keyShift.output.context, { fftSize: 1024 }), x = new Float32Array(1024);
   keyShift.output.connect(watch);
   const loudness = () => { watch.getFloatTimeDomainData(x); return Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length); };
-  video.playbackRate = 1; video.currentTime = 0.5; keyShift.set(0); await sleep(300);
+  setSpeed(video, 1); video.currentTime = 0.5; keyShift.set(0); await sleep(300);
   keyShift.slide?.(0); // 指が触れた(まだ原曲キーのまま)
   const from = performance.now();
   while (!keyShift.status.running && performance.now() - from < 5000) await sleep(5);
@@ -124,12 +124,19 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
   keyShift.output.connect(watch);
   let slow = 0;
   PitchShifter.prototype.process = function (...args) { const until = performance.now() + (slow-- > 0 ? 150 : 0); while (performance.now() < until); return process.apply(this, args); };
-  video.playbackRate = 1; video.currentTime = 1;
+  setSpeed(video, 1); video.currentTime = 1;
   result.loudestWhenSlow = 0;
-  for (const semitones of [12, 5, -3]) { // 動画の 6 秒(音が変わる所)に入らない長さで
+  // 動画の 6 秒(見本の音が変わる所)を通ると、そこで音が一瞬大きくなる。遅い Mac では 3 つ目で届くことがあるので、
+  // 先へ進みすぎていたら 1 秒の所へ戻して鳴り始めるのを待ち、6 秒に近づいたら測らない
+  for (const semitones of [12, 5, -3]) {
+    if (video.currentTime > 3.5 && !video.seeking) {
+      video.currentTime = 1;
+      for (const from = performance.now(); (video.seeking || !keyShift.status.running || video.currentTime > 3.5) && performance.now() - from < 10000;) await sleep(20);
+      await sleep(200);
+    }
     slow = 3;
     keyShift.set(semitones);
-    for (let i = 0; i < 10; i++) { await sleep(100); watch.getFloatTimeDomainData(x); result.loudestWhenSlow = x.reduce((m, v) => Math.max(m, Math.abs(v)), result.loudestWhenSlow); }
+    for (let i = 0; i < 10; i++) { await sleep(100); if (video.currentTime > 5.7) break; watch.getFloatTimeDomainData(x); result.loudestWhenSlow = x.reduce((m, v) => Math.max(m, Math.abs(v)), result.loudestWhenSlow); }
   }
   PitchShifter.prototype.process = process;
 }
@@ -137,7 +144,7 @@ for (const [semitones, at, rate = 1] of [[12, 1], [-5, 2.5], [3, 8, 1], [3, 2, 1
 // (位置を移した瞬間に、前の位置の音が止まるかも、ここで見る)
 const stopped = new Promise(r => video.addEventListener('seeking', () => r(!keyShift.status.running), { once: true }));
 result.runningBeforeSeek = keyShift.status.running;
-video.playbackRate = 1; video.currentTime = 4.8;
+setSpeed(video, 1); video.currentTime = 4.8;
 result.stopsWhenSeeking = await stopped;
 keyShift.set(12);
 meter.fftSize = 2048;
@@ -147,6 +154,8 @@ for (let tries = 1; tries <= 3; tries++) {
   Object.assign(result, await findChange(video, () => measure().hz));
   if (isExact(result)) break;
 }
+result.tellsPause = false;
+document.addEventListener('keychanger-paused', () => { result.tellsPause = true; }, { once: true });
 video.pause();
 result.runningWhenPaused = await new Promise(r => setTimeout(() => r(keyShift.status.running), 50));
 for (const from = performance.now(); performance.now() - from < 1500;) { await sleep(100); result.peakWhenPaused = measure().peak || 0; if (result.peakWhenPaused < 0.001) break; }

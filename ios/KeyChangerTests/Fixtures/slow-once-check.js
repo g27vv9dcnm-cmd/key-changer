@@ -16,7 +16,7 @@ BaseAudioContext.prototype.decodeAudioData = async function (...args) {
   return wave;
 };
 media.loop = true; // 見本は 12 秒しかないので、くり返して流し続ける
-media.playbackRate = 1.5;
+setSpeed(media, 1.5);
 await media.play();
 keyShift.set(3);
 answersFrom = performance.now() + 3500;

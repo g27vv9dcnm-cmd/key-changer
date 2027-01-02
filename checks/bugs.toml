@@ -599,3 +599,108 @@ date = 2026-12-31
 what = "音の用意に 1 回でも長くかかると(ふつうの速さで約 4 秒、1.5 倍で約 3 秒)、「変えられませんでした」のまま、ページを開き直すまでキーが変わらない(段階 1 の 1 回目の検査の iOS 26 で、30 秒たっても変わらなかった。2 回目の iOS 18 では、用意に 3.2 秒かかったあと、鳴り始めるのが 9.6 秒まで遅れた)"
 cause = "key-engine.js の isTooLate は、前の用意にかかった秒数(slowness)から「これから用意しても間に合わない切れ」を決めて、飛ばす。その秒数に上限がなかったので、1 回長くかかると、用意してよい 6 秒先までの切れが全部「間に合わない」になり、何も用意しなくなった。用意しないので、秒数も新しくならず、抜け出せない(0b6bbbd から。0.2.0 にはない)。見込む時間を 3 秒までにして、2 倍の速さでも、6 秒先の切れは必ず用意するようにする。手元では、直す前は 4 回とも 20 秒待っても鳴らず、上限を付けると 4 回とも約 0.7 秒で鳴った"
 tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testChangesKeyAfterOneSlowReply"]
+
+[[bug]]
+date = 2027-01-01
+what = "音の用意が少しずつ進んでいるのに、4 秒たつと「変えられませんでした」と出て、元の音に戻る(段階 1 の 2 回目・3 回目の検査で、始めの返事を遅らせたテストが続けて落ちて分かった)"
+cause = "「あきらめるまでの 4 秒」を、キーを変えた時から数えていて、1 切れ用意できても数え直さなかった。最後に用意が進んだ時から数える"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testDoesNotGiveUpWhileSoundIsComing",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "変えた音が鳴り始めてすぐに途切れ、また鳴り始める(段階 1 の 2 回目・3 回目の検査で、始めの返事を遅らせたテストが続けて落ちて分かった)"
+cause = "「この切れは間に合うか」と「鳴らし始めるのに足りるか」を、別々の所で、別々の見込みで決めていた。足りないのに鳴らし始めることがあった。切れごとの期限を 1 つの計算(start-plan.js)で調べ、続きが全部間に合う所から鳴らす"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
+  "ios/KeyChangerTests/StartPlanTests.swift::StartPlanTests.testNeverRunsDryWhenEstimatesAreRight",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "ファイルの曲を聴いている間に、開いておいたページが自分で鳴り始め、2 つの音が重なる(コードを読んで見つけた。段階 2 の 1 回目の検査で、仮のページで起きると確かめた)"
+cause = "画面を替えた時に 1 回止めるだけで、そのあとにページが自分で始めるのは止めていなかった。再生の管理役が、ファイルを鳴らしている間は、ページが音を出せないように封じる"
+tests = [
+  "ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testPageStaysQuietAfterUnblocking",
+  "ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testFileAndPageNeverPlayTogether",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "ほかのアプリへ移って戻ると、再生を押していないのに、ページの音が鳴り始める(コードを読んで見つけた。段階 2 の 1 回目の検査の iOS 27 で確かめた)"
+cause = "アプリを離れる時に止めず、iPhone にまかせていた。iPhone は、戻った時に続きを鳴らす。離れる時に止めて封じ、戻っても、本人が再生を押すまで鳴らさない"
+tests = [
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testLeavingAppStaysStopped",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundComesBackAfterLeavingApp",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "ページを開けなかったとき、前の曲が別の曲に替わり、キーと速さも元に戻る(コードを読んで見つけた。段階 2 の 1 回目の検査で確かめた)"
+cause = "ページが表示される前に、住所だけを見て、曲を替えていた。表示されてから替える。開けなかったら、前の曲を止めたまま残し、わけを出す"
+tests = ["ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testFailedPageKeepsSong"]
+
+[[bug]]
+date = 2027-01-01
+what = "ファイルを読み込んでいる間に、別の曲を選んでも、無視される(コードを読んで見つけた。段階 2 の 1 回目の検査で確かめた)"
+cause = "読み込み中は、次の頼みを受け付けずに捨てていた。頼まれるたびに番号を付け、古い番号の読み込みは、終わっても使わない"
+tests = [
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testDoesNotStartAfterPause",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testIgnoresOlderRequest",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "ファイルの曲を聴いている間に、イヤホンをつなぐと止まる。位置も、鳴らし始めた所まで戻る(コードを読んで見つけた。段階 2 の 1 回目の検査で確かめた)"
+cause = "音の出口が変わると、iPhone が音の部品を止める。その知らせで、再生をやめていた。部品が止まると位置を聞けず、鳴らし始めた位置を答えていた。つないだときは、最後に分かった位置とたった時間から計算した所で、1 回だけ鳴らし直す。外れたときは、止める"
+tests = [
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testPlayAndPauseKeepPosition",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testPluggingInContinuesOnce",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "サイトで速さを 1.25 倍にしてあると、アプリの速さが 100% でも、1.25 倍で鳴る(コードを読んで見つけた。段階 2 の 1 回目の検査で確かめた)"
+cause = "100% のときは、動画の速さに触らなかった。100% も「1.0 倍」という選んだ速さとして、ほかの速さと同じように、いつも当てる(12-30 に決めたこと)"
+tests = ["ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage"]
+
+[[bug]]
+date = 2027-01-01
+what = "先のほうの音を早めに頼んだあと、キーを変えた音が鳴らないままになる(段階 2 の 3 回目の検査の iOS 26・27 で分かった。配った版にはない)"
+cause = "待っている間に、いつ頼んだかを忘れ、ページを開いてからの秒数を「届くまでにかかった時間」と取り違えた。どこから鳴らしても間に合わないと思い込んだ。頼んだ時刻を、届くまで持って回る"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testNoGapBeforeNextPieceIsRead",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSWithSeparateSound",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "音の出口を作り直す間にページが 5 秒ほど固まると、「変えられませんでした」と出る(段階 2 の 3 回目の検査の iOS 27 で分かった)"
+cause = "1 回の見回りの途中で固まった時間を、音が出ないまま待った時間に数えていた。見回りができなかった間と同じように、数えない"
+tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundComesBackWhenOutputGetsStuck"]
+
+[[bug]]
+date = 2027-01-01
+what = "音の用意が遅い iPhone で、変えた音が鳴り始めて 1.5 秒ほどで途切れる(段階 2 の 3 回目の検査の iOS 18 で分かった)"
+cause = "2.5 秒分そろったら、その先は鳴らし始めてから用意していた。用意にかかる時間を見ていなかった。届くまでと波に戻すまでの見込みを足した分の先があるときだけ、後回しにする"
+tests = [
+  "ios/KeyChangerTests/StartPlanTests.swift::StartPlanTests.testStartsAtOnceWhenReady",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "開けないページを選んだあと、前の曲の再生を押しても、すぐ止まったままになる(段階 2 の 3 回目・4 回目の検査の iOS 27 で分かった)"
+cause = "次のページを開こうとすると、iPhone は前の動画の読み込みをやめる。それが鳴らし始めたあとに分かると、位置が 0 に戻る。それを「もう進んだ」と取り違えて、鳴らし直すのをやめていた。読み込みを切られていたら、1 回だけ読み直して、続きから鳴らす"
+tests = [
+  "ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage",
+  "ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testFailedPageKeepsSong",
+]
+
+[[bug]]
+date = 2027-01-01
+what = "ファイルやマイキー帳の画面にいる間も、後ろに残したページの中身が、読み上げの対象に残る(段階 2 の 2〜4 回目の検査で分かった)"
+cause = "音を続けるために、ブラウザの画面を後ろに残していた。透明にしても、隠しても、読み上げない印を付けても、残った(iPhone がこの印を使わないわけは未確認)。ブラウザの画面は外し、ページだけを、見えない窓へ移して残す"
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundContinuesAcrossScreens"]

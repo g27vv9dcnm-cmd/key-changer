@@ -38,7 +38,7 @@ for (const [name, semitones, rate, effects] of [
   ['linked', 0, 1.25, { keepsVoice: true, isLinked: true }], ['back', -5, 1, {}],
 ]) {
   media.currentTime = 0.5;
-  media.playbackRate = rate;
+  setSpeed(media, rate);
   keyShift.effects(effects);
   keyShift.set(semitones);
   if (!await until(() => keyShift.status.running && !media.seeking && media.currentTime > 0.7, 15000)) result.silent = `${name}: ${JSON.stringify(keyShift.status)}`; // 落ちたときに、原因を探すための記録

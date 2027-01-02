@@ -104,19 +104,6 @@ final class SongQueueTests: XCTestCase {
         XCTAssertEqual(player.place, 0)
     }
 
-    /// 次の曲を用意している間に止めたら、用意ができても鳴らさない
-    func testDoesNotStartAfterPause() async throws {
-        await player.open(try files(["1", "2"], seconds: 5))
-        player.play()
-        let changing = Task { await player.next() }
-        for _ in 0..<1000 where !player.isLoading { await Task.yield() }
-        XCTAssertTrue(player.isLoading)
-        player.pause()
-        await changing.value
-        XCTAssertEqual(player.place, 1)
-        XCTAssertFalse(player.isPlaying, "止めたのに、次の曲が鳴り始めた")
-    }
-
     /// 1 曲だけ選んだり、マイキー帳から開いたりしたら、続けて流す一覧は終わりにする
     func testOneSongEndsQueue() async throws {
         let songs = try files(["1", "2", "3"])

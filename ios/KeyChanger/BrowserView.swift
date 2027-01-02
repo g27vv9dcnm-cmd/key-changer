@@ -3,6 +3,7 @@ import WebKit
 
 struct BrowserView: View {
     let page: BrowserPage
+    let manager: PlaybackManager
     let book: SongBook
     @State private var text = ""
     @State private var isCopied = false
@@ -15,7 +16,7 @@ struct BrowserView: View {
     var body: some View {
         VStack(spacing: 0) {
             addressRow
-            if let message = page.errorMessage {
+            if let message = manager.errorMessage(for: page) ?? page.errorMessage {
                 VStack(spacing: 4) {
                     ErrorCard(message: message)
                     if page.isSoundProblem {
@@ -158,13 +159,17 @@ struct BrowserView: View {
 
     /// 操作は、ページの上に半透明で重ねる。検索や一覧など、動画のないページでは出さない。
     private var pageAndPanel: some View {
-        let height = page.songID == nil ? 0 : panelHeight, canOverlap = WebPage.canTellCovered
+        let notice = manager.pageNotice, showsPanel = page.songID != nil || notice != nil
+        let height = showsPanel ? panelHeight : 0, canOverlap = WebPage.canTellCovered
         return ZStack(alignment: .bottom) {
             WebPage(webView: page.webView, covered: canOverlap ? height : 0)
                 .padding(.bottom, canOverlap ? 0 : height)
-            if page.songID != nil {
-                ControlPanel(playback: page, place: .overPage)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+            if showsPanel {
+                VStack(spacing: 8) {
+                    if let notice { NoticeCard(text: notice) }
+                    ControlPanel(playback: page, manager: manager, place: .overPage)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
             }
         }
     }
@@ -180,7 +185,30 @@ struct BrowserView: View {
     private func open(_ text: String) {
         isTyping = false
         // 出ている場所をそのまま開こうとしたときは、読み直す
-        if page.isOpen, text == Address.label(of: page.url) { page.reload() } else { page.open(text) }
+        if page.isOpen, text == Address.label(of: page.url) {
+            page.reload()
+        } else if let url = Address.url(from: text) {
+            manager.pageIsOpening()
+            page.open(url)
+        }
+    }
+}
+
+/// ページの曲を聴くには、どうすればよいか。操作の上に出す
+private struct NoticeCard: View {
+    let text: String
+
+    var body: some View {
+        WholeText(text)
+            .font(.subheadline)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.track))
+            .padding(.horizontal, 8)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
@@ -198,13 +226,51 @@ private struct WebPage: UIViewRepresentable {
         return false
     }
 
-    func makeUIView(context: Context) -> WKWebView { webView }
+    func makeUIView(context: Context) -> PageStage { PageStage(webView) }
 
-    func updateUIView(_ view: WKWebView, context: Context) {
+    func updateUIView(_ stage: PageStage, context: Context) {
+        let view = stage.webView
         view.scrollView.contentInset.bottom = covered
         view.scrollView.verticalScrollIndicatorInsets.bottom = covered
         #if compiler(>=6.2)
         if #available(iOS 26, *) { view.obscuredContentInsets.bottom = covered }
         #endif
+    }
+}
+
+/// ブラウザの画面の中で、ページを置く台。画面が外れるときは、ページを、見えない窓(控え)へ移す。
+/// iPhone は、ページがどの窓にもないと「見えていない」とみなして、音を止める。控えの窓に置けば、音は続く。
+/// 画面に残したまま隠すと、「隠す」印を付けても、ページもボタンも読み上げの対象に残った(iOS 18・26・27)。画面ごと外せば、残らない
+final class PageStage: UIView {
+    let webView: WKWebView
+    /// 一度も画面に出さない窓
+    private static var backstage: UIWindow?
+
+    init(_ webView: WKWebView) {
+        self.webView = webView
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// 窓から窓へ直に移し、どの窓にもない時を作らない。新しい台が先に受け取っていたら、何もしない
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        guard newWindow == nil, webView.superview === self, let scene = window?.windowScene else { return }
+        webView.endEditing(true)  // ページの中の欄に打っている途中でも、キーボードを閉じる
+        if Self.backstage?.windowScene !== scene { Self.backstage = UIWindow(windowScene: scene) }
+        Self.backstage?.addSubview(webView)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, webView.superview !== self else { return }
+        webView.frame = bounds.isEmpty ? webView.frame : bounds  // 大きさがまだ決まっていなければ、前の大きさのままにする
+        addSubview(webView)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if webView.superview === self { webView.frame = bounds }
     }
 }

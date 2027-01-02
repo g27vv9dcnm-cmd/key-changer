@@ -3,12 +3,9 @@ import Observation
 
 /// 操作部分(ControlPanel)から動かせるもの。開いたページ(BrowserPage)と、音声ファイルの再生(SongPlayer)が当てはまる。
 @MainActor
-protocol Playback: AnyObject, Observable {
-    /// いまの曲を見分ける番号。曲を開いていなければ nil。
-    var songID: String? { get }
+protocol Playback: SoundSource, Observable {
     /// いまの曲と、いまの設定。覚えておけない曲(曲を開いていないときなど)は nil。
     var currentSong: SavedSong? { get }
-    var isPlaying: Bool { get }
     var key: KeyChange { get set }
     /// キーのスライダーに指が触れているか
     var isSlidingKey: Bool { get set }
@@ -18,7 +15,6 @@ protocol Playback: AnyObject, Observable {
     var canReshapeSound: Bool { get }
     var repeatMode: Repeat { get set }
 
-    func togglePlay()
     func skip(_ seconds: TimeInterval)
     /// いまの位置(秒)。広告の間など、分からないときは nil。
     func now() async -> TimeInterval?

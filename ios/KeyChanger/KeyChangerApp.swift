@@ -4,6 +4,7 @@ import SwiftUI
 struct KeyChangerApp: App {
     @State private var player: SongPlayer
     @State private var page: BrowserPage
+    @State private var manager: PlaybackManager
     @State private var book: SongBook
     @State private var history: History
 
@@ -11,13 +12,15 @@ struct KeyChangerApp: App {
         let book = Self.makeBook(), history = Self.makeHistory()
         _book = State(initialValue: book)
         _history = State(initialValue: history)
-        _player = State(initialValue: SongPlayer(book: book, history: history))
-        _page = State(initialValue: BrowserPage(book: book, history: history))
+        let player = SongPlayer(book: book, history: history), page = BrowserPage(book: book, history: history)
+        _player = State(initialValue: player)
+        _page = State(initialValue: page)
+        _manager = State(initialValue: PlaybackManager(player: player, page: page))
     }
 
     var body: some Scene {
         WindowGroup {
-            ContentView(player: player, page: page, book: book, history: history, tab: firstTab)
+            ContentView(player: player, page: page, manager: manager, book: book, history: history, tab: firstTab)
                 #if DEBUG
                 .task {
                     SampleSong.loadIfRequested(into: player)

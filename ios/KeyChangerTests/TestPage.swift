@@ -44,7 +44,10 @@ final class TestPage {
         }
         """
 
-    init() throws { try renew() }
+    init() throws {
+        LogWriter.start()
+        try renew()
+    }
 
     /// 画面を作って、いままでのものと置き換える。
     /// 音を波に戻す部品が止まったあとは、同じ画面では、次のページがいつまでも開き終わらないことがある(前のページの片付けが終わらないためとみている)
@@ -96,7 +99,7 @@ final class TestPage {
 
     /// ページを開いて、読み込みを待つ。待つ間に、仮想の iPhone の部品が止まって開けなかったときは(DecoderWatch)、新しい画面で開き直す
     private func openPage(_ opening: @escaping Opening) async throws {
-        var triesLeft = DecoderWatch.tries
+        var triesLeft = DecoderWatch.tries, canReopen = true
         while true {
             await DecoderWatch.shared.waitUntilAnswers()
             DecoderWatch.shared.start()
@@ -109,12 +112,28 @@ final class TestPage {
             }
             let wasStuck = await DecoderWatch.shared.stop()
             guard let reason = problem else { break }
+            // 仮のページが届ききらないことがある(iOS 26 で 1 回)。ページのプログラムが返事をするなら、アプリのプログラムが固めたのではないので、
+            // 1 回だけ開き直す。返事がないとき、開き直しても同じときは、そのまま落ちる
+            if !wasStuck, canReopen, reason is TookTooLong, let state = await pageState() {
+                print("MEASURE ページが届ききらないので、1 回だけ開き直す: \(reason)、様子 \(state)")
+                canReopen = false
+                try renew()
+                continue
+            }
             guard wasStuck, triesLeft > 0 else { throw reason }
             print("MEASURE 音を波に戻す部品が止まっていて、ページを開けなかったので、開き直す(残り \(triesLeft) 回): \(reason)")
             triesLeft -= 1
             try renew()
         }
         reopen = opening
+    }
+
+    /// ページのプログラムが動いていれば、いまの様子(住所、どこまで読めたか、届いたもの)。返事がなければ nil
+    private func pageState() async -> String? {
+        try? await answer("""
+            const got = performance.getEntriesByType("resource").map(r => `${r.name.split("/").at(-1)} ${Math.round(r.duration)}`);
+            return `${location.href} ${document.readyState} [${got.join(", ")}]`;
+            """, [:], in: .page, within: 5)
     }
 
     /// 読み込みを待つ。組み込めていなければ、原因の分かる形で失敗させる
@@ -173,6 +192,16 @@ final class TestPage {
         }
     }
 
+    /// アプリの記録(play-log.js)の、新しいほうから count 件。2 つの場所の分を、起きた順に並べる
+    func log(_ count: Int) async -> [String] {
+        var logs: [[String]] = []
+        for world in [PageScript.page, PageScript.apart] {
+            let text = try? await answer("return JSON.stringify(globalThis.keyShift?.log(\(count)) ?? [])", [:], in: world, within: 5)
+            logs.append(text.flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? [])
+        }
+        return PageScript.merged(logs, last: count)
+    }
+
     /// 測るプログラム(Fixtures の .js)をページの中で動かし、結果を読む。
     /// 測っている間に、仮想の iPhone のほうが止まっていたら(DecoderWatch、動画の情報が 1 つも読み込まれない、common.js の見張り)、
     /// 新しい画面でページを開き直して、初めから測り直す
@@ -189,6 +218,7 @@ final class TestPage {
                 problem = error
             }
             let wasStuck = await DecoderWatch.shared.stop()
+            LogWriter.lines = await log(150)  // テストが落ちたら、この記録を書き出す
             // アプリが何もしないうちに、動画の情報が 1 つも読み込まれなかった(common.js)。これも、仮想の iPhone の部品が止まったのと同じに扱う
             let neverBegan = problem.map { "\($0)".contains("始めの再生が始まらない") } ?? false
             let pausedAlone = try? await answer("return document.documentElement.dataset.pausedAlone ?? ''", [:], in: world, within: 5)
@@ -249,11 +279,49 @@ final class LateLoader: NSObject, WKScriptMessageHandlerWithReply {
     }
 }
 
+/// テストが落ちたら、最後に測ったときのアプリの記録(play-log.js)を、1 回だけ書き出す。合否は変えない。
+/// 落ちたのが、アプリのせいか、仮想の iPhone のせいか(ページの固まり、時計の乱れ)を、あとから見分けるために使う
+final class LogWriter: NSObject, XCTestObservation {
+    static var lines: [String] = []
+    private static var writer: LogWriter?
+
+    static func start() {
+        guard writer == nil else { return }
+        let made = LogWriter()
+        writer = made
+        XCTestObservationCenter.shared.addTestObserver(made)
+    }
+
+    func testCaseWillStart(_ testCase: XCTestCase) { Self.lines = [] }
+
+    func testCase(_ testCase: XCTestCase, didRecord issue: XCTIssue) {
+        guard !Self.lines.isEmpty else { return }
+        print("MEASURE 落ちたときの記録(\(testCase.name)、ページを開いてからの秒数)")
+        for line in Self.lines { print("MEASURE   \(line)") }
+        Self.lines = []
+    }
+}
+
 /// 画面に置かないと動かないものがあるので、テストの間だけ、アプリの画面に重ねる
 @MainActor
 func show(_ view: UIView) throws {
     let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)
     window.addSubview(view)
+}
+
+extension BrowserPage {
+    /// 上の欄に打つのと同じ
+    func open(_ text: String) {
+        if let url = Address.url(from: text) { open(url) }
+    }
+}
+
+extension SongPlayer {
+    /// 管理役を通さずに、開くだけ。開けなかったら、わけを出す
+    func open(_ url: URL) async { await open([url]) }
+    func open(bookmark: Data) async {
+        do { try await load(.savedFile(bookmark, id: "")) } catch { show(error) }
+    }
 }
 
 /// 音を波に戻す部品(decodeAudioData)が返事をするかを、別のページで見張る。

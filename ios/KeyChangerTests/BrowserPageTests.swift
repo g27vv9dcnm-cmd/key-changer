@@ -21,9 +21,36 @@ final class BrowserPageTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        page.pause()
+        page.stop()
         page.webView.removeFromSuperview()
         page = nil
+    }
+
+    /// ブラウザの画面が外れても、ページは見えない窓へ移るだけで、音が止まらないこと。画面へ戻ると、ページも戻ること
+    func testPageKeepsPlayingWhenScreenIsRemoved() async throws {
+        page.open(Self.song)
+        try await wait("ページが鳴る") { self.page.isPlaying }
+        let web = page.webView, first = PageStage(web)
+        first.frame = web.frame
+        try show(first)
+        XCTAssertTrue(web.superview === first, "台に、ページが載らない")
+        let screen = first.window
+
+        first.removeFromSuperview()
+        XCTAssertNotNil(web.window, "画面を外すと、ページがどの窓にもなくなる(iPhone が音を止める)")
+        XCTAssertFalse(web.window === screen, "画面を外しても、ページが同じ窓に残っている")
+        XCTAssertEqual(web.window?.isHidden, true, "ページを移した窓が、見えている")
+        let left = await page.now() ?? 0
+        try await wait("見えない窓でも、曲が進む") { await self.page.now() ?? 0 > left + 1 }
+        XCTAssertTrue(page.isPlaying)
+
+        let second = PageStage(web)
+        second.frame = web.frame
+        try show(second)
+        defer { second.removeFromSuperview() }
+        XCTAssertTrue(web.superview === second, "画面へ戻っても、ページが戻らない")
+        let back = await page.now() ?? 0
+        try await wait("戻ったあとも、曲が進む") { await self.page.now() ?? 0 > back + 1 }
     }
 
     private func wait(_ what: String, line: UInt = #line, until isDone: () async -> Bool) async throws {
@@ -60,6 +87,8 @@ final class BrowserPageTests: XCTestCase {
     }
 
     private func changeKey(to key: Double, line: UInt = #line) async throws {
+        // 見本の曲は 12 秒。仮想の iPhone がページごと 6 秒固まると、音の用意ができる前に曲が終わり、いつまでも鳴らない(iOS 18 で 1 回)。くり返しておく
+        _ = try await page.webView.callAsyncJavaScript("const media = document.querySelector('audio, video'); if (media) media.loop = true;", contentWorld: .page)
         page.key = KeyChange(key)
         try await wait("変えた音が鳴る", line: line) { await page.details().contains("\"running\":true") }
         XCTAssertNil(page.errorMessage, line: line)
@@ -75,7 +104,7 @@ final class BrowserPageTests: XCTestCase {
             page.speed = Speed(percent: 90)
             let time = await page.now()
             XCTAssertGreaterThan(try XCTUnwrap(time), 0)
-            page.togglePlay()
+            page.stop()
             try await wait("止まる") { !page.isPlaying }
             try await wait("履歴に、名前付きで残る") { history.songs.map(\.title) == ["テストの音"] }
             XCTAssertEqual(history.songs.map(\.source.id), ["page:" + Self.song])
@@ -106,7 +135,7 @@ final class BrowserPageTests: XCTestCase {
             XCTAssertTrue(details.contains("blog.test の中の www.youtube.com"), details)
             let time = await page.now()
             XCTAssertNotNil(time)
-            page.togglePlay()
+            page.stop()
             try await wait("止まる") { !page.isPlaying }
         }
     }

@@ -16,6 +16,11 @@ const watchMedia = media => {
   return () => (performance.now() - from) / 1000 - (media.currentTime - at) / media.playbackRate;
 };
 
+/** アプリと同じように、page-controls.js に頼んで速さを変える(ページの場所で動くときは、TestPage が切り離した場所へ取り次ぐ) */
+const askSpeed = rate => globalThis.pageControls ? pageControls.speed(rate) : document.dispatchEvent(new CustomEvent('keychanger-test-speed', { detail: rate }));
+/** 速さを、いますぐ変える。動画の速さだけを変えると、page-controls.js が「アプリで選んだ速さ」に戻すので、両方に伝える */
+const setSpeed = (media, rate) => { askSpeed(rate); media.playbackRate = rate; };
+
 /** 0.6 秒続けて音の時計が止まらなかったあとの、動画とのずれ。止まったら、3 回まで見直す */
 const steadyDrift = async () => {
   for (let tries = 1; ; tries++) {
@@ -52,14 +57,20 @@ const untilDecoderIsQuick = async limit => {
 
 // 始めの再生だけを見張る。仮想の iPhone では、動画の情報が 1 つも読み込まれないまま、再生が始まらないことがある(11 回目の検査の iOS 18)。
 // アプリはまだ何もしていない所なので、TestPage の measure が、この文を見て、ページを開き直す。
-// 情報が読み込まれているのに始まらないときは、アプリのせいかもしれないので、見張らない
+// 情報が読み込まれているのに始まらないときは、アプリのせいかもしれないので、見張らない。
+// iOS 27 では、位置を移しながら頼むと、曲の終わりまで鳴っているのに、「鳴り始めた」という返事だけが来ないことがある(段階 2 の 2 回目の検査)。
+// 測るプログラムがいつまでも待たないように、動画が 0.3 秒進んだら、鳴り始めたとみなす
 {
   const { play } = HTMLMediaElement.prototype;
   HTMLMediaElement.prototype.play = function () {
     HTMLMediaElement.prototype.play = play;
-    return Promise.race([play.call(this), new Promise((_, fail) => globalThis.setTimeout(() => {
+    const from = this.currentTime;
+    let look;
+    return Promise.race([play.call(this), new Promise(done => {
+      look = globalThis.setInterval(() => { if (!this.paused && this.currentTime > from + 0.3) done(); }, 50);
+    }), new Promise((_, fail) => globalThis.setTimeout(() => {
       if (this.readyState === 0 && !this.error) fail(new Error('動画の情報が 1 つも読み込まれず、始めの再生が始まらない'));
-    }, 15000))]);
+    }, 15000))]).finally(() => clearInterval(look));
   };
 }
 
@@ -68,9 +79,22 @@ const untilDecoderIsQuick = async limit => {
 //   ページの固まり … 眠り(setTimeout)から起きるのが、1 秒より遅れた。アプリが先に用意しておく音は 1.2 秒分なので、それより長く固まると、音は必ず途切れる
 //   動画の止まり   … 10 秒続けて、移動が終わらないか、データがあって再生中なのに時計が進まないか、だれも頼んでいないのに一時停止している
 //                    (だれも頼んでいないことは、TestPage が、ページとアプリの両方の pause() を見張って確かめ、<html data-alone-now> に書く)
+//   部品の止まり   … 音を波に戻す部品(decodeAudioData)そのものが、3 秒たっても返事をしない。アプリは 4 秒待つと「変えられなかった」と知らせるように作ってある。
+//                    測るプログラムがわざと遅らせる分は、この見張りの外側に付くので、数えない
 const { dataset } = document.documentElement;
 const trouble = text => { dataset.trouble ||= text; };
 delete dataset.trouble;
+if (!globalThis.watchesDecoder) { // 同じページで 2 回測っても、見張りを重ねない
+  globalThis.watchesDecoder = true;
+  const { decodeAudioData } = BaseAudioContext.prototype, clock = globalThis.setTimeout;
+  BaseAudioContext.prototype.decodeAudioData = function (...args) {
+    const reply = decodeAudioData.apply(this, args), from = performance.now();
+    const timer = clock(() => { dataset.trouble ||= `音を波に戻す部品が、${((performance.now() - from) / 1000).toFixed(1)} 秒たっても返事をしなかった`; }, 3000);
+    const end = () => clearTimeout(timer);
+    reply.then(end, end);
+    return reply;
+  };
+}
 function setTimeout(act, ms = 0, ...rest) { // この名前にしておくと、測るプログラムの眠りだけが、ここを通る(アプリのプログラムは通らない)
   const due = performance.now() + ms;
   return globalThis.setTimeout((...given) => {

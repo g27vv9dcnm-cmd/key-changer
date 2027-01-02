@@ -11,6 +11,7 @@ enum PanelPlace: String {
 /// キー・速さ・再生・リピートの操作部分。YouTube とファイルの両方で使う。
 struct ControlPanel<Model: Playback>: View {
     let playback: Model
+    let manager: PlaybackManager
     let place: PanelPlace
 
     /// 再生とキーの 1 行だけにしているか。選んだ大きさは次に開いたときも保つ。
@@ -20,8 +21,9 @@ struct ControlPanel<Model: Playback>: View {
     @State private var isChoosingEffects = false
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(playback: Model, place: PanelPlace) {
+    init(playback: Model, manager: PlaybackManager, place: PanelPlace) {
         self.playback = playback
+        self.manager = manager
         self.place = place
         _isSmall = AppStorage(wrappedValue: place == .overPage, "\(place.rawValue)PanelIsSmall")
     }
@@ -163,14 +165,15 @@ struct ControlPanel<Model: Playback>: View {
     }
 
     private func playButton(size: CGFloat) -> some View {
-        Button { playback.togglePlay() } label: {
-            Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
+        let showsPause = manager.showsPause(playback)
+        return Button { Task { await manager.togglePlay(playback) } } label: {
+            Image(systemName: showsPause ? "pause.fill" : "play.fill")
                 .font(.system(size: size * 0.42))
                 .frame(width: size, height: size)
                 .foregroundStyle(Theme.accentText)
                 .background(Theme.accent, in: .circle)
         }
-        .accessibilityLabel(playback.isPlaying ? "一時停止" : "再生")
+        .accessibilityLabel(showsPause ? "一時停止" : "再生")
     }
 
     // MARK: - リピート

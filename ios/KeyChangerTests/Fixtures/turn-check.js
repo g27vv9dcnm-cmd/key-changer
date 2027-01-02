@@ -32,11 +32,12 @@ async function followOnce(from, to) {
   await until(() => isRunning() && !media.seeking && media.currentTime > from + 0.5, 15000);
   sound(); // 測る部品をつなぎ、音がたまるのを待つ
   await sleep(150);
+  await until(() => sound().size > 0.1, 1000); // 忙しい Mac では、鳴らし始めた音が出口に届くまで、もっとかかる。1 秒待っても聞こえなければ、途切れとして数える
   const seen = [], { starts } = keyShift.status;
-  let quietest = 1, last = null, gap = 0, looked = performance.now();
+  let quietest = 1, quietAt = null, last = null, gap = 0, looked = performance.now();
   while (media.currentTime < to) {
     const { by, size } = sound(), now = Math.round(by * 10) / 10;
-    quietest = Math.min(quietest, size ?? 0);
+    if ((size ?? 0) < quietest) { quietest = size ?? 0; quietAt = media.currentTime; }
     gap = Math.max(gap, (performance.now() - looked) / 1000);
     looked = performance.now();
     // 変わる途中の高さは数えない。同じ高さが 2 回続いたら、そこで変わったことにする
@@ -44,22 +45,22 @@ async function followOnce(from, to) {
     if (!last || last.now !== now) last = { now, time: media.currentTime };
     await sleep(8);
   }
-  return { seen, quietest, gap, restarts: keyShift.status.starts - starts };
+  return { seen, quietest, quietAt, gap, restarts: keyShift.status.starts - starts };
 }
 
 await media.play();
 keyShift.set(2);
 keyShift.effects({ turns: [{ from: 2.5, by: 5 }, { from: 3.5, by: -4 }] });
 for (const rate of [1, 1.5]) {
-  media.playbackRate = rate;
+  setSpeed(media, rate);
   result.passes.push({ rate, ...await follow(1, 4.6) });
 }
-media.playbackRate = 1;
+setSpeed(media, 1);
 result.back = (await follow(1, 2.2)).seen.map(([, by]) => by);
 keyShift.effects({ isLinked: true, turns: [{ from: 2.5, by: 5 }] });
-media.playbackRate = 1.5; // テープのように速く回すと、7 半音高くなる
+setSpeed(media, 1.5); // テープのように速く回すと、7 半音高くなる
 result.linked = (await follow(1, 4.2)).seen;
-media.playbackRate = 1;
+setSpeed(media, 1);
 keyShift.set(0); // 元の高さのまま始まり、途中だけ変わる曲
 keyShift.effects({ turns: [{ from: 2.5, by: 1 }] });
 result.fromOriginal = (await follow(1, 3.4)).seen;

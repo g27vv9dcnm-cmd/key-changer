@@ -19,6 +19,15 @@ final class PageControlsTests: XCTestCase {
                 self.init(try list.decode(Double.self), try list.decode(Double.self), try list.decode(Bool.self))
             }
         }
+        struct Wish: Decodable { let early, found, later, canceled: Int; let isPlaying: Bool }
+        struct Halted: Decodable {
+            struct Seen: Decodable { let plays: Int; let isPlaying: Bool }
+            let alone, byPage: Seen
+        }
+        struct Revived: Decodable {
+            struct Seen: Decodable { let loads: Int; let time, at: Double; let isPlaying: Bool }
+            let before, after, late: Seen
+        }
         struct Slide: Decodable { let sets: Int; let took: Double; let end, back: Speeds }
         let skips: [Double]
         let playing, pausedAgain: Bool
@@ -28,6 +37,10 @@ final class PageControlsTests: XCTestCase {
         let part, lastPart, song, off: Watch
         let ad, afterAd: Ad
         let slide: Slide
+        let wish: Wish
+        let halted: Halted
+        let revived: Revived
+        let cutForSure: Revived.Seen
     }
 
     func testControlsVideoInPage() async throws {
@@ -36,11 +49,16 @@ final class PageControlsTests: XCTestCase {
         try await page.load(TestPage.strict)
         let result: Result = try await page.measure("page-controls-check", arguments: ["tone": TestPage.tone()], in: PageScript.apart)
 
+        XCTAssertEqual(result.wish.early, 0)
+        XCTAssertEqual(result.wish.found, 1, "中身が見つかった時に、1 回だけ鳴らすはず")
+        XCTAssertTrue(result.wish.isPlaying)
+        XCTAssertEqual(result.wish.later, 1, "ページが止めたのに、また鳴らした")
+        XCTAssertEqual(result.wish.canceled, 0, "「止める」を頼んだのに、中身が見つかった時に鳴らした")
         for (time, expected) in zip(result.skips, [8, 12, 0.0]) { XCTAssertEqual(time, expected, accuracy: 0.05, "5 秒の移動") }
         XCTAssertTrue(result.playing)
         XCTAssertTrue(result.pausedAgain)
         XCTAssertEqual(result.time, 0, accuracy: 0.01)
-        XCTAssertEqual(result.pageSpeed, 1.25, "100%のときは、ページで選んだ速さのまま")
+        XCTAssertEqual(result.pageSpeed, 1, "サイトの速さが 1.25 倍だと、100%なのに 1.25 倍で鳴る")
         XCTAssertEqual(result.speed, .init(0.7, 0.7, true))
         XCTAssertEqual(result.speedKept, .init(0.7, 0.7, true), "ページに速さを戻された")
         XCTAssertEqual(result.speedBack, .init(1, 1, true))
@@ -64,6 +82,17 @@ final class PageControlsTests: XCTestCase {
         XCTAssertEqual(result.ad.rate, 1)
         XCTAssertEqual(result.ad.loop, false)
         XCTAssertEqual(result.ad.hidesTime, true, "広告の位置を、曲の位置として渡している")
+        XCTAssertTrue(result.halted.alone.isPlaying, "再生を押したすぐあとに、iPhone がひとりでに止めると、鳴らないままになる")
+        XCTAssertTrue((2...4).contains(result.halted.alone.plays), "止まるたびに頼み直すのは、3 回まで(\(result.halted.alone.plays) 回)")
+        XCTAssertFalse(result.halted.byPage.isPlaying, "ページが自分で止めたのに、また鳴らした")
+        XCTAssertEqual(result.halted.byPage.plays, 1, "ページが自分で止めたのに、また鳴らした")
+        for (when, seen) in [("頼む前", result.revived.before), ("鳴り始めたすぐあと", result.revived.after), ("もう一度頼んだあと", result.revived.late), ("印が出ないまま", result.cutForSure)] {
+            XCTAssertEqual(seen.time, 6, accuracy: 0.05, "\(when)に読み込みを切られた動画の位置を、0 と取り違えている")
+            XCTAssertEqual(seen.loads, 1, "\(when)に読み込みを切られた動画を、1 回だけ読み直すはず")
+            XCTAssertTrue(seen.isPlaying, "\(when)に読み込みを切られた動画が、鳴らない")
+            XCTAssertGreaterThan(seen.at, 6, "\(when)に読み込みを切られた動画が、続きからではなく、頭から鳴った")
+        }
+
         XCTAssertEqual(result.afterAd.rate, 0.7)
         XCTAssertLessThan(result.afterAd.time, 4.3, "広告のあと、くり返しが戻らない")
         XCTAssertEqual(result.off.ended, 1, "くり返しをやめたのに終わらない")

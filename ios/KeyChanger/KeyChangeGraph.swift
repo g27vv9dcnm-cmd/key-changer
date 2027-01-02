@@ -40,7 +40,10 @@ final class KeyChangeGraph {
 
     // どれも、再生中でも変えられる
     var key = KeyChange(0) { didSet { update() } }
-    var speed = Speed(percent: 100) { didSet { update() } }
+    var speed = Speed(percent: 100) {
+        willSet { _ = position }  // 前の速さで進んだ分を、書き留めておく
+        didSet { update() }
+    }
     var effects = SoundEffects() {
         didSet {
             update()
@@ -95,6 +98,8 @@ final class KeyChangeGraph {
         let sampleRate: Double
     }
     private var playing: Playing?
+    /// 最後に分かった、進んだコマ数と、その時刻
+    private var seen = (played: 0.0, at: ContinuousClock.now)
     /// 止めたあとに届く知らせを見分けるための番号
     private var playID = 0
 
@@ -105,6 +110,7 @@ final class KeyChangeGraph {
         let id = playID, rate = file.processingFormat.sampleRate
         let start = loop.map { start < $0.upperBound ? start : $0.lowerBound } ?? start
         playing = Playing(start: start, loop: loop, sampleRate: rate)
+        seen = (0, .now)
         if let loop {
             // 継ぎ目が空かないよう、2 秒先(速さ 2 倍なら 4 秒ぶん)までの周を予約しておき、1 周終わるたびに 1 つ足す
             let ahead = max(2, Int((4 * rate / Double(loop.count)).rounded(.up)))
@@ -148,11 +154,16 @@ final class KeyChangeGraph {
     /// 部品が読み込んだ所から、ahead コマだけ手前の位置
     private func place(ahead: Double) -> AVAudioFramePosition? {
         guard let playing else { return nil }
-        guard let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid,
-              let time = player.playerTime(forNodeTime: nodeTime) else { return playing.start }
-        // 曲と再生装置でサンプリング周波数が違うことがあるので、秒を経由して直す
-        let played = AVAudioFramePosition(Double(time.sampleTime) / time.sampleRate * playing.sampleRate - ahead)
-        return Self.frame(start: playing.start, played: played, loop: playing.loop)
+        if let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid, let time = player.playerTime(forNodeTime: nodeTime) {
+            // 曲と再生装置でサンプリング周波数が違うことがあるので、秒を経由して直す
+            seen = (Double(time.sampleTime) / time.sampleRate * playing.sampleRate, .now)
+        } else {
+            // 音の部品が自分で止まると(イヤホンをつないだときなど)、位置を聞けない。最後に分かった位置と、そこからたった時間で計算する。
+            // そうしないと、鳴らし始めた位置まで戻ってしまう
+            let passed = (ContinuousClock.now - seen.at) / .seconds(1)
+            seen = (seen.played + passed * playing.sampleRate * Double(pitch.rate * tape.rate), .now)
+        }
+        return Self.frame(start: playing.start, played: AVAudioFramePosition(seen.played - ahead), loop: playing.loop)
     }
 
     /// start から played コマ進んだときの、曲の中の位置
