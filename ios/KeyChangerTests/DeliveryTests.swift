@@ -1,0 +1,365 @@
+import WebKit
+import XCTest
+@testable import KeyChanger
+
+/// YouTube と同じ、細切れで届く音で、キーが本当に変わるかを、いろいろな場面で確かめる。
+/// 音は、Mac の中の「にせのサイト」(ci/fake-site.py)から受け取る。
+@MainActor
+final class DeliveryTests: XCTestCase {
+    /// YouTube と同じように、映像と音が細切れで届く動画
+    private static let video = "how=mse&src=/media/mixed.mp4"
+    private var page: TestPage!
+
+    private struct Result: Decodable {
+        struct Step: Decodable {
+            let semitones, rate, time, peak: Double
+            let hz, wobble, drift: Double?
+            let reallyMuted: Bool
+            let seenMuted: String?
+        }
+        struct After: Decodable { let reallyMuted: Bool; let seenMuted: String?; let peak: Double }
+        let quietBeforeChange, started: Bool
+        let steps: [Step]
+        let changeAt, changeLag, changeGap, peakWhenPaused: Double?
+        /// 音の変わり目を、どれだけ正しく測れたか
+        var howExact: String { "(測る間に、音の時計が遅れた秒数 \(changeLag ?? .nan)、見に行くのがあいた秒数 \(changeGap ?? .nan))" }
+        let after: After?
+        let note: String?
+    }
+
+    override func setUp() async throws {
+        page = try TestPage()
+    }
+
+    override func tearDown() async throws {
+        page.view.removeFromSuperview()
+        page = nil
+    }
+
+    /// 映像と音が一緒に入ったデータが、細切れで届く
+    func testSoundMixedWithPicture() async throws { try await check(Self.video) }
+
+    private func check(_ options: String) async throws {
+        try await page.open("https://media.test/play?" + options)
+        let result: Result = try await page.measure("file-media-check")
+        XCTAssertTrue(result.quietBeforeChange, "キーを変える前から、音の出口を作っている")
+        guard result.started else { return XCTFail("キーを変えても、変えた音が鳴らない: \(result.note ?? "")") }
+        for step in result.steps {
+            let name = "\(step.semitones) 半音、速さ \(step.rate)"
+            let expected = (step.time < 6 ? 440 : 660) * pow(2, step.semitones / 12)
+            guard let hz = step.hz, let wobble = step.wobble, let drift = step.drift else {
+                XCTFail("\(name): 音が出ていない")
+                continue
+            }
+            XCTAssertLessThan(abs(1200 * log2(hz / expected)), 10, "\(name): \(hz)Hz")
+            XCTAssertLessThan(wobble, 0.02, "\(name): 音が途切れている")
+            XCTAssertLessThan(abs(drift), 0.08, "\(name): 映像とずれている")
+            XCTAssertTrue(step.reallyMuted, "\(name): 元の音が重なっている")
+            XCTAssertEqual(step.seenMuted, "false", "\(name): ページに消音と見えている")
+        }
+        XCTAssertEqual(try XCTUnwrap(result.changeAt), 6, accuracy: 0.2, "音の変わり目が映像とずれている\(result.howExact)")
+        XCTAssertLessThan(try XCTUnwrap(result.peakWhenPaused), 0.001, "止めても音が残っている")
+        let after = try XCTUnwrap(result.after)
+        XCTAssertFalse(after.reallyMuted, "原曲キーに戻したら元の音に戻る")
+        XCTAssertEqual(after.seenMuted, "false")
+        XCTAssertLessThan(after.peak, 0.001, "原曲キーに戻しても変えた音が残っている")
+        XCTAssertTrue(page.sounds.contains(.active))
+        XCTAssertFalse(page.sounds.contains(.failed), "変えられる音なのに、変えられないと知らせた")
+    }
+
+    /// 音を 2 秒ずつに分けて波に戻しても、つなぎ目で雑音が出ないこと
+    func testPiecesJoinSmoothly() async throws {
+        struct Seams: Decodable { let pieces, seams: Int; let worst, length: Double }
+        try await page.open("https://media.test/empty")
+        let places = ["/media/mixed.mp4", "/media/muxed.mp4", "/tone.mp4"]  // 映像と一緒に届く細切れが 2 つと、音だけの細切れ
+        let library = PageScript.load("mp4") + """
+
+            const openTrack = async place => {
+              const track = new Track();
+              track.append(new Uint8Array(await (await fetch(place)).arrayBuffer()));
+              return track;
+            };
+            """
+        let result: [String: Seams] = try await page.measure("seam-check", after: library, arguments: ["places": places])
+        for place in places {
+            let seams = try XCTUnwrap(result[place], place)
+            XCTAssertGreaterThan(seams.pieces, 4, place)
+            XCTAssertEqual(seams.seams, seams.pieces - 1, "\(place): となりの切れと重なっていない所がある")
+            XCTAssertLessThan(seams.worst, 0.02, "\(place): つなぎ目の波がずれている(元の大きさは 0.36)")
+            XCTAssertEqual(seams.length, place.hasSuffix("muxed.mp4") ? 12.17 : 12, accuracy: 0.1, place) // muxed.mp4 は、音が 0.17 秒遅れて始まる
+        }
+    }
+
+    /// 途中から聴き始めて前へ戻っても、始めに用意した所とのつなぎ目で、音が乱れないこと
+    func testJoinsSmoothlyAfterGoingBack() async throws {
+        struct Result: Decodable { let started: Bool; let tries: Int; let wobble: Double?; let sizes: String? }
+        for options in ["how=mse&late&src=/media/mixed.mp4", "how=mse&late&tired&src=/media/mixed.mp4"] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("rewind-check")
+            XCTAssertTrue(result.started, "\(options): 変えた音が鳴らない")
+            let wobble = try XCTUnwrap(result.wobble, "\(options): \(result.tries) 回測っても、続けて鳴っている所を測れない")
+            XCTAssertLessThan(wobble, 0.05, "\(options): つなぎ目で音が乱れている(0.02 秒ごとの大きさ: \(result.sizes ?? ""))")
+        }
+    }
+
+    /// ほかのアプリへ移って戻ると、音の出口が止まったままになることがある。そのときは作り直して、また鳴らす
+    func testSoundComesBackWhenOutputGetsStuck() async throws {
+        struct Times: Decodable { let first, frozen, interrupted, silent, blocked: Double? }
+        try await page.open("https://media.test/play?" + Self.video)
+        let times: Times = try await page.measure("stuck-output-check")
+        XCTAssertNotNil(times.first, "変えた音が鳴らない")
+        XCTAssertLessThan(try XCTUnwrap(times.frozen, "時計が止まった出口のまま、無音が続いている"), 6000)
+        XCTAssertLessThan(try XCTUnwrap(times.interrupted, "中断されたまま、無音が続いている"), 9000)
+        XCTAssertLessThan(try XCTUnwrap(times.silent, "戻ってきても、出口を作り直していない"), 4000)
+        XCTAssertLessThan(try XCTUnwrap(times.blocked, "作り直す間にページが固まると、無音のまま戻らない"), 10000)
+        XCTAssertFalse(page.sounds.contains(.failed), "作り直している間に、変えられないと知らせた")
+    }
+
+    /// 再生が始まっても、映像の用意などで、動画がなかなか動き出さないことがある。その間に、変えられないと知らせない
+    func testWaitsQuietlyUntilVideoStartsMoving() async throws {
+        struct Result: Decodable { let before: Bool; let took: Double? }
+        for options in [Self.video] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("still-start-check")
+            XCTAssertFalse(result.before, "\(options): 動画が動いていないのに、変えた音を鳴らしている")
+            XCTAssertNotNil(result.took, "\(options): 動画が動き出しても、変えた音が鳴らない")
+            XCTAssertFalse(page.sounds.contains(.failed), "\(options): 動画が動き出すのを待っているだけなのに、変えられないと知らせた")
+        }
+    }
+
+    /// 音を波に戻す部品が返事をしなくなっても、無音のままにせず、元の音に戻す。部品が直れば、また変えた音を鳴らす
+    func testOriginalSoundReturnsWhenDecoderHangs() async throws {
+        struct Result: Decodable { let started, hidden: Bool; let restored, again, lost, original: Double? }
+        for options in [Self.video] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("slow-decoder-check")
+            XCTAssertTrue(result.started && result.hidden, "\(options): 変えた音が鳴らない")
+            XCTAssertLessThan(try XCTUnwrap(result.restored, "\(options): 部品が返事をしない間、ずっと無音のまま"), 6000)
+            XCTAssertNotNil(result.again, "\(options): 部品が直っても、変えた音が鳴らない")
+            XCTAssertLessThan(try XCTUnwrap(result.lost, "\(options): 1 回返事が来ないだけで、変えた音が鳴らなくなる"), 3500, "\(options): 頼み直していない")
+            XCTAssertLessThan(try XCTUnwrap(result.original, "\(options): 原曲キーに戻しても、元の音が戻らない"), 1000)
+        }
+        XCTAssertTrue(page.sounds.contains(.failed), "変えられなかったことを知らせていない")
+    }
+
+    /// 音のデータが届くのが遅くても、キーを変えたあとの音が途切れない(足りるだけ用意ができてから鳴らし始める)
+    func testStartsWithoutGapWhenDataIsSlow() async throws {
+        struct Result: Decodable { let startTook, quietest, wobble, pace: Double?; let gaps: Int? }
+        for options in [Self.video,
+                        "how=mse&short&src=/media/mixed.mp4",   // 続きが、鳴らし始めたすぐあとに届く
+                        "how=mse&soon&src=/media/mixed.mp4"] {  // 続きが、初めの分を波に戻している最中に届く
+            var result: Result, tries = 0
+            repeat { // Mac が忙しくて、まねたい遅さ(0.45)よりずっと遅かった回は、測り直す(3 回まで。合格の条件は同じ)
+                try await page.open("https://media.test/play?" + options)
+                result = try await page.measure("slow-start-check")
+                tries += 1
+            } while (result.pace ?? 0) > 0.6 && tries < 3
+            XCTAssertNotNil(result.startTook, "\(options): 変えた音が鳴らない")
+            XCTAssertEqual(result.gaps, 0, "\(options): 鳴り始めたあと、変えた音が止まっている")
+            XCTAssertGreaterThan(try XCTUnwrap(result.quietest, options), 0.5, "\(options): 鳴り始めたあと、音が途切れている")
+        }
+    }
+
+    /// 音の用意に 1 回だけ長くかかっても、そのあとは変えた音が鳴る(「どこも間に合わない」と思い続けて、ページを開き直すまで変わらないままにならない)
+    func testChangesKeyAfterOneSlowReply() async throws {
+        struct Result: Decodable { let slowest: Double; let took: Double?; let status: String? }
+        for options in [Self.video] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("slow-once-check")
+            XCTAssertGreaterThan(result.slowest, 2.5, "\(options): 用意が遅れた場面になっていない")
+            XCTAssertNotNil(result.took, "\(options): 用意が 1 回遅れただけで、変えた音がいつまでも鳴らない \(result.status ?? "")")
+        }
+    }
+
+    /// 細切れの音が、前の切れと少し重なって届いても、重なった所だけが入れ替わり、音の欠ける所ができない
+    func testKeepsSoundWhenPiecesOverlap() async throws {
+        struct Seen: Decodable { let pieces: Int; let hole, overlap, length: Double }
+        struct Result: Decodable { let plain, slight, middle: Seen; let tone: Double? }
+        try await page.open("https://media.test/empty")
+        let result: Result = try await page.measure("overlap-check", after: PageScript.load("mp4"))
+        XCTAssertGreaterThan(result.plain.pieces, 4, "細切れを、切れに分けられていない")
+        for (name, seen) in [("重ならない", result.plain), ("少しずつ重なる", result.slight), ("2 つにまたがる", result.middle)] {
+            XCTAssertLessThan(seen.hole, 0.006, "\(name): 音の欠ける所がある")
+            XCTAssertLessThan(seen.overlap, 0.006, "\(name): 同じ所の切れが 2 つある")
+            XCTAssertEqual(seen.length, result.plain.length, accuracy: 0.2, "\(name): 音の長さが変わった")
+        }
+        XCTAssertLessThan(try XCTUnwrap(result.tone, "一部だけが入れ替わった切れが、なくなった"), 0.02, "残った所の音がずれた")
+    }
+
+    /// 鳴っている途中で、続きが届くのが 1 回だけ遅れても、届いたらすぐに鳴らす。待っている間にキーを変えたら、待たずに変わる
+    func testKeepsPlayingWhileWaitingForLatePiece() async throws {
+        struct Result: Decodable { let started: Bool; let isWaiting: Bool?; let wasted, took: Double? }
+        for options in [Self.video] {
+            for changesKey in [false, true] {
+                var result: Result, tries = 0
+                repeat { // Mac が忙しくて、鳴り始めるのが遅すぎた回は、まねたい場面にならないので、測り直す(6 回まで。11 回目の検査の iOS 27 では、3 回に 1 回がそうだった)
+                    try await page.open("https://media.test/play?" + options)
+                    result = try await page.measure("late-piece-check", arguments: ["changesKey": changesKey, "isBusy": false])
+                    tries += 1
+                } while result.isWaiting != true && tries < 6
+                XCTAssertTrue(result.started, "\(options): 変えた音が鳴らない")
+                XCTAssertEqual(result.isWaiting, true, "\(options): 続きを待っている場面になっていない")
+                XCTAssertLessThan(try XCTUnwrap(result.wasted, "\(options): 途切れたまま、戻らない"), 0.6, "\(options): 続きが届いたのに、まだ鳴らない")
+                if changesKey {
+                    XCTAssertLessThan(try XCTUnwrap(result.took, options), 0.8, "\(options): 続きが届くまで、キーが変わらない")
+                }
+            }
+        }
+    }
+
+    /// 忙しい端末で、動画の時計や遅れの値が細かくゆれても、そのたびに鳴らし直さない。本当にずれたときは、1 回で合わせ直す
+    func testDoesNotRestartForJitter() async throws {
+        struct Result: Decodable {
+            struct Watch: Decodable { let starts: Int; let drift: Double?; let running: Bool; let quietest: Double? }
+            let started: Bool
+            let clock, delay, moved, late: Watch?
+        }
+        for options in [Self.video] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("jitter-check")
+            let clock = try XCTUnwrap(result.clock, "\(options): 変えた音が鳴らない"), delay = try XCTUnwrap(result.delay), moved = try XCTUnwrap(result.moved)
+            XCTAssertLessThanOrEqual(clock.starts, 2, "\(options): 動画の時計がゆれるたびに、鳴らし直している")
+            XCTAssertLessThanOrEqual(delay.starts, 2, "\(options): 遅れの値がゆれるたびに、鳴らし直している")
+            XCTAssertTrue((1...2).contains(moved.starts), "\(options): 0.3 秒ずれたのに合わせ直さないか、何度も鳴らし直している(\(moved.starts) 回)")
+            XCTAssertLessThan(abs(try XCTUnwrap(moved.drift, options)), 0.08, "\(options): ずれたまま")
+            let late = try XCTUnwrap(result.late)
+            XCTAssertGreaterThan(try XCTUnwrap(late.quietest), 0.5, "\(options): 速さを変えたあと、動画の時計が一瞬止まって見えただけで、音まで止まる")
+            XCTAssertLessThanOrEqual(late.starts, 2, "\(options): 速さを変えたあと、何度も鳴らし直している")
+        }
+    }
+
+    /// 5 秒戻る・進むのあと、動画の時計が動き出すまで待って、1 回だけ鳴らし始める(同じ所が二重に聞こえない)
+    func testSoundStartsOnceAfterSkip() async throws {
+        struct Frozen: Decodable { let starts: Int; let peakWhileFrozen, drift: Double; let waited: Double? }
+        struct Result: Decodable {
+            struct Skip: Decodable { let by: Double; let starts: Int; let silence, drift: Double? }
+            let real: [Skip]
+            let frozen, landed, stall: Frozen
+        }
+        for options in [Self.video] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("skip-check")
+            for skip in result.real {
+                XCTAssertNotNil(skip.silence, "\(options): \(skip.by) 秒移ると、変えた音が鳴らなくなる")
+                XCTAssertLessThanOrEqual(skip.starts, 2, "\(options): \(skip.by) 秒移ったあと、何度も鳴らし直している")
+                XCTAssertLessThan(abs(try XCTUnwrap(skip.drift)), 0.08, "\(options): 移ったあと、映像とずれている")
+            }
+            XCTAssertEqual(result.frozen.starts, 1, "\(options): 動画が動き出す前に鳴らし始め、同じ所が二重に聞こえる")
+            XCTAssertEqual(result.landed.starts, 1, "\(options): 移動が終わって少し先に着いたのを、動き出したと取り違えて、同じ所が二重に聞こえる")
+            XCTAssertLessThanOrEqual(result.stall.starts, 2, "\(options): 動画が止まっている間に、何度も鳴らし直している")
+            for (name, seen) in [("移動のあと", result.frozen), ("少し先に着いたあと", result.landed), ("途中", result.stall)] {
+                XCTAssertLessThan(seen.peakWhileFrozen, 0.01, "\(options): \(name)、動画の時計が止まっているのに音が出ている")
+                XCTAssertLessThan(try XCTUnwrap(seen.waited, "\(options): \(name)、動き出しても音が出ない"), 1500)
+            }
+        }
+    }
+
+    /// 速さを指で動かしている間も、音が途切れず、キーが変わらないこと。速さとキーを同時に動かしても同じこと
+    func testKeyStaysWhileSpeedSlides() async throws {
+        struct Sound: Decodable { let hz, wobble: Double?; let drift: Double? }
+        struct Slide: Decodable { let usual, quietest: Double; let starts: Int; let end: Sound }
+        struct Result: Decodable { let slide, both: Slide }
+        for options in [Self.video] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("slide-check")
+            let slides = [(result.slide, 2.0, "速さだけ"), (result.both, -3, "速さとキー")]
+            for (slide, semitones, what) in slides {
+                let name = "\(options) \(what)を動かす", hz = try XCTUnwrap(slide.end.hz, name + ": 離したあと、音が出ていない")
+                XCTAssertLessThan(abs(1200 * log2(hz / (440 * pow(2, semitones / 12)))), 10, name + ": 離したあとの高さが \(hz)Hz")
+                XCTAssertLessThan(try XCTUnwrap(slide.end.wobble), 0.02, name + ": 離したあとの音が途切れている")
+                XCTAssertLessThan(abs(try XCTUnwrap(slide.end.drift)), 0.08, name + ": 映像とずれている")
+                XCTAssertGreaterThan(slide.usual, 0.1, name + ": 動かす前の音が小さすぎて、途切れたかを比べられない")
+                XCTAssertGreaterThan(slide.quietest, slide.usual / 2, name + ": 動かしている間に音が途切れる")
+                XCTAssertLessThanOrEqual(slide.starts, 4, name + ": 動かしている間に、何度も鳴らし直している")
+            }
+        }
+    }
+
+    /// 測るプログラムがいつまでも終わらないときは、待つのをやめて、動画の様子を書いて落とすこと(ほかのテストまで巻きぞえにしない)
+    func testGivesUpWhenCheckNeverEnds() async throws {
+        try await page.open("https://media.test/play?" + Self.video)
+        do {
+            // だれも覚えていない約束(Promise)を待つだけだと、iPhone が「もう届かない」と片付けて、待つ前に失敗にする。本物と同じく、くり返し見続ける
+            _ = try await page.run("for (;;) await new Promise(done => setTimeout(done, 100));", within: 1)
+            XCTFail("終わらないプログラムを、待つのをやめない")
+        } catch let problem as TestPage.TookTooLong {
+            XCTAssertTrue(problem.description.contains("届いた所"), "動画の様子が書かれていない: \(problem)")
+        }
+    }
+
+    /// 曲の終わりまで、変えたキーのまま聞こえること。音が遅れて届くイヤホン(Bluetooth)でも同じ
+    func testKeepsKeyUntilEnd() async throws {
+        struct Result: Decodable {
+            struct Ending: Decodable { let back, silent, last, duration: Double; let ended: Bool }
+            let started: Bool
+            let usual, late: Ending?
+        }
+        for options in [Self.video] {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("ending-check")
+            let usual = try XCTUnwrap(result.usual, "\(options): 変えた音が鳴らない"), late = try XCTUnwrap(result.late)
+            XCTAssertLessThan(usual.back, 0.05, "\(options): 曲の終わりだけ、元のキーに戻っている")
+            XCTAssertLessThan(usual.silent, 0.15, "\(options): 曲が終わる前に、音が消えている")
+            XCTAssertLessThan(late.back, 0.05, "\(options): 音が遅れて届くイヤホンで、曲の終わりだけ、元のキーに戻っている")
+        }
+    }
+
+    /// 用意に時間がかかっていても、少しずつ進んでいる間は、「変えられませんでした」と知らせない(あきらめるまでの時間は、用意が進むたびに数え直す)
+    func testDoesNotGiveUpWhileSoundIsComing() async throws {
+        struct Result: Decodable { let startTook: Double? }
+        let options = Self.video + "&pace=0.9"  // 1 切れ(約 2 秒)を波に戻すのに、1.8 秒ほどかかる
+        try await page.open("https://media.test/play?" + options)
+        let result: Result = try await page.measure("slow-start-check")
+        XCTAssertGreaterThan(try XCTUnwrap(result.startTook, "\(options): 変えた音が鳴らない"), 4000, "\(options): 用意に時間のかかる場面になっていない")
+        XCTAssertFalse(page.sounds.contains(.failed), "\(options): 音の用意が進んでいるのに、変えられないと知らせた")
+    }
+
+    /// 生放送は、変えられない理由を知らせて、元の音のままにする
+    func testTellsThatLiveSoundCannotChange() async throws { try await checkCannot("src=/media/ts/live.m3u8", .live) }
+
+    /// 終わりのない mp3(ネットのラジオ)も同じ
+    func testTellsThatRadioCannotChange() async throws {
+        try await checkCannot("tag=audio&preload=none&src=/media/radio.mp3", .live) // 先に読み始めると、ページがいつまでも開き終わらない
+    }
+
+    /// 細切れでなく、1 つのファイルで届く音は、この版ではまだ変えられない。だまったままにせず、理由を知らせる
+    func testTellsThatFileCannotChangeYet() async throws { try await checkCannot("src=/media/head.mp4", .file) }
+
+    private func checkCannot(_ options: String, _ reason: PageScript.Sound) async throws {
+        try await page.open("https://media.test/play?" + options)
+        let muted = try await page.view.callAsyncJavaScript("""
+            const media = document.querySelector("video, audio"), clean = document.createElement("iframe");
+            document.body.append(clean); // 本当に消してあるかは、まっさらなページから借りた道具で読む(file-media-check と同じ)
+            const isMuted = Object.getOwnPropertyDescriptor(clean.contentWindow.HTMLMediaElement.prototype, "muted");
+            await media.play();
+            keyShift.set(3);
+            await new Promise(r => setTimeout(r, 3000));
+            return isMuted.get.call(media);
+            """, contentWorld: .page) as? Bool
+        XCTAssertEqual(muted, false, "変えられないのに、元の音を消した")
+        XCTAssertEqual(page.states.last, PageScript.State(isPlaying: true, cannot: reason))
+        XCTAssertFalse(page.sounds.contains(.active))
+    }
+
+    /// 再生しているか・止まっているかを、アプリに知らせること(鳴っている間は、画面が暗くならないようにする)。消音なら、鳴っているとは数えない
+    func testTellsWhetherPlaying() async throws {
+        try await page.open("https://media.test/play?" + Self.video)
+        for (action, isPlaying) in [("await video.play()", true), ("video.pause()", false), ("video.muted = true; await video.play()", false), ("video.muted = false", true)] {
+            _ = try await page.view.callAsyncJavaScript("const video = document.querySelector('video'); \(action)", contentWorld: .page)
+            for _ in 0..<50 where page.states.last?.isPlaying != isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertEqual(page.states.last, PageScript.State(isPlaying: isPlaying, cannot: nil), action)
+        }
+    }
+
+    /// 「戻る」で、前のページが読み込み直されずにそのまま出てくることがある。そのときは、様子をもう一度知らせること(アプリは、ページが替わると忘れるため)
+    func testTellsAgainWhenPageComesBack() async throws {
+        try await page.open("https://media.test/play?src=/media/head.mp4")
+        _ = try await page.view.callAsyncJavaScript("await document.querySelector('video').play()", contentWorld: .page)
+        for _ in 0..<50 where page.states.last?.isPlaying != true { try await Task.sleep(for: .milliseconds(100)) }
+        let before = page.states
+        XCTAssertEqual(before.last, PageScript.State(isPlaying: true, cannot: .file))
+        _ = try await page.view.callAsyncJavaScript("dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))", contentWorld: .page)
+        for _ in 0..<20 where page.states.count == before.count { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(page.states, before + [PageScript.State(isPlaying: true, cannot: .file)])
+    }
+}
