@@ -137,6 +137,23 @@ final class SongPlayerTests: XCTestCase {
         XCTAssertEqual(player.currentTime, 0)
     }
 
+    /// 鳴らしている途中で、5 秒進むなどで曲の終わりを越えたら、終わりで止まる。もう一度押せば、頭から鳴る
+    func testStopsWhenSkippingPastEnd() async throws {
+        let player = try makePlayer(seconds: 4)
+        player.play()
+        XCTAssertTrue(player.isPlaying, player.errorMessage ?? "")
+        player.skip(5)
+        for _ in 0..<20 where player.isPlaying { try await Task.sleep(for: .seconds(0.1)) }
+        XCTAssertFalse(player.isPlaying, "曲の終わりを越えたのに、止まらない")
+        XCTAssertEqual(player.currentTime, 4, accuracy: 0.01)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(player.isPlaying, "終わりで止まったあと、ひとりでに鳴り始めた")
+        player.play()
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertLessThan(player.currentTime, 2, "頭から鳴らない")
+        player.pause()
+    }
+
     func testRepeatsWholeSongUntilTurnedOff() async throws {
         let player = try makePlayer(seconds: 0.6)
         player.repeatMode = .song

@@ -112,6 +112,24 @@ final class RememberingTests: XCTestCase {
         XCTAssertEqual(book.favorites.map(\.id), ["youtube:AAAAAAAAAAA"])
     }
 
+    /// 聴いただけの曲は、マイキー帳に足さない。キーを変えたら足し、そこから開ける
+    func testPlayedSongIsNotAddedToBook() async throws {
+        let file = folder.appendingPathComponent("一曲目.wav")
+        try SampleSong.writeTone([(440, 2)], to: file)
+        let player = SongPlayer(book: book)
+        try await player.load(.file(file))
+        player.play()
+        XCTAssertTrue(player.isPlaying, player.errorMessage ?? "")
+        player.pause()
+        XCTAssertEqual(book.songs, [], "聴いただけの曲が、マイキー帳に足された")
+        player.key = KeyChange(1)
+        XCTAssertEqual(book.songs.map(\.title), ["一曲目"])
+        guard case .file(let bookmark) = try XCTUnwrap(book.songs.first).source else { return XCTFail("ファイルの控えがない") }
+        try await player.load(.savedFile(bookmark, id: try XCTUnwrap(player.songID)))
+        XCTAssertEqual(player.song?.title, "一曲目")
+        XCTAssertEqual(player.key, KeyChange(1))
+    }
+
     /// ファイルは、開いただけでは履歴に残さず、再生したら残す。履歴からも開ける
     func testFileIsInHistoryAfterPlaying() async throws {
         let file = folder.appendingPathComponent("一曲目.wav")

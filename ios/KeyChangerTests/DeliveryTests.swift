@@ -409,6 +409,27 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    /// 速さを指で動かしている間も、音が途切れず、キーが変わらないこと。速さとキーを同時に動かしても同じこと
+    func testKeyStaysWhileSpeedSlides() async throws {
+        struct Sound: Decodable { let hz, wobble: Double?; let drift: Double? }
+        struct Slide: Decodable { let usual, quietest: Double; let starts: Int; let end: Sound }
+        struct Result: Decodable { let slide, both: Slide }
+        for (options, world) in places {
+            try await page.open("https://media.test/play?" + options)
+            let result: Result = try await page.measure("slide-check", in: world)
+            let slides = [(result.slide, 2.0, "速さだけ"), (result.both, -3, "速さとキー")]
+            for (slide, semitones, what) in slides {
+                let name = "\(options) \(what)を動かす", hz = try XCTUnwrap(slide.end.hz, name + ": 離したあと、音が出ていない")
+                XCTAssertLessThan(abs(1200 * log2(hz / (440 * pow(2, semitones / 12)))), 10, name + ": 離したあとの高さが \(hz)Hz")
+                XCTAssertLessThan(try XCTUnwrap(slide.end.wobble), 0.02, name + ": 離したあとの音が途切れている")
+                XCTAssertLessThan(abs(try XCTUnwrap(slide.end.drift)), 0.08, name + ": 映像とずれている")
+                XCTAssertGreaterThan(slide.usual, 0.1, name + ": 動かす前の音が小さすぎて、途切れたかを比べられない")
+                XCTAssertGreaterThan(slide.quietest, slide.usual / 2, name + ": 動かしている間に音が途切れる")
+                XCTAssertLessThanOrEqual(slide.starts, 4, name + ": 動かしている間に、何度も鳴らし直している")
+            }
+        }
+    }
+
     /// 速さとキーをいっしょに変えられること。指で動かしている間も、音が途切れないこと
     func testSpeedAndKeyMoveTogether() async throws {
         struct Sound: Decodable { let hz: Double?; let wobble, drift: Double?; let rate: Double?; let time: Double }

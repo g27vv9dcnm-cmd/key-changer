@@ -135,6 +135,25 @@ final class KeyChangeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(pitchChanges(in: looped, between: 440, and: 880).count, 6, "くり返すたびに、キーが戻って、また変わる")
     }
 
+    /// モノラル(音が 1 本)の曲でも、キーと速さが正しく、左右の両方から同じ大きさで聞こえること(つなぎ方が合わないと、アプリが落ちる)
+    func testKeyAndSpeedWorkForMonoSong() async throws {
+        let ratio = pow(2, 3 / 12.0)
+        for side in [0, 1] {
+            let name = "モノラルの曲の\(side == 0 ? "左" : "右")"
+            let output = try await render([(440, 1), (660, 1), (440, 1)], seconds: 2.7 / 0.85, channels: 1, side: side) {
+                $0.key = KeyChange(3)
+                $0.speed = Speed(percent: 85)
+            }
+            let changes = pitchChanges(in: output, between: 440 * ratio, and: 660 * ratio)
+            print("MEASURE \(name): \(changes)、大きさ \(loudness(output, from: 0.6))")
+            XCTAssertGreaterThan(loudness(output, from: 0.6), 0.1, "\(name)から、音が出ていない")
+            guard changes.count == 2 else { XCTFail("\(name): 切り替わりが 2 回のはずが \(changes)"); continue }
+            XCTAssertEqual(changes[1] - changes[0], 1 / 0.85, accuracy: 0.05, name)
+            let middle = (changes[0] + changes[1]) / 2
+            assertPitch(output, from: middle - 0.1, to: middle + 0.1, near: 660 * ratio, sampleRate: 44_100, name)
+        }
+    }
+
     /// モノラルの曲でも、全部の効果を使えること(つなぎ方が合わないと、アプリが落ちる)
     func testEffectsWorkForMonoSong() async throws {
         let output = try await render([(440, 2)], seconds: 1.5, channels: 1) {
@@ -237,8 +256,8 @@ final class KeyChangeTests: XCTestCase {
         return times
     }
 
-    /// スピーカーから音を出さずに、結果だけを計算する
-    private func render(_ parts: [(Double, Double)], seconds: Double, sampleRate: Double = 44_100, size: Double = 0.4, channels: Int = 2,
+    /// スピーカーから音を出さずに、結果だけを計算する。iPhone と同じように左右の 2 つで受け、side の側(0 が左、1 が右)を返す
+    private func render(_ parts: [(Double, Double)], seconds: Double, sampleRate: Double = 44_100, size: Double = 0.4, channels: Int = 2, side: Int = 0,
                         start: AVAudioFramePosition = 0,
                         loop: Range<AVAudioFramePosition>? = nil, prepare: (KeyChangeGraph) -> Void,
                         atEnd: (KeyChangeGraph, _ seconds: Double) throws -> Void = { _, _ in }) async throws -> [Float] {
@@ -248,7 +267,8 @@ final class KeyChangeTests: XCTestCase {
         let file = try AVAudioFile(forReading: url)
 
         let graph = KeyChangeGraph()
-        try graph.engine.enableManualRenderingMode(.offline, format: file.processingFormat, maximumFrameCount: 4096)
+        let both = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2))
+        try graph.engine.enableManualRenderingMode(.offline, format: both, maximumFrameCount: 4096)
         graph.connect(format: file.processingFormat)
         prepare(graph)
         try graph.engine.start()
@@ -262,7 +282,7 @@ final class KeyChangeTests: XCTestCase {
                 XCTFail("計算が途中で止まりました")
                 return output
             }
-            output.append(contentsOf: UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
+            output.append(contentsOf: UnsafeBufferPointer(start: data[side], count: Int(buffer.frameLength)))
             graph.follow()  // 本当の再生では、時計が呼ぶ
             if loop != nil { try await Task.sleep(for: .milliseconds(10)) }  // 次の周を予約する時間をあげる
         }

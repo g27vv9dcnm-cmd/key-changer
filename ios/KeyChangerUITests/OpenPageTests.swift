@@ -433,6 +433,28 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["聴いた曲はまだありません"].waitForExistence(timeout: 5), "履歴が消えない")
     }
 
+    /// 下から出した画面(映像と音のずれ)の中を、ボタンの上から指で送っても、送っただけではボタンが押されないこと(iOS 18 の癖)。
+    /// 閉じれば、ちゃんと消えること
+    func testSwipingOverButtonDoesNotPressIt() {
+        openVideo("MMMMMMMMMMM")
+        press(app.buttons["ページのメニュー"])
+        press(app.buttons["映像と音のずれを直す"])
+        let changed = app.staticTexts["音を0.05秒早くしています"], back = app.buttons["直す前に戻す"]
+        press(app.buttons["音を早く"])
+        XCTAssertTrue(changed.waitForExistence(timeout: 5), app.oneLine)
+        for turn in 1...3 {  // 1 回目は、送った分だけ画面が上へ伸びる。2 回目からは、伸びた画面の中を送る
+            let place = back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            place.press(forDuration: 0.05, thenDragTo: place.withOffset(CGVector(dx: 0, dy: -80)))
+            sleep(1)
+            shoot("swiped-\(turn)")
+            XCTAssertTrue(changed.exists, "\(turn) 回目: ボタンの上から画面を送っただけで、ボタンが押された: \(app.oneLine)")
+        }
+        press(back)
+        XCTAssertTrue(app.staticTexts["直していません"].waitForExistence(timeout: 5), "ふつうに押しても、効かない")
+        press(app.buttons["完了"])
+        XCTAssertTrue(isGone(back), "画面が閉じない。\(pageNotes)")
+    }
+
     /// 音の効果: 1 つの点でキーと速さを同時に動かし、いっしょにも変えられること。その間も、変えた音が出ていること
     func testSoundEffects() {
         openVideo("KKKKKKKKKKK")
