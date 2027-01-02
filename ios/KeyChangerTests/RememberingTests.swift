@@ -6,13 +6,11 @@ import XCTest
 final class RememberingTests: XCTestCase {
     private var folder: URL!
     private var book: SongBook!
-    private var history: History!
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         book = SongBook(folder: folder)
-        history = History(file: folder.appendingPathComponent("history.json"))
     }
 
     override func tearDown() async throws {
@@ -128,23 +126,6 @@ final class RememberingTests: XCTestCase {
         try await player.load(.savedFile(bookmark, id: try XCTUnwrap(player.songID)))
         XCTAssertEqual(player.song?.title, "一曲目")
         XCTAssertEqual(player.key, KeyChange(1))
-    }
-
-    /// ファイルは、開いただけでは履歴に残さず、再生したら残す。履歴からも開ける
-    func testFileIsInHistoryAfterPlaying() async throws {
-        let file = folder.appendingPathComponent("一曲目.wav")
-        try SampleSong.writeTone([(440, 2)], to: file)
-        let player = SongPlayer(book: book, history: history)
-        await player.open(file)
-        XCTAssertEqual(history.songs, [], "まだ聴いていない曲が残っている")
-        player.play()
-        player.pause()
-        XCTAssertEqual(history.songs.map(\.title), ["一曲目"])
-        XCTAssertEqual(book.songs, [], "設定を変えていない曲は、マイキー帳には足さない")
-        guard case .file(let bookmark) = try XCTUnwrap(history.songs.first).source else { return XCTFail("ファイルの控えがない") }
-        await player.open(bookmark: bookmark)
-        XCTAssertNil(player.errorMessage)
-        XCTAssertEqual(player.song?.title, "一曲目")
     }
 
     func testReopensFileWithItsSettings() async throws {

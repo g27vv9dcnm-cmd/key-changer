@@ -72,13 +72,11 @@ final class SongPlayer: Playback {
     /// 音の出口が変わったので、次に鳴らす前に、つなぎ直すか
     @ObservationIgnored private var needsNewOutput = false
     @ObservationIgnored private let book: SongBook?
-    @ObservationIgnored private let history: History?
     /// 覚えておいた設定を当てている間は、覚え直さない
     @ObservationIgnored private var isApplying = false
 
-    init(book: SongBook? = nil, history: History? = nil) {
+    init(book: SongBook? = nil) {
         self.book = book
-        self.history = history
         book?.whenReady.append { [weak self] in self?.bookBecameReady() }
     }
 
@@ -246,7 +244,6 @@ final class SongPlayer: Playback {
         }
         graph.play(file, from: startFrame, loop: loop) { [weak self] in self?.finished() }
         isPlaying = true
-        if let currentSong { history?.heard(currentSong) }
     }
 
     /// 鳴っている途中で、位置やくり返し方を変えたので、startFrame から鳴らし直す

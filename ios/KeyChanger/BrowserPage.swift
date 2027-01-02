@@ -71,7 +71,6 @@ final class BrowserPage: NSObject, Playback {
     }
 
     @ObservationIgnored private let book: SongBook?
-    @ObservationIgnored private let history: History?
     /// 覚えておいた設定を当てている間は、覚え直さない
     @ObservationIgnored private var isApplying = false
     @ObservationIgnored private var titleCheck: Task<Void, Never>?
@@ -94,9 +93,8 @@ final class BrowserPage: NSObject, Playback {
     /// 次のページを開こうとして、やめたか失敗した。そのとき iPhone は、いまのページの動画の読み込みをやめているので、次に鳴らすときは読み直す
     @ObservationIgnored private var isCut = false
 
-    init(book: SongBook? = nil, history: History? = nil) {
+    init(book: SongBook? = nil) {
         self.book = book
-        self.history = history
         super.init()
         book?.whenReady.append { [weak self] in self?.bookBecameReady() }
     }
@@ -274,11 +272,6 @@ final class BrowserPage: NSObject, Playback {
         book?.remember(currentSong)
     }
 
-    /// 音が鳴っている間だけ、いまの曲を履歴に残す
-    private func noteHeard() {
-        if isPlaying, let currentSong { history?.heard(currentSong) }
-    }
-
     /// いまのページの題名。いまの曲のページでなければ nil(聴いたまま別のページへ移ったとき、曲の名前が変わらないように)
     private var currentTitle: String? {
         switch source {
@@ -299,7 +292,6 @@ final class BrowserPage: NSObject, Playback {
             guard let title else { return }
             self.songTitle = title
             self.remember()
-            self.noteHeard()
         }
     }
 
@@ -487,7 +479,6 @@ final class BrowserPage: NSObject, Playback {
         isPlaying = isHeard
         hasFoundMedia = playing.hasMedia
         if isAsking { askToPlay() }
-        noteHeard()
         // ページが読み直されても、選んだ設定を保つ
         sendKey()
         sendSpeed()

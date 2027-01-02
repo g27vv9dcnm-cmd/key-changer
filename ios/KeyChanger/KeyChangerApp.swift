@@ -6,13 +6,11 @@ struct KeyChangerApp: App {
     @State private var page: BrowserPage
     @State private var manager: PlaybackManager
     @State private var book: SongBook
-    @State private var history: History
 
     init() {
-        let book = Self.makeBook(), history = Self.makeHistory()
+        let book = Self.makeBook()
         _book = State(initialValue: book)
-        _history = State(initialValue: history)
-        let player = SongPlayer(book: book, history: history), page = BrowserPage(book: book, history: history)
+        let player = SongPlayer(book: book), page = BrowserPage(book: book)
         _player = State(initialValue: player)
         _page = State(initialValue: page)
         _manager = State(initialValue: PlaybackManager(player: player, page: page))
@@ -20,7 +18,7 @@ struct KeyChangerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(player: player, page: page, manager: manager, book: book, history: history, tab: firstTab)
+            ContentView(player: player, page: page, manager: manager, book: book, tab: firstTab)
                 #if DEBUG
                 .task {
                     SampleSong.loadIfRequested(into: player)
@@ -33,10 +31,8 @@ struct KeyChangerApp: App {
     #if DEBUG
     private var firstTab: ContentView.Tab { SampleSong.isRequested ? .file : SampleSong.isBookRequested ? .book : .browser }
     private static func makeBook() -> SongBook { SampleSong.isBookRequested ? SampleSong.book() : SongBook() }
-    private static func makeHistory() -> History { SampleSong.isBookRequested ? SampleSong.history() : History() }
     #else
     private var firstTab: ContentView.Tab { .browser }
     private static func makeBook() -> SongBook { SongBook() }
-    private static func makeHistory() -> History { History() }
     #endif
 }

@@ -19,13 +19,6 @@ enum SampleSong {
         return book
     }
 
-    @MainActor
-    static func history() -> History {
-        let history = History(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json"))
-        for song in book().songs.reversed() { history.heard(song) }
-        return history
-    }
-
     /// 起動時に「-sampleSong」が付いていたら、見本の曲を開いた状態にする
     @MainActor
     static func loadIfRequested(into player: SongPlayer) {

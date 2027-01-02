@@ -10,7 +10,6 @@ struct ContentView: View {
     let page: BrowserPage
     let manager: PlaybackManager
     let book: SongBook
-    let history: History
     @State var tab = Tab.browser
     @State var bookKind = SongBookView.Kind.all
     @Environment(\.scenePhase) private var scenePhase
@@ -35,7 +34,7 @@ struct ContentView: View {
             switch tab {
             case .browser: BrowserView(page: page, manager: manager, book: book)
             case .file: FileView(player: player, manager: manager, book: book)
-            case .book: SongBookView(book: book, history: history, kind: $bookKind, open: open)
+            case .book: SongBookView(book: book, kind: $bookKind, open: open)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -54,7 +53,6 @@ struct ContentView: View {
                 if book.notice == .notReadableYet { book.retry() }
             } else {
                 book.save()
-                history.save()
             }
         }
     }

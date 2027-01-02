@@ -310,7 +310,7 @@ tests = [
 date = 2026-12-26
 what = "自動検査: iOS 27 で、ページのメニューが押せるかを尋ねるだけで、テストが落ちることがある(6 回目の検査で 1 回)"
 cause = "欄の形が変わっている途中は、ボタンの場所が決まっていない。iOS 27 では、そのときに「押せるか」を尋ねると、待たずに落ちる。場所が画面の中に決まってから尋ねるようにした"
-tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageMenuAndHistory"]
+tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageMenuAndBook"]
 
 [[bug]]
 date = 2026-12-26

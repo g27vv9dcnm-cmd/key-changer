@@ -12,3 +12,8 @@
 feature = "歌詞検索"
 approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
 marks = ["LyricsPage", "lyrics(for", "歌詞", "SafariServices"]
+
+[[removed]]
+feature = "再生履歴"
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
+marks = ["History", "HeardSong", "SavedFile", "履歴"]

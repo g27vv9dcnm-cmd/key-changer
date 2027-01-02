@@ -376,8 +376,8 @@ final class OpenPageTests: XCTestCase {
     }
 
     /// ページのメニュー: 音を止めずに、映像と音のずれを直し、お気に入りに入れられること。
-    /// 聴いた曲は履歴に残り、そこから開けること
-    func testPageMenuAndHistory() {
+    /// 聴いている曲をマイキー帳から選び直しても、読み込み直さないこと
+    func testPageMenuAndBook() {
         openVideo("JJJJJJJJJJJ")
         let page = app.webViews.firstMatch
         play(page.buttons["再生する"], until: "再生中")
@@ -407,19 +407,13 @@ final class OpenPageTests: XCTestCase {
         app.buttons["お気に入りから外す"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["お気に入りはまだありません"].waitForExistence(timeout: 5), "星を押しても、お気に入りから外れない")
 
-        app.buttons["履歴"].tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "聴いた曲が、履歴にない")
-        shoot("history")
+        // キーを変えた曲は、「すべて」に残っている
+        app.buttons["すべて"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "お気に入りから外したら、覚えた設定まで消えた")
+        shoot("book")
         row.tap()
         // 聴いている曲を選び直しただけなので、読み込み直さず、頭にも戻らない
         XCTAssertTrue(page.staticTexts["再生中"].waitForExistence(timeout: 10), "聴いている曲を選び直したら、読み込み直した: \(app.oneLine)")
-
-        app.buttons["マイキー帳"].tap()
-        app.buttons["履歴を全部消す"].tap()
-        let clear = app.buttons["消す"]
-        XCTAssertTrue(clear.waitForExistence(timeout: 10), "確かめずに消そうとしている")
-        clear.tap()
-        XCTAssertTrue(app.staticTexts["聴いた曲はまだありません"].waitForExistence(timeout: 5), "履歴が消えない")
     }
 
     /// 下から出した画面(映像と音のずれ)の中を、ボタンの上から指で送っても、送っただけではボタンが押されないこと(iOS 18 の癖)。

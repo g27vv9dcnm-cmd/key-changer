@@ -9,13 +9,11 @@ final class BrowserPageTests: XCTestCase {
     private static let song = "https://media.test/play?autoplay&tag=audio&src=/media/cbr.mp3"
     private var page: BrowserPage!
     private var book: SongBook!
-    private var history: History!
 
     override func setUp() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         book = SongBook(folder: folder)
-        history = History(file: folder.appendingPathComponent("history.json"))
-        page = BrowserPage(book: book, history: history)
+        page = BrowserPage(book: book)
         page.webView.frame = CGRect(x: 0, y: 0, width: 300, height: 500)
         try show(page.webView)
     }
@@ -106,15 +104,14 @@ final class BrowserPageTests: XCTestCase {
             XCTAssertGreaterThan(try XCTUnwrap(time), 0)
             page.stop()
             try await wait("止まる") { !page.isPlaying }
-            try await wait("履歴に、名前付きで残る") { history.songs.map(\.title) == ["テストの音"] }
-            XCTAssertEqual(history.songs.map(\.source.id), ["page:" + Self.song])
+            try await wait("マイキー帳に、名前付きで残る") { book.songs.map(\.title) == ["テストの音"] }
+            XCTAssertEqual(book.songs.map(\.source.id), ["page:" + Self.song])
 
             page.open("https://media.test/empty")
             try await wait("別のページに移る") { page.songID == nil }
             XCTAssertEqual(page.key, KeyChange(0))
             XCTAssertEqual(book.songs.map(\.id), ["page:" + Self.song])
             XCTAssertEqual(book.songs.map(\.title), ["テストの音"])
-            XCTAssertEqual(history.songs.count, 1, "聴いていないページが、履歴に残っている")
 
             page.open(Self.song)
             try await wait("もう一度再生が始まる") { page.isPlaying }

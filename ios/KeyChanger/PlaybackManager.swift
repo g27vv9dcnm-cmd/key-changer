@@ -7,7 +7,7 @@ enum SongRequest: Equatable {
     case page(URL)
     /// ファイルを選ぶ画面で選んだもの
     case file(URL)
-    /// マイキー帳か履歴から選んだファイル。場所の控えと、曲の番号
+    /// マイキー帳から選んだファイル。場所の控えと、曲の番号
     case savedFile(Data, id: String)
 
     var isFile: Bool { if case .page = self { false } else { true } }
