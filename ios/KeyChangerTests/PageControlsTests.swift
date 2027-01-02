@@ -1,12 +1,12 @@
 import XCTest
 @testable import KeyChanger
 
-/// ページの中の動画を、アプリから再生・移動・速さ変更・くり返しできるかを、機械で作った音で確かめる
+/// ページの中の動画を、アプリから再生・移動・速さ変更できるかを、機械で作った音で確かめる
 @MainActor
 final class PageControlsTests: XCTestCase {
     private struct Result: Decodable {
-        struct Watch: Decodable { let latest, last: Double; let wraps, ended: Int; let paused: Bool }
-        struct Ad: Decodable { let time, rate: Double; let loop, hidesTime: Bool? }
+        struct Ad: Decodable { let time, rate: Double; let hidesTime: Bool }
+        struct End: Decodable { let ended: Int; let isStopped: Bool }
         struct Speeds: Decodable, Equatable {
             let rate, normal: Double, keepsPitch: Bool
             init(_ rate: Double, _ normal: Double, _ keepsPitch: Bool) {
@@ -31,11 +31,10 @@ final class PageControlsTests: XCTestCase {
         struct Slide: Decodable { let sets: Int; let took: Double; let end, back: Speeds }
         let skips: [Double]
         let playing, pausedAgain: Bool
-        let time, pageSpeed, beforePart, beforePartTook, lastPartTime: Double
-        let beforePartMoves: Int
+        let time, pageSpeed, afterAd: Double
         let speed, speedKept, speedBack: Speeds
-        let part, lastPart, song, off: Watch
-        let ad, afterAd: Ad
+        let ad: Ad
+        let end: End
         let slide: Slide
         let wish: Wish
         let halted: Halted
@@ -66,22 +65,10 @@ final class PageControlsTests: XCTestCase {
         XCTAssertEqual(result.slide.end, .init(1.5, 1.5, true), "指を離したときの速さにならない")
         XCTAssertEqual(result.slide.back, .init(1, 1, true))
 
-        XCTAssertLessThan(result.part.latest, 4.3, "区間の終わりを行きすぎた")
-        XCTAssertGreaterThanOrEqual(result.part.wraps, 2)
-        XCTAssertEqual(result.beforePartMoves, 1, "区間より前へ動かしたのに、区間に戻された")
-        XCTAssertLessThan(result.beforePart, 1.1 + result.beforePartTook / 1000, "区間より前へ動かしたのに、時間がたった分より先にいる")
-        XCTAssertEqual(result.lastPart.ended, 0, "曲の終わりまでの区間で、曲が終わってしまった")
-        XCTAssertGreaterThanOrEqual(result.lastPart.wraps, 2)
-        XCTAssertGreaterThan(result.lastPartTime, 10.7)
-        XCTAssertEqual(result.song.ended, 0)
-        XCTAssertEqual(result.song.wraps, 1)
-        XCTAssertFalse(result.song.paused)
-
-        XCTAssertGreaterThan(result.ad.time, 6, "広告の間に区間へ戻された")
+        XCTAssertGreaterThan(result.ad.time, 6, "広告の間に、位置を動かした")
         XCTAssertLessThan(result.ad.time, 9, "広告を飛ばした")
         XCTAssertEqual(result.ad.rate, 1)
-        XCTAssertEqual(result.ad.loop, false)
-        XCTAssertEqual(result.ad.hidesTime, true, "広告の位置を、曲の位置として渡している")
+        XCTAssertTrue(result.ad.hidesTime, "広告の位置を、曲の位置として渡している")
         XCTAssertTrue(result.halted.alone.isPlaying, "再生を押したすぐあとに、iPhone がひとりでに止めると、鳴らないままになる")
         XCTAssertTrue((2...4).contains(result.halted.alone.plays), "止まるたびに頼み直すのは、3 回まで(\(result.halted.alone.plays) 回)")
         XCTAssertFalse(result.halted.byPage.isPlaying, "ページが自分で止めたのに、また鳴らした")
@@ -93,16 +80,10 @@ final class PageControlsTests: XCTestCase {
             XCTAssertGreaterThan(seen.at, 6, "\(when)に読み込みを切られた動画が、続きからではなく、頭から鳴った")
         }
 
-        XCTAssertEqual(result.afterAd.rate, 0.7)
-        XCTAssertLessThan(result.afterAd.time, 4.3, "広告のあと、くり返しが戻らない")
-        XCTAssertEqual(result.off.ended, 1, "くり返しをやめたのに終わらない")
+        XCTAssertEqual(result.afterAd, 0.7, "広告のあと、選んだ速さに戻らない")
+        XCTAssertEqual(result.end.ended, 1, "曲の終わりまで来たのに、終わらない")
+        XCTAssertTrue(result.end.isStopped, "曲の終わりで、止まらない")
         XCTAssertEqual(page.playings.last?.isPlaying, false)
         XCTAssertTrue(page.playings.contains { $0.isPlaying && $0.song > 0 }, "音の出る再生が始まったのに、曲として数えていない")
-    }
-
-    func testWritesRepeatForPage() {
-        XCTAssertEqual(Repeat.off.script, "null")
-        XCTAssertEqual(Repeat.song.script, "'song'")
-        XCTAssertEqual(Repeat.part(from: 1.5, to: 20).script, "{ from: 1.5, to: 20.0 }")
     }
 }

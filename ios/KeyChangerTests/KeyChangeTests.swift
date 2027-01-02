@@ -122,7 +122,7 @@ final class KeyChangeTests: XCTestCase {
         XCTAssertLessThan(loud.map(abs).max() ?? 9, 1.05, "音が割れる")
     }
 
-    /// 曲の途中で、決めた時刻にキーが変わること。くり返しで戻れば、前のキーに戻ること
+    /// 曲の途中で、決めた時刻にキーが変わること
     func testChangesKeyInTheMiddleOfSong() async throws {
         let wanted = try await render([(440, 1.5), (880, 1.5)], seconds: 2.8) { _ in }
         let turned = try await render([(440, 3)], seconds: 2.8) { $0.effects.turns = [KeyTurn(time: 1.5, semitones: 12)] }
@@ -130,9 +130,6 @@ final class KeyChangeTests: XCTestCase {
         print("MEASURE 途中で変える: \(changes)、曲そのものが変わるとき \(right)")
         XCTAssertEqual(changes.count, 1)
         XCTAssertEqual(try XCTUnwrap(changes.first), try XCTUnwrap(right.first), accuracy: 0.25)
-
-        let looped = try await render([(440, 3)], seconds: 5, loop: 44_100..<88_200) { $0.effects.turns = [KeyTurn(time: 1.5, semitones: 12)] }
-        XCTAssertGreaterThanOrEqual(pitchChanges(in: looped, between: 440, and: 880).count, 6, "くり返すたびに、キーが戻って、また変わる")
     }
 
     /// モノラル(音が 1 本)の曲でも、キーと速さが正しく、左右の両方から同じ大きさで聞こえること(つなぎ方が合わないと、アプリが落ちる)
@@ -198,29 +195,11 @@ final class KeyChangeTests: XCTestCase {
         }
     }
 
-    /// 区間のくり返しで、つなぎ目に無音が入らず、何周もすること
-    func testLoopsWithoutGap() async throws {
-        let rate = 44_100.0
-        // 1.0〜1.5 秒の区間。まん中の 1.25 秒で 440Hz から 660Hz に変わる。
-        let output = try await render([(440, 1.25), (660, 2)], seconds: 2.4, start: Int64(rate),
-                                      loop: Int64(rate)..<Int64(rate * 1.5)) { _ in }
-        let changes = pitchChanges(in: output, between: 440, and: 660)
-        print("MEASURE くり返し: \(changes)")
-        XCTAssertGreaterThanOrEqual(changes.count, 7, "3 周以上していない")
-        for (a, b) in zip(changes, changes.dropFirst()) { XCTAssertEqual(b - a, 0.25, accuracy: 0.04) }
-        let sounding = output.drop { abs($0) < 0.1 }
-        var quiet = 0, longest = 0
-        for sample in sounding { quiet = abs(sample) < 0.02 ? quiet + 1 : 0; longest = max(longest, quiet) }
-        XCTAssertLessThan(Double(longest) / rate, 0.005, "つなぎ目に無音がある")
-    }
-
-    func testFrameAfterLooping() {
+    /// 鳴り始める前(先に読み込んだ分が、まだ聞こえていない間)も、始めた位置より前にはならない
+    func testFrameNeverGoesBeforeStart() {
         let frame = KeyChangeGraph.frame
-        XCTAssertEqual(frame(100, 50, nil), 150)
-        XCTAssertEqual(frame(100, -3, nil), 100)
-        XCTAssertEqual(frame(0, 250, 100..<300), 250)
-        XCTAssertEqual(frame(0, 300, 100..<300), 100)
-        XCTAssertEqual(frame(150, 150 + 200 * 3 + 7, 100..<300), 107)
+        XCTAssertEqual(frame(100, 50), 150)
+        XCTAssertEqual(frame(100, -3), 100)
     }
 
     private func assertPitch(_ samples: [Float], from: Double, to: Double, near expected: Double,
@@ -258,8 +237,7 @@ final class KeyChangeTests: XCTestCase {
 
     /// スピーカーから音を出さずに、結果だけを計算する。iPhone と同じように左右の 2 つで受け、side の側(0 が左、1 が右)を返す
     private func render(_ parts: [(Double, Double)], seconds: Double, sampleRate: Double = 44_100, size: Double = 0.4, channels: Int = 2, side: Int = 0,
-                        start: AVAudioFramePosition = 0,
-                        loop: Range<AVAudioFramePosition>? = nil, prepare: (KeyChangeGraph) -> Void,
+                        prepare: (KeyChangeGraph) -> Void,
                         atEnd: (KeyChangeGraph, _ seconds: Double) throws -> Void = { _, _ in }) async throws -> [Float] {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -272,7 +250,7 @@ final class KeyChangeTests: XCTestCase {
         graph.connect(format: file.processingFormat)
         prepare(graph)
         try graph.engine.start()
-        graph.play(file, from: start, loop: loop) {}
+        graph.play(file, from: 0) {}
 
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: graph.engine.manualRenderingFormat, frameCapacity: 4096))
         var output: [Float] = []
@@ -284,7 +262,6 @@ final class KeyChangeTests: XCTestCase {
             }
             output.append(contentsOf: UnsafeBufferPointer(start: data[side], count: Int(buffer.frameLength)))
             graph.follow()  // 本当の再生では、時計が呼ぶ
-            if loop != nil { try await Task.sleep(for: .milliseconds(10)) }  // 次の周を予約する時間をあげる
         }
         try atEnd(graph, Double(output.count) / sampleRate)  // まとめて計算するので、頼んだ秒数より少し長い
         graph.stop()

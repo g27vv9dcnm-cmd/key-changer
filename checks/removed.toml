@@ -22,3 +22,8 @@ marks = ["History", "HeardSong", "SavedFile", "履歴"]
 feature = "続けて流す"
 approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
 marks = ["QueuedSong", "QueueCard", "mayPlayNext", "isContinuing", "repeatsQueue", "showSampleQueue", "続けて流す", "全部くり返す"]
+
+[[removed]]
+feature = "リピート"
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
+marks = ["RepeatPicker", "repeatMode", "Repeat.", "Repeat?", "enum Repeat", ".repeat(", "isLoopOurs", "wantsLoop", '"ここから"', '"ここまで"', "くり返し中", '"リピート"']

@@ -11,11 +11,10 @@ enum SampleSong {
     @MainActor
     static func book() -> SongBook {
         let book = SongBook(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        book.remember(SavedSong(id: "file:1", title: "カラオケ練習用", source: .file(bookmark: Data()), key: KeyChange(2),
-                                repeatMode: .song, lastUsed: .now.addingTimeInterval(-60)))
+        book.remember(SavedSong(id: "file:1", title: "カラオケ練習用", source: .file(bookmark: Data()), key: KeyChange(2), lastUsed: .now.addingTimeInterval(-60)))
         if let song = book.songs.first { book.setFavorite(true, for: song) }
         book.remember(SavedSong(id: "youtube:1", title: "とても長い名前の曲(ピアノとバイオリンのための見本)フルサイズ", source: .youTube(id: "1"),
-                                key: KeyChange(-3), speed: Speed(percent: 85), repeatMode: .part(from: 42, to: 65), lastUsed: .now))
+                                key: KeyChange(-3), speed: Speed(percent: 85), lastUsed: .now))
         return book
     }
 

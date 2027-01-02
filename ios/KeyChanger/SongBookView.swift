@@ -77,7 +77,7 @@ struct SongBookView: View {
         switch kind {
         case .all:
             ContentUnavailableView("まだ曲がありません", systemImage: "music.note.list",
-                                   description: Text("キー・速さ・リピートを変えた曲が、ここに自動で残ります。"))
+                                   description: Text("キーか速さを変えた曲が、ここに自動で残ります。"))
         case .favorite:
             ContentUnavailableView("お気に入りはまだありません", systemImage: "star",
                                    description: Text("星のボタンか、ページのメニューの「お気に入りに入れる」を押した曲が、ここに並びます。"))
@@ -117,14 +117,8 @@ extension SavedSong {
         }
     }
 
-    /// 「YouTube・キー −3・速さ 85%・0:42〜1:05」の形
+    /// 「YouTube・キー −3・速さ 85%」の形
     var summary: String {
-        var parts = [place, "キー \(key.label)", "速さ \(speed.label)"]
-        switch repeatMode {
-        case .off: break
-        case .song: parts.append("1曲リピート")
-        case .part(let from, let to): parts.append("\(from.clock)〜\(to.clock)")
-        }
-        return parts.joined(separator: "・")
+        [place, "キー \(key.label)", "速さ \(speed.label)"].joined(separator: "・")
     }
 }

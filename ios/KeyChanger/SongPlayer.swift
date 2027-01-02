@@ -1,7 +1,7 @@
 import AVFoundation
 import Observation
 
-/// 音声ファイルの再生・一時停止・頭出し・キー・速さ・くり返しをまとめて受け持つ
+/// 音声ファイルの再生・一時停止・頭出し・キー・速さをまとめて受け持つ
 @MainActor
 @Observable
 final class SongPlayer: Playback {
@@ -37,16 +37,6 @@ final class SongPlayer: Playback {
         didSet {
             graph.effects = effects
             remember()
-        }
-    }
-
-    /// 再生中に変えたら、いまの位置から新しいくり返し方で鳴らし直す
-    var repeatMode = Repeat.off {
-        didSet {
-            remember()
-            guard repeatMode != oldValue, isPlaying else { return }
-            startFrame = currentFrame
-            restart()
         }
     }
 
@@ -129,7 +119,7 @@ final class SongPlayer: Playback {
     var currentSong: SavedSong? {
         guard let song, song.contentID != nil, let bookmark = song.bookmark, let songID else { return nil }
         return SavedSong(id: songID, title: song.title, source: .file(bookmark: bookmark),
-                         key: key, speed: speed, effects: effects, repeatMode: repeatMode, lastUsed: .now)
+                         key: key, speed: speed, effects: effects, lastUsed: .now)
     }
 
     /// マイキー帳をあとから読めた
@@ -162,7 +152,7 @@ final class SongPlayer: Playback {
 
     func play() {
         guard let file, !isPlaying else { return }
-        if startFrame >= file.length { startFrame = loop?.lowerBound ?? 0 }  // 最後まで聴いたあとは頭から
+        if startFrame >= file.length { startFrame = 0 }  // 最後まで聴いたあとは頭から
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback)  // 消音スイッチが入っていても鳴らす
@@ -175,14 +165,14 @@ final class SongPlayer: Playback {
             errorMessage = "音を再生できませんでした。ほかのアプリの音や通話を止めてから、もう一度押してください。"
             return
         }
-        graph.play(file, from: startFrame, loop: loop) { [weak self] in self?.finished() }
+        graph.play(file, from: startFrame) { [weak self] in self?.finished() }
         isPlaying = true
     }
 
-    /// 鳴っている途中で、位置やくり返し方を変えたので、startFrame から鳴らし直す
+    /// 鳴っている途中で、位置を変えたので、startFrame から鳴らし直す
     private func restart() {
         if let file, graph.engine.isRunning {
-            graph.play(file, from: startFrame, loop: loop) { [weak self] in self?.finished() }
+            graph.play(file, from: startFrame) { [weak self] in self?.finished() }
         } else {  // 音の部品が、自分で止まっていた
             stopNode()
             play()
@@ -216,7 +206,7 @@ final class SongPlayer: Playback {
         let frame = AVAudioFramePosition(seconds * file.processingFormat.sampleRate)
         startFrame = min(max(frame, 0), file.length)
         guard wasPlaying else { return }
-        if startFrame < file.length || repeatMode != .off { restart() } else { finished() }
+        if startFrame < file.length { restart() } else { finished() }
     }
 
     /// 5 秒戻る・進むなど、いまの位置から動かす
@@ -236,20 +226,6 @@ final class SongPlayer: Playback {
     private var currentFrame: AVAudioFramePosition {
         guard let file, isPlaying, let position = graph.position else { return startFrame }
         return min(position, file.length)
-    }
-
-    /// くり返す範囲(コマ数)
-    private var loop: Range<AVAudioFramePosition>? {
-        guard let file else { return nil }
-        switch repeatMode {
-        case .off: return nil
-        case .song: return 0..<file.length
-        case .part(let from, let to):
-            let frame = { (seconds: TimeInterval) in
-                min(max(AVAudioFramePosition(seconds * file.processingFormat.sampleRate), 0), file.length)
-            }
-            return frame(from) < frame(to) ? frame(from)..<frame(to) : nil
-        }
     }
 
     private func stopNode() {

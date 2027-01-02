@@ -1,19 +1,17 @@
-// ページの中の動画や音声の再生・5 秒の移動・速さ・くり返しを、アプリから操作する。音の高さ(key-engine.js)とは別に動く。
+// ページの中の動画や音声の再生・5 秒の移動・速さを、アプリから操作する。音の高さ(key-engine.js)とは別に動く。
 // 相手は、ページ側(page-media.js)が決めたもの(file-media.js の chosen)。
 //   pageControls.play(isCut)   … 再生。動画にまだ中身がなければ、見つかった時に 1 回だけ鳴らす。isCut が true なら、読み直してから、続きを鳴らす
 //   pageControls.stop()        … 一時停止。まだ鳴らしていない頼みも、取り消す
 //   pageControls.skip(秒)      … いまの位置から動かす
 //   pageControls.speed(倍)     … ページ側で選んだ速さより、こちらを優先する。1 のときも、必ず 1 倍にする
-//   pageControls.repeat(null か 'song' か { from, to })
 //   pageControls.time          … いまの位置(秒)。広告の間は null
 //   pageControls.isRunning     … 鳴っているものが、ページに 1 つでもあるか
 // アプリへは { isPlaying: 再生中か, song: 音の出る再生が始まった曲の番号。まだなら 0, hasMedia: 鳴らせるものがあるか } を知らせる。
-// 広告の間は、速さもくり返しも効かせず、飛ばしもしない。
+// 広告の間は、速さを効かせず、飛ばしもしない。
 (() => {
   'use strict';
 
-  let rate = 1, repeat = null, video = null, timer = null, every = 0;
-  let isLoopOurs = false;                     // いまのくり返しは、こちらで入れたものか
+  let rate = 1, video = null;
   let last = 0;                               // ひとつ前に見た位置
   let told = null;
   let playedAt = -Infinity;                   // 最後に、再生中なのを見た時刻
@@ -22,7 +20,7 @@
 
   function find() {
     const next = chosen?.media ?? null;
-    if (next !== video) { video = next; isLoopOurs = false; last = 0; }
+    if (next !== video) { video = next; last = 0; }
     return video;
   }
 
@@ -111,7 +109,7 @@
     if (at > 0) v.addEventListener('loadedmetadata', () => { v.currentTime = at; }, { once: true });
   }
 
-  // 選んだ速さとくり返しを、いまの動画に当てる。ページが元に戻しても、次に見たときにまた当てる。
+  // 選んだ速さを、いまの動画に当てる。ページが元に戻しても、次に見たときにまた当てる。
   function tick() {
     keepPlaying();
     playIfReady();
@@ -123,22 +121,8 @@
     v.preservesPitch = true; // 速さを変えても、高さは変えない
     setRate(v, ad ? 1 : rate);
 
-    const part = !ad && repeat instanceof Object ? repeat : null;
-    // 区間の終わりが曲の終わりに近いときは、先に曲が終わって次の動画へ進まないように、曲のくり返しも使う
-    const wantsLoop = !ad && (repeat === 'song' || (part !== null && part.to >= endOf(v) - 0.3));
-    if (wantsLoop || isLoopOurs) { v.loop = wantsLoop; isLoopOurs = wantsLoop; }
-
     if (ad || v.seeking || isBroken(v)) return;
-    const now = v.currentTime;
-    const cameAround = wantsLoop && now < 1 && last >= endOf(v) - 1; // 曲のくり返しで頭まで戻った
-    if (part && (now >= part.to || (now < part.from && cameAround))) { v.currentTime = part.from; last = part.from; }
-    else last = now;
-  }
-
-  function apply() {
-    const next = repeat instanceof Object ? 50 : 200; // 区間のくり返しは、行きすぎないように細かく見る
-    if (next !== every) { every = next; clearInterval(timer); timer = setInterval(tick, every); }
-    tick();
+    last = v.currentTime;
   }
 
   globalThis.pageControls = {
@@ -157,8 +141,7 @@
       const v = find();
       if (v && !isAd()) v.currentTime = Math.min(Math.max(v.currentTime + seconds, 0), endOf(v));
     },
-    speed(value) { rate = value; apply(); },
-    repeat(value) { repeat = value; apply(); },
+    speed(value) { rate = value; tick(); },
     get time() {
       const v = find();
       return !v || isAd() ? null : isBroken(v) ? last : v.currentTime;
@@ -170,5 +153,6 @@
     },
     get isRunning() { return [find(), ...document.querySelectorAll('video, audio')].some(v => v && !v.paused && !v.ended); },
   };
-  apply();
+  setInterval(tick, 200);
+  tick();
 })();

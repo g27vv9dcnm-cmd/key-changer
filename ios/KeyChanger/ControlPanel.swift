@@ -8,7 +8,7 @@ enum PanelPlace: String {
     case underSong
 }
 
-/// キー・速さ・再生・リピートの操作部分。YouTube とファイルの両方で使う。
+/// キー・速さ・再生の操作部分。YouTube とファイルの両方で使う。
 struct ControlPanel<Model: Playback>: View {
     let playback: Model
     let manager: PlaybackManager
@@ -16,8 +16,6 @@ struct ControlPanel<Model: Playback>: View {
 
     /// 再生とキーの 1 行だけにしているか。選んだ大きさは次に開いたときも保つ。
     @AppStorage private var isSmall: Bool
-    @State private var picker = RepeatPicker()
-    @State private var notice: String?
     @State private var isChoosingEffects = false
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -32,7 +30,6 @@ struct ControlPanel<Model: Playback>: View {
         VStack(spacing: 8) {
             handle
             if isSmall {
-                if playback.repeatMode != .off { repeatStatus }
                 HStack(spacing: 12) {
                     playButton(size: 44)
                     keyRow
@@ -42,16 +39,6 @@ struct ControlPanel<Model: Playback>: View {
                 fineTuneRow
                 speedRow
                 playRow
-                repeatRow
-                if let notice {
-                    // 後ろが透ける所に直接書くと読みにくいので、文の下だけ色を敷く
-                    WholeText(notice)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.errorText)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.errorBackground, in: .rect(cornerRadius: 10))
-                }
             }
         }
         .padding(.horizontal, 16)
@@ -64,15 +51,6 @@ struct ControlPanel<Model: Playback>: View {
         // スライダーが半音ぴったりの所を通るたびに、軽く振動する
         .sensoryFeedback(trigger: playback.key.semitones.rounded(.down)) { _, _ in playback.isSlidingKey ? .selection : nil }
         .sheet(isPresented: $isChoosingEffects) { SoundSheet(playback: playback) }
-        .onChange(of: playback.songID) {
-            picker.clear()
-            notice = nil
-        }
-        .task(id: notice) {
-            guard notice != nil else { return }
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled { notice = nil }
-        }
     }
 
     @ViewBuilder private var panelBackground: some View {
@@ -174,75 +152,6 @@ struct ControlPanel<Model: Playback>: View {
                 .background(Theme.accent, in: .circle)
         }
         .accessibilityLabel(showsPause ? "一時停止" : "再生")
-    }
-
-    // MARK: - リピート
-
-    private var repeatRow: some View {
-        buttonRow("リピート") { repeatButtons }
-    }
-
-    /// いまくり返している区間
-    private var part: (from: TimeInterval, to: TimeInterval)? {
-        guard case .part(let from, let to) = playback.repeatMode else { return nil }
-        return (from, to)
-    }
-
-    @ViewBuilder private var repeatButtons: some View {
-        let from = part?.from ?? picker.start
-        if from == nil {
-            softButton("1曲", isOn: playback.repeatMode == .song) {
-                playback.repeatMode = playback.repeatMode == .song ? .off : .song
-            }
-            .accessibilityLabel("1曲をくり返す")
-        } else {
-            softButton("やめる", action: stopRepeat)
-                .accessibilityLabel("区間のくり返しをやめる")
-        }
-        softButton(from.map { "\($0.clock)から" } ?? "ここから", isOn: from != nil) {
-            mark { picker.markStart(at: $0, current: playback.repeatMode) }
-        }
-        .accessibilityLabel(from.map { "\($0.clock)から。押すと、いまの位置に変える" } ?? "ここから")
-        softButton(part.map { "\($0.to.clock)まで" } ?? "ここまで", isOn: part != nil) {
-            mark { picker.markEnd(at: $0, current: playback.repeatMode) }
-        }
-        .accessibilityLabel(part.map { "\($0.to.clock)まで。押すと、いまの位置に変える" } ?? "ここまで")
-    }
-
-    /// 1 行だけのときに、くり返し中だと知らせる。気づかないと、曲が勝手に戻るように見える
-    private var repeatStatus: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "repeat").foregroundStyle(Theme.accent).accessibilityHidden(true)
-            Text(part.map { "\($0.from.clock)〜\($0.to.clock)をくり返し中" } ?? "1曲をくり返し中")
-                .font(.subheadline.bold().monospacedDigit())
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            softButton("やめる", action: stopRepeat)
-                .frame(width: 88)
-                .accessibilityLabel("くり返しをやめる")
-        }
-    }
-
-    private func stopRepeat() {
-        picker.clear()
-        playback.repeatMode = .off
-    }
-
-    private func mark(_ choose: @escaping (TimeInterval) -> Repeat?) {
-        Task {
-            guard let time = await playback.now() else {
-                notice = "曲を再生しているときに押してください(広告の間は使えません)。"
-                return
-            }
-            if let next = choose(time) {
-                notice = nil
-                playback.repeatMode = next
-            } else {
-                notice = "「ここまで」は、始まりの位置より0.5秒以上あとで押してください。"
-            }
-        }
     }
 
     /// 名前とボタンの 1 行。入りきらないときは、名前を上の段に出す

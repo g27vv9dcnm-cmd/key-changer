@@ -30,18 +30,6 @@ result.wish.later = plays; // ページが止めたあと、こちらがまた�
 let ended = 0;
 video.addEventListener('ended', () => ended++);
 const go = async time => { video.currentTime = time; await new Promise(r => video.addEventListener('seeked', r, { once: true })); };
-// ms の間、位置を記録する。戻った回数と、いちばん後ろの位置を返す。
-const watch = async ms => {
-  let last = video.currentTime, latest = 0, wraps = 0;
-  for (const start = performance.now(); performance.now() - start < ms;) {
-    await sleep(10);
-    const now = video.currentTime;
-    if (now < last - 0.5) wraps++;
-    latest = Math.max(latest, now);
-    last = now;
-  }
-  return { latest, wraps, last, ended, paused: video.paused };
-};
 
 // 5 秒戻る・進む(曲の外には出ない)
 result.skips = [];
@@ -91,44 +79,19 @@ result.speedBack = speeds();
   delete video.playbackRate;
 }
 
-// 区間のくり返し
-pageControls.repeat({ from: 2, to: 4 });
-await go(5); await sleep(300);
-result.part = await watch(6000);
-// 区間より前へ動かしたときは、そこから聴ける。遅い Mac では 0.3 秒のつもりが 1 秒を越え、自然に 2 秒の所まで進むことがあるので、
-// 位置だけでなく、こちらが動かした 1 回のほかに位置が移っていないかを数える
-let moves = 0;
-const count = () => moves++;
-video.addEventListener('seeking', count);
-const left = performance.now();
-await go(1); await sleep(300);
-result.beforePart = video.currentTime;
-result.beforePartMoves = moves;
-result.beforePartTook = Math.round(performance.now() - left);
-video.removeEventListener('seeking', count);
-pageControls.repeat({ from: 10.8, to: 12 }); // 曲の終わりまでの区間
-await go(10.8);
-result.lastPart = await watch(5000);
-result.lastPartTime = video.currentTime;
-
-// 1 曲のくり返し
-pageControls.repeat('song');
-await go(11);
-result.song = await watch(2000);
-
-// 広告の間は、速さもくり返しも効かせず、飛ばしもしない
-pageControls.repeat({ from: 2, to: 4 }); pageControls.speed(0.7); await go(2);
+// 広告の間は、速さを効かせず、飛ばしもしない
+pageControls.speed(0.7); await go(2);
 const ad = document.createElement('div');
 ad.className = 'ad-showing';
 document.body.append(ad); await sleep(400);
 await go(6); pageControls.skip(5); await sleep(400);
-result.ad = { time: video.currentTime, rate: video.playbackRate, loop: video.loop, hidesTime: pageControls.time === null };
+result.ad = { time: video.currentTime, rate: video.playbackRate, hidesTime: pageControls.time === null };
 ad.remove(); await sleep(500);
-result.afterAd = { time: video.currentTime, rate: video.playbackRate };
+result.afterAd = video.playbackRate;
 
-// くり返しをやめたら、終わりで止まる
-pageControls.repeat(null); pageControls.speed(1); await go(11.2);
-result.off = await watch(2000);
+// 終わりまで来たら、頭へ戻らずに止まる
+pageControls.speed(1); await go(11.2); await sleep(2000);
+result.end = { ended, isStopped: video.ended };
 
 // アプリが頼んで鳴り始めたすぐあとに、だれも頼んでいないのに止まったら、もう一度鳴らす(iPhone が、別のページの片付けと重なって止めることがある)。
 // ページが自分で止めたときは(page-media.js が keychanger-paused で知らせる)、鳴らさない

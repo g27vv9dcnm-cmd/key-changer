@@ -56,8 +56,8 @@ final class OpenPageTests: XCTestCase {
         checkPagePlaysAndKeyChanges("pasted")
     }
 
-    /// スライダー・速さ・くり返しを使い、アプリを開き直しても、マイキー帳から前のキーと速さで開けること
-    func testSlideSpeedRepeatAndReopenFromBook() throws {
+    /// スライダー・速さ・5 秒の移動を使い、アプリを開き直しても、マイキー帳から前のキーと速さで開けること
+    func testSlideSpeedAndReopenFromBook() throws {
         openVideo("AAAAAAAAAAA")
         play(app.webViews.buttons["再生する"], until: "再生中")
 
@@ -89,21 +89,12 @@ final class OpenPageTests: XCTestCase {
         app.buttons["再生"].tap()
         XCTAssertTrue(app.webViews.staticTexts["再生中"].waitForExistence(timeout: 10), app.oneLine)
 
-        // くり返し
         for _ in 0..<3 { app.buttons["5秒戻る"].tap() }
-        app.buttons["ここから"].tap()
-        sleep(2)
-        app.buttons["ここまで"].tap()
-        let stop = app.buttons["区間のくり返しをやめる"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 5), app.oneLine)
-        sleep(4)
-        shoot("repeating")
         XCTAssertTrue(app.webViews.staticTexts["再生中"].exists, app.oneLine)
 
         // 別の動画へ移ったら、元のまま。
         press(app.webViews.buttons["次の動画"], toShow: app.staticTexts["今のキー 原曲"], within: 10, orSay: "別の動画へ移っても、キーが原曲に戻らない")
         XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 100%")
-        XCTAssertFalse(stop.exists)
         sleep(2)
 
         // 開き直して、マイキー帳から
@@ -116,8 +107,7 @@ final class OpenPageTests: XCTestCase {
         saved.tap()
         XCTAssertTrue(app.staticTexts[key].waitForExistence(timeout: 30), app.oneLine)
         XCTAssertEqual(label(startingWith: "今の速さ"), "今の速さ 95%")
-        XCTAssertTrue(app.buttons["ここから"].exists)  // 広げた操作は、広がったまま
-        XCTAssertFalse(stop.exists, "くり返しは、アプリを終えたら元に戻る")
+        XCTAssertTrue(app.buttons["キーを0.1上げる"].exists)  // 広げた操作は、広がったまま
         // 押さなくても、選んだ曲が、覚えたキーで鳴り始める
         XCTAssertTrue(app.buttons["一時停止"].waitForExistence(timeout: 60), "マイキー帳で選んでも、鳴り始めない: \(app.oneLine)")
         checkHeard("マイキー帳から開いた曲から、変えた音が出ない")
@@ -128,7 +118,7 @@ final class OpenPageTests: XCTestCase {
     /// ページを見るじゃまにならないこと: ふだんは 1 行だけで、押すと広がる。動画のないページでは出ない
     func testPanelStaysOutOfTheWay() {
         openVideo("GGGGGGGGGGG")
-        let page = app.webViews.firstMatch, all = app.buttons["ここから"]
+        let page = app.webViews.firstMatch, all = app.buttons["キーを0.1上げる"]
         XCTAssertTrue(keySlider.exists, app.oneLine)
         XCTAssertFalse(all.exists, "初めから全部の操作が出ている")
         XCTAssertLessThan((app.frame.maxY - panelTop) / app.frame.height, 0.2, "操作が画面をふさぎすぎている")
@@ -166,32 +156,6 @@ final class OpenPageTests: XCTestCase {
         press(page.buttons["次の動画"])
         shoot("next-pressed")  // 7・8 回目の検査の iOS 27 では、このあたりで 80 秒ほど固まった。どこで固まるかを残す
         XCTAssertTrue(keySlider.waitForExistence(timeout: 5), app.oneLine)
-    }
-
-    /// 操作が 1 行だけのときも、くり返し中だと分かり、その場で止められること。
-    /// 気づかないと、動画が勝手に最初へ戻るように見える
-    func testSmallPanelShowsAndStopsRepeat() {
-        openVideo("HHHHHHHHHHH")
-        play(app.webViews.buttons["再生する"], until: "再生中")
-        app.buttons["操作を大きくする"].tap()
-        XCTAssertTrue(app.buttons["ここまで"].waitForExistence(timeout: 5), app.oneLine)
-        sleep(2)
-        app.buttons["ここまで"].tap()  // これだけを押すと、曲の頭からここまでをくり返す
-        let stopInLarge = app.buttons["区間のくり返しをやめる"]
-        XCTAssertTrue(stopInLarge.waitForExistence(timeout: 5), app.oneLine)
-
-        app.buttons["操作を小さくする"].tap()
-        let status = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'をくり返し中'")).firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 5), "1 行のときに、くり返し中だと分からない")
-        XCTAssertTrue(status.label.hasPrefix("0:00〜"), status.label)
-        sleep(1)
-        shoot("small-repeating")
-        XCTAssertLessThan((app.frame.maxY - panelTop) / app.frame.height, 0.25, "操作が画面をふさぎすぎている")
-        app.buttons["くり返しをやめる"].tap()
-        XCTAssertTrue(isGone(status), "やめても、くり返し中と出ている")
-        app.buttons["操作を大きくする"].tap()
-        XCTAssertTrue(app.buttons["ここまで"].waitForExistence(timeout: 5), app.oneLine)
-        XCTAssertFalse(stopInLarge.exists, "くり返しが止まっていない")
     }
 
     /// ほかのアプリへ移って戻っても、変えた音がまた出ること
@@ -284,30 +248,6 @@ final class OpenPageTests: XCTestCase {
         XCTAssertGreaterThan(typed.minY, whole.minY - 1, "打っている欄が見えない")
         XCTAssertLessThan(typed.maxY, keys, "打っている欄がキーボードに隠れている")
         XCTAssertEqual(search.value as? String, "abc")
-    }
-
-    /// 画面が狭くても、操作の下に出る案内の文が「…」で切れないこと
-    func testNoticeIsNotCutOff() throws {
-        openVideo("EEEEEEEEEEE")
-        app.buttons["操作を大きくする"].tap()
-        XCTAssertTrue(app.buttons["ここまで"].waitForExistence(timeout: 5), app.oneLine)
-        let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '「ここまで」は'")).firstMatch
-        var found: XCUIElementSnapshot?
-        for turn in 1...3 where found == nil {  // 案内は 4 秒で消える。遅い Mac では、読む前に消えることがあるので、もう一度押して出す
-            if turn > 1 { print("** 「ここまで」の案内を読めなかった。もう一度押す") }
-            app.buttons["ここまで"].tap()  // 曲の頭なので、「あとで押してください」と案内が出る
-            let limit = Date.now + 5
-            while found == nil, Date.now < limit {
-                found = try? notice.snapshot()  // 文と大きさを、一度に読む
-                usleep(200_000)
-            }
-        }
-        let seen = try XCTUnwrap(found, "3 回押しても、案内が出ない: \(app.oneLine)")
-        shoot("notice")
-        let needed = (seen.label as NSString).boundingRect(
-            with: CGSize(width: app.frame.width - 32, height: 1000), options: .usesLineFragmentOrigin,
-            attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)], context: nil).height
-        XCTAssertGreaterThan(seen.frame.height, needed * 0.8, "案内の文が途中で切れている")
     }
 
     /// YouTube 以外のページ: 音声も、埋め込みの動画もキーを変えられる。よそへのリンクもアプリの中で開き、戻れる

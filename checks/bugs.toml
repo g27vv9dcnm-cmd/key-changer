@@ -61,7 +61,14 @@ tests = ["ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.tes
 date = 2026-12-25
 what = "iPhone版: 区間リピート中に、区間より前へ戻して聴こうとすると、区間の頭へ引き戻される"
 cause = "曲の終わりから頭へ戻ったときと、自分で前へ動かしたときを区別していなかった"
-tests = ["ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage"]
+[bug.retired]
+feature = "リピート"
+reason = "区間リピートそのものがなくなったので、区間の頭へ引き戻すことも、もうない"
+version = "0.5"
+old_tests = ["ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage"]
+impact = "なし"
+replacements = []
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
 
 [[bug]]
 date = 2026-12-25
@@ -75,7 +82,7 @@ what = "iPhone版: 再生する前にキーが決まっていると(マイキー
 cause = "音の出口をまだ作っていないのに、その時計を読もうとしていた(いまの key-engine.js の end)"
 tests = [
   "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testChangesPitchInSyncWithVideo",
-  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSlideSpeedRepeatAndReopenFromBook",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSlideSpeedAndReopenFromBook",
 ]
 
 [[bug]]
@@ -133,7 +140,14 @@ tests = ["ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinS
 date = 2026-12-26
 what = "iPhone版: 操作が 1 行だけのとき、区間リピートが入っていると分からず、動画が勝手に 0:00 へ戻るように見える"
 cause = "くり返し中の表示と「やめる」が、操作を大きくしたときだけ出ていた。設定は曲ごとに覚えるので、開き直しても続いていた"
-tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSmallPanelShowsAndStopsRepeat"]
+[bug.retired]
+feature = "リピート"
+reason = "リピートそのものがなくなったので、入っていると気づかないことも、もうない"
+version = "0.5"
+old_tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSmallPanelShowsAndStopsRepeat"]
+impact = "なし"
+replacements = []
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
 
 [[bug]]
 date = 2026-12-26
@@ -373,7 +387,6 @@ what = "自動検査: 遅い Mac の iOS 26 で、上の欄を押してもキー
 cause = "どちらも、押したあとの画面が、押す前と同じだった。Mac が重く、押したことが仮想の iPhone のどこにも届かなかったとみている。仮のページに、届いた指の数を書かせる。1 つも届いていないときだけ、記録に残して、もう一度だけ押す。届いたのに始まらないときは、今までどおり落ちる。上の欄は、キーボードが出ないときに、もう一度だけ押す。全部のテストで 3 回になったら、アプリの不具合とみて落とす。1 回押すだけで後ろのページに届くことは、testPanelStaysOutOfTheWay が今までどおり確かめる"
 tests = [
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageStaysVisibleWhileTyping",
-  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSmallPanelShowsAndStopsRepeat",
   "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPanelStaysOutOfTheWay",
 ]
 
@@ -430,7 +443,10 @@ tests = [
 date = 2026-12-27
 what = "自動検査: iOS 18 の画面のテストが、「ここまで」の案内が出ないと言って落ちる(8 回目の検査で 1 本)"
 cause = "案内は 4 秒で消える。遅い Mac では、押してから画面を読み終わるまでに 4 秒より長くかかることがあり、読む前に消えていた。文と大きさを一度に読み、読めなかったら 3 回まで押し直す。案内が画面からはみ出していないかの条件は変えていない"
-tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testNoticeIsNotCutOff"]
+[bug.waiting]
+until = "段階 4(マイキー帳と画面)"
+reason = "4 秒で消える案内は、リピートの「ここまで」だけが出していたので、リピートといっしょになくなった。段階 4 で作る画面下の知らせに、同じ見張りを付ける"
+old_tests = ["ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testNoticeIsNotCutOff"]
 
 [[bug]]
 date = 2026-12-27

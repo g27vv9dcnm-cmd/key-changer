@@ -81,14 +81,3 @@ extension SoundEffects {
         return "{ isLinked: \(isLinked), keepsVoice: \(keepsVoice), center: \(quietVoice.centerCut), bass: \(bass.decibels), echo: \(echo.echoSize), turns: [\(turns)] }"
     }
 }
-
-extension Repeat {
-    /// page-controls.js に渡す書き方
-    var script: String {
-        switch self {
-        case .off: "null"
-        case .song: "'song'"
-        case .part(let from, let to): "{ from: \(from), to: \(to) }"
-        }
-    }
-}

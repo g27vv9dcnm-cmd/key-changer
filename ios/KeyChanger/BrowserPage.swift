@@ -55,13 +55,6 @@ final class BrowserPage: NSObject, Playback {
         }
     }
 
-    var repeatMode = Repeat.off {
-        didSet {
-            sendRepeat()
-            remember()
-        }
-    }
-
     /// 映像と音のずれの直し。曲ごとではなく、つないでいるイヤホンなどによるので、1 つだけ覚える
     var lead = SoundLead.saved {
         didSet {
@@ -252,7 +245,7 @@ final class BrowserPage: NSObject, Playback {
 
     var currentSong: SavedSong? {
         source.map { SavedSong(id: $0.id, title: songTitle ?? $0.fallbackTitle, source: $0,
-                               key: key, speed: speed, effects: effects, repeatMode: repeatMode, lastUsed: .now) }
+                               key: key, speed: speed, effects: effects, lastUsed: .now) }
     }
 
     /// マイキー帳をあとから読めた
@@ -328,8 +321,6 @@ final class BrowserPage: NSObject, Playback {
         }
     }
 
-    private func sendRepeat() { control("repeat(\(repeatMode.script))") }
-
     private func sendKey() {
         keySender.run { [weak self] in
             guard let self, self.isOpen else { return }
@@ -383,7 +374,6 @@ final class BrowserPage: NSObject, Playback {
         source = .youTube(id: "AAAAAAAAAAA")
         url = YouTubeLink.page(from: "https://youtu.be/AAAAAAAAAAA")
         speed = Speed(percent: 85)
-        repeatMode = .part(from: 42, to: 65)
         key = KeyChange(-2)
         webView.loadHTMLString("""
             <meta name="viewport" content="width=device-width"><body style="margin:0;font:18px sans-serif">
@@ -482,7 +472,6 @@ final class BrowserPage: NSObject, Playback {
         // ページが読み直されても、選んだ設定を保つ
         sendKey()
         sendSpeed()
-        sendRepeat()
     }
 
     private func received(_ sound: PageScript.Sound, from other: WKFrameInfo) {

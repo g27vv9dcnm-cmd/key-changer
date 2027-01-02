@@ -22,16 +22,13 @@ final class RememberingTests: XCTestCase {
         page.show(.youTube(id: "AAAAAAAAAAA"))
         page.key = KeyChange(-3)
         page.speed = Speed(percent: 85)
-        page.repeatMode = .part(from: 1, to: 9)
         page.show(.youTube(id: "BBBBBBBBBBB"))
         XCTAssertEqual(page.key, KeyChange(0), "前の曲のキーが残っている")
         XCTAssertEqual(page.speed, Speed(percent: 100))
-        XCTAssertEqual(page.repeatMode, .off)
         XCTAssertEqual(book.songs.map(\.id), ["youtube:AAAAAAAAAAA"], "何も変えていない曲は足さない")
         page.show(.youTube(id: "AAAAAAAAAAA"))
         XCTAssertEqual(page.key, KeyChange(-3))
         XCTAssertEqual(page.speed, Speed(percent: 85))
-        XCTAssertEqual(page.repeatMode, .part(from: 1, to: 9))
         page.show(nil)  // 動画ではないページ
         page.key = KeyChange(5)
         XCTAssertEqual(book.songs.count, 1)
@@ -135,17 +132,14 @@ final class RememberingTests: XCTestCase {
         let player = SongPlayer(book: book)
         await player.open(first)
         player.key = KeyChange(4)
-        player.repeatMode = .song
         await player.open(second)
         XCTAssertEqual(player.key, KeyChange(0), "前の曲のキーが残っている")
-        XCTAssertEqual(player.repeatMode, .off)
         XCTAssertEqual(book.songs.map(\.title), ["一曲目"])
 
         guard case .file(let bookmark) = try XCTUnwrap(book.songs.first).source else { return XCTFail("ファイルの控えがない") }
         await player.open(bookmark: bookmark)
         XCTAssertEqual(player.song?.title, "一曲目")
         XCTAssertEqual(player.key, KeyChange(4))
-        XCTAssertEqual(player.repeatMode, .song)
 
         try FileManager.default.removeItem(at: first)
         await player.open(bookmark: bookmark)

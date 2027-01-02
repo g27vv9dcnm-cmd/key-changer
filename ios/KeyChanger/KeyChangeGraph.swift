@@ -91,10 +91,9 @@ final class KeyChangeGraph {
     }
     private var watcher: Task<Void, Never>?
 
-    /// いまの再生。始めた位置と、くり返す範囲。
+    /// いまの再生
     private struct Playing {
         let start: AVAudioFramePosition
-        let loop: Range<AVAudioFramePosition>?
         let sampleRate: Double
     }
     private var playing: Playing?
@@ -103,38 +102,19 @@ final class KeyChangeGraph {
     /// 止めたあとに届く知らせを見分けるための番号
     private var playID = 0
 
-    /// start から鳴らす。loop があれば、その終わりまで来るたびに頭へ戻る。
-    func play(_ file: AVAudioFile, from start: AVAudioFramePosition, loop: Range<AVAudioFramePosition>?,
-              onEnd: @escaping @MainActor () -> Void) {
+    /// start から、終わりまで鳴らす
+    func play(_ file: AVAudioFile, from start: AVAudioFramePosition, onEnd: @escaping @MainActor () -> Void) {
         stop()
         let id = playID, rate = file.processingFormat.sampleRate
-        let start = loop.map { start < $0.upperBound ? start : $0.lowerBound } ?? start
-        playing = Playing(start: start, loop: loop, sampleRate: rate)
+        playing = Playing(start: start, sampleRate: rate)
         seen = (0, .now)
-        if let loop {
-            // 継ぎ目が空かないよう、2 秒先(速さ 2 倍なら 4 秒ぶん)までの周を予約しておき、1 周終わるたびに 1 つ足す
-            let ahead = max(2, Int((4 * rate / Double(loop.count)).rounded(.up)))
-            schedule(file, start..<loop.upperBound, loop: loop, id: id)
-            for _ in 0..<ahead { schedule(file, loop, loop: loop, id: id) }
-        } else {
-            player.scheduleSegment(file, startingFrame: start, frameCount: AVAudioFrameCount(file.length - start), at: nil,
-                                   completionCallbackType: .dataPlayedBack) { [weak self] _ in
-                Task { @MainActor in if self?.playID == id { onEnd() } }
-            }
+        player.scheduleSegment(file, startingFrame: start, frameCount: AVAudioFrameCount(file.length - start), at: nil,
+                               completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in if self?.playID == id { onEnd() } }
         }
         player.play()
         follow()
         watchTurns()
-    }
-
-    private func schedule(_ file: AVAudioFile, _ part: Range<AVAudioFramePosition>, loop: Range<AVAudioFramePosition>, id: Int) {
-        player.scheduleSegment(file, startingFrame: part.lowerBound, frameCount: AVAudioFrameCount(part.count), at: nil,
-                               completionCallbackType: .dataConsumed) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.playID == id else { return }
-                self.schedule(file, loop, loop: loop, id: id)
-            }
-        }
     }
 
     func stop() {
@@ -163,14 +143,9 @@ final class KeyChangeGraph {
             let passed = (ContinuousClock.now - seen.at) / .seconds(1)
             seen = (seen.played + passed * playing.sampleRate * Double(pitch.rate * tape.rate), .now)
         }
-        return Self.frame(start: playing.start, played: AVAudioFramePosition(seen.played - ahead), loop: playing.loop)
+        return Self.frame(start: playing.start, played: AVAudioFramePosition(seen.played - ahead))
     }
 
     /// start から played コマ進んだときの、曲の中の位置
-    static func frame(start: AVAudioFramePosition, played: AVAudioFramePosition,
-                      loop: Range<AVAudioFramePosition>?) -> AVAudioFramePosition {
-        let frame = start + max(played, 0)
-        guard let loop, frame >= loop.upperBound else { return frame }
-        return loop.lowerBound + (frame - loop.upperBound) % AVAudioFramePosition(loop.count)
-    }
+    static func frame(start: AVAudioFramePosition, played: AVAudioFramePosition) -> AVAudioFramePosition { start + max(played, 0) }
 }
