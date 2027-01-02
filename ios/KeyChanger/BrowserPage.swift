@@ -47,14 +47,6 @@ final class BrowserPage: NSObject, Playback {
         }
     }
 
-    let canReshapeSound = true
-    var effects = SoundEffects() {
-        didSet {
-            sendKey()
-            remember()
-        }
-    }
-
     /// 映像と音のずれの直し。曲ごとではなく、つないでいるイヤホンなどによるので、1 つだけ覚える
     var lead = SoundLead.saved {
         didSet {
@@ -245,7 +237,7 @@ final class BrowserPage: NSObject, Playback {
 
     var currentSong: SavedSong? {
         source.map { SavedSong(id: $0.id, title: songTitle ?? $0.fallbackTitle, source: $0,
-                               key: key, speed: speed, effects: effects, lastUsed: .now) }
+                               key: key, speed: speed, lastUsed: .now) }
     }
 
     /// マイキー帳をあとから読めた
@@ -326,7 +318,6 @@ final class BrowserPage: NSObject, Playback {
             guard let self, self.isOpen else { return }
             let script = """
                 globalThis.keyShift?.lead(\(self.lead.seconds));
-                globalThis.keyShift?.effects(\(self.effects.script));
                 globalThis.keyShift?.\(self.isSlidingKey ? "slide" : "set")(\(self.key.semitones))
                 """
             // 音の届き方によって、受け持つ場所が違う。どちらにも伝える。
@@ -350,7 +341,7 @@ final class BrowserPage: NSObject, Playback {
             キー変更 \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))
             iOS \(UIDevice.current.systemVersion)
             ページ \(webView.url?.host() ?? "なし")\(frame == nil ? "" : " の中の \(frame?.securityOrigin.host ?? "?")")
-            キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)、効果 \(effects.script)
+            キー \(key.semitones)、速さ \(speed.label)、音を早める秒 \(lead.seconds)
             \(page ?? "音の情報なし")
             \(apart ?? "音の情報なし")
             動画 \(video ?? "なし")

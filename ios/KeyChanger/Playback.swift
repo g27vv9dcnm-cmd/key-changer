@@ -10,19 +10,13 @@ protocol Playback: SoundSource, Observable {
     /// キーのスライダーに指が触れているか
     var isSlidingKey: Bool { get set }
     var speed: Speed { get set }
-    var effects: SoundEffects { get set }
-    /// 音を高さごとに分けて作り直す効果(声の感じを変えない、声を小さくする)を使えるか
-    var canReshapeSound: Bool { get }
 
     func skip(_ seconds: TimeInterval)
-    /// いまの位置(秒)。広告の間など、分からないときは nil。
-    func now() async -> TimeInterval?
 }
 
 extension Playback {
-    /// 覚えておいた設定に変える。初めての曲なら、元のまま(原曲・100%・効果なし)にする。
+    /// 覚えておいた設定に変える。初めての曲なら、元のまま(原曲・100%)にする。
     func apply(_ saved: SavedSong?) {
-        effects = saved?.effects ?? SoundEffects()
         key = saved?.key ?? KeyChange(0)
         speed = saved?.speed ?? Speed(percent: 100)
     }
@@ -32,6 +26,20 @@ extension Playback {
         guard key == KeyChange(0), speed == Speed(percent: 100) else { return }
         key = saved.key
         speed = saved.speed
+    }
+
+    // MARK: - 操作部分から、キーを選ぶ
+
+    /// 次の半音(direction は +1 か -1)
+    func stepKey(_ direction: Double) { key = key.nextSemitone(direction) }
+
+    /// 細かく合わせる。半音の 0.1 ずつ
+    func fineTune(_ direction: Double) { key = key.fineTuned(direction) }
+
+    /// キーのつまみに、指が触れたか離れたか。触れたら、いまの高さのまま用意を始める。離したら、画面に出ている高さで止める
+    func slide(_ isTouching: Bool) {
+        isSlidingKey = isTouching
+        key = isTouching ? key : key.rounded
     }
 }
 

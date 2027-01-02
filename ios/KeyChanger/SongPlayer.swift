@@ -31,15 +31,6 @@ final class SongPlayer: Playback {
         }
     }
 
-    /// 音声ファイルの高さを変える Apple の部品では、高さごとの大きさを直せない
-    let canReshapeSound = false
-    var effects = SoundEffects() {
-        didSet {
-            graph.effects = effects
-            remember()
-        }
-    }
-
     @ObservationIgnored private let graph = KeyChangeGraph()
     @ObservationIgnored private var file: AVAudioFile?
     /// 今の再生を始めた位置(コマ数)。止まっているときは、次に再生する位置。
@@ -119,7 +110,7 @@ final class SongPlayer: Playback {
     var currentSong: SavedSong? {
         guard let song, song.contentID != nil, let bookmark = song.bookmark, let songID else { return nil }
         return SavedSong(id: songID, title: song.title, source: .file(bookmark: bookmark),
-                         key: key, speed: speed, effects: effects, lastUsed: .now)
+                         key: key, speed: speed, lastUsed: .now)
     }
 
     /// マイキー帳をあとから読めた
@@ -216,8 +207,6 @@ final class SongPlayer: Playback {
         guard let file else { return 0 }
         return Double(currentFrame) / file.processingFormat.sampleRate
     }
-
-    func now() async -> TimeInterval? { song == nil ? nil : currentTime }
 
     func show(_ error: Error) {
         errorMessage = (error as? SongError)?.errorDescription ?? SongError.unreadable.errorDescription

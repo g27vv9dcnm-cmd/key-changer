@@ -27,3 +27,8 @@ marks = ["QueuedSong", "QueueCard", "mayPlayNext", "isContinuing", "repeatsQueue
 feature = "リピート"
 approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
 marks = ["RepeatPicker", "repeatMode", "Repeat.", "Repeat?", "enum Repeat", ".repeat(", "isLoopOurs", "wantsLoop", '"ここから"', '"ここまで"', "くり返し中", '"リピート"']
+
+[[removed]]
+feature = "音の効果"
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
+marks = ["SoundEffects", "SoundSheet", "SoundPad", "TurnList", "KeyTurn", "EffectLevel", "Roughness", "roughness", "isLinked", "tapeKey", "canReshapeSound", "sound-shaper", "soundShaper", "shaper", "keepsVoice", "keepVoice", "quietCenter", "turnAt", "AVAudioUnitVarispeed", "AVAudioUnitReverb", "AVAudioUnitEQ", "音の効果"]

@@ -21,7 +21,7 @@ enum PageScript {
     /// ページのプログラムからは見えない、切り離した場所。アプリが代わりに取ってきたデータは、ここから外へ出さない
     static let apart = WKContentWorld.defaultClient
 
-    private static let shared = ["play-log", "start-plan", "pv-shifter", "mp4", "sound-shaper", "key-engine"]
+    private static let shared = ["play-log", "start-plan", "pv-shifter", "mp4", "key-engine"]
     private static let parts = [
         (page, shared + ["page-media"]),
         (apart, shared + ["remote-file", "file-track", "file-media", "page-controls"]),
@@ -71,13 +71,5 @@ enum PageScript {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             onMessage(message.body, message.frameInfo)
         }
-    }
-}
-
-extension SoundEffects {
-    /// key-engine.js の effects に渡す書き方
-    var script: String {
-        let turns = self.turns.map { "{ from: \($0.time), by: \($0.semitones) }" }.joined(separator: ", ")
-        return "{ isLinked: \(isLinked), keepsVoice: \(keepsVoice), center: \(quietVoice.centerCut), bass: \(bass.decibels), echo: \(echo.echoSize), turns: [\(turns)] }"
     }
 }

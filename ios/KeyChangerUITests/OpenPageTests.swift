@@ -378,69 +378,6 @@ final class OpenPageTests: XCTestCase {
         XCTAssertTrue(isGone(back), "画面が閉じない。\(pageNotes)")
     }
 
-    /// 音の効果: 1 つの点でキーと速さを同時に動かし、いっしょにも変えられること。その間も、変えた音が出ていること
-    func testSoundEffects() {
-        openVideo("KKKKKKKKKKK")
-        let page = app.webViews.firstMatch
-        play(page.buttons["再生する"], until: "再生中")
-        app.buttons["操作を大きくする"].tap()
-        app.buttons["音の効果"].tap()
-
-        let pad = app.descendants(matching: .any)["キーと速さの点"].firstMatch
-        XCTAssertTrue(pad.waitForExistence(timeout: 10), app.oneLine)
-        XCTAssertEqual(pad.value as? String, "キー 原曲、速さ 100%")
-        let center = pad.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 40, dy: -40)), withVelocity: .slow, thenHoldForDuration: 0.3)
-        let moved = pad.value as? String ?? ""
-        XCTAssertTrue(moved.hasPrefix("キー +") && !moved.hasSuffix("速さ 100%"), "右上へ動かしても、高く・速くならない: \(moved)")
-        checkHeard("点を動かしても、変えた音が出ていない")
-        XCTAssertTrue(app.staticTexts["音の荒れやすさ: 低い"].exists, app.oneLine)
-        shoot("sound-pad")
-
-        let voice = app.switches["声の感じを変えない"].firstMatch
-        scroll(to: voice)
-        turn("声の感じを変えない")
-        checkHeard("声の感じを変えないようにすると、変えた音が出ない")
-        turn("速さとキーをいっしょに変える")
-        XCTAssertFalse(voice.isEnabled, "いっしょに変えるときは効かないのに、選べる")
-        let linked = pad.value as? String ?? ""
-        XCTAssertTrue(linked.hasPrefix("キー +") && linked != moved, "速さに合わせた高さにならない: \(linked)")
-        checkHeard("いっしょに変えると、変えた音が出ない")
-        shoot("sound-effects")
-
-        // 残りは下にある
-        let quiet = app.buttons["声を小さくする 中"]
-        scroll(to: quiet)
-        quiet.tap()
-        XCTAssertTrue(quiet.isSelected, "声を小さくする強さを選べない")
-        let bass = app.buttons["低音を強くする 強"]
-        scroll(to: bass)
-        bass.tap()
-        XCTAssertTrue(bass.isSelected, "低音の強さを選べない")
-        // となりのボタンの上から指で送っても、送っただけでは、選んだ強さが変わらないこと
-        let off = app.buttons["低音を強くする 切"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        off.press(forDuration: 0.05, thenDragTo: off.withOffset(CGVector(dx: 0, dy: -80)))
-        XCTAssertTrue(bass.isSelected, "ボタンの上から画面を送っただけで、選んだ強さが変わった")
-        let echo = app.buttons["ライブのような響き 中"]
-        scroll(to: echo)
-        echo.tap()
-        XCTAssertTrue(echo.isSelected, "響きの強さを選べない")
-        let add = app.buttons["いまの位置からキーを変える"]
-        scroll(to: add)
-        add.tap()
-        let higher = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'のキーを半音上げる'")).firstMatch
-        XCTAssertTrue(higher.waitForExistence(timeout: 5), "曲の途中で変える所を作れない: \(app.oneLine)")
-        scroll(to: higher)
-        higher.tap()
-        let raised = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'から +2'")).firstMatch
-        XCTAssertTrue(raised.waitForExistence(timeout: 5), app.oneLine)
-        shoot("sound-more")
-        app.buttons["完了"].tap()
-        XCTAssertTrue(isGone(pad), "音の効果の画面が閉じない。\(pageNotes)")
-        checkHeard("効果を重ねると、変えた音が出ない")
-        XCTAssertTrue(app.buttons["速さとキーを少し上げる"].exists, app.oneLine)
-    }
-
     /// 前の版(0.2)のデータが壊れていたら、勝手に空にせず、どうするかを聞くこと。「空から始める」を選んだら、次からは聞かないこと
     func testAsksWhenOldBookIsBroken() throws {
         let folder = try savedFolder()
@@ -475,26 +412,6 @@ final class OpenPageTests: XCTestCase {
             return label?["MCMMetadataIdentifier"] as? String == "io.github.g27vv9dcnm-cmd.keychanger"
         }
         return try XCTUnwrap(home, "アプリの入れ物が見つからない: \(all.path) に \(homes.count) 個").appendingPathComponent("Library/Application Support")
-    }
-
-    /// 音の効果の画面を、その部品が押せる所に来るまで上へ送る。部品のない左の端をなぞる
-    private func scroll(to part: XCUIElement) {
-        for _ in 0..<10 {
-            if part.isHittable { return }
-            let place = { (y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: y)) }
-            place(0.85).press(forDuration: 0.05, thenDragTo: place(0.65))
-        }
-        XCTAssertTrue(part.isHittable, "押せる所に出てこない: \(app.oneLine)")
-    }
-
-    /// 切り替えのつまみを押す(名前のところを押しても、切り替わらないため)
-    private func turn(_ name: String) {
-        let row = app.switches[name].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), app.oneLine)
-        let before = row.value as? String
-        row.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -25, dy: 0)).tap()
-        sleep(1)
-        XCTAssertNotEqual(row.value as? String, before, "「\(name)」が切り替わらない")
     }
 
     /// 押せるようになるのを待ってから押す。ページの中の部品は、開いた直後や送っている途中だと、見えていてもまだ押せない。

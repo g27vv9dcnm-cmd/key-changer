@@ -16,7 +16,6 @@ struct ControlPanel<Model: Playback>: View {
 
     /// 再生とキーの 1 行だけにしているか。選んだ大きさは次に開いたときも保つ。
     @AppStorage private var isSmall: Bool
-    @State private var isChoosingEffects = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(playback: Model, manager: PlaybackManager, place: PanelPlace) {
@@ -50,7 +49,6 @@ struct ControlPanel<Model: Playback>: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         // スライダーが半音ぴったりの所を通るたびに、軽く振動する
         .sensoryFeedback(trigger: playback.key.semitones.rounded(.down)) { _, _ in playback.isSlidingKey ? .selection : nil }
-        .sheet(isPresented: $isChoosingEffects) { SoundSheet(playback: playback) }
     }
 
     @ViewBuilder private var panelBackground: some View {
@@ -87,48 +85,44 @@ struct ControlPanel<Model: Playback>: View {
     private var keyRow: some View {
         SliderRow(
             title: "キー", value: playback.key.label, valueLabel: "今のキー \(playback.key.label)",
-            roughness: playback.roughness, position: playback.key.semitones / 12,
+            position: playback.key.semitones / 12,
             layout: isSmall ? .narrow : textSize.isAccessibilitySize ? .twoLines : .oneLine,
             lower: ("半音下げる", playback.key.semitones > KeyChange.range.lowerBound),
             raise: ("半音上げる", playback.key.semitones < KeyChange.range.upperBound)
         ) { isTouching in
             playback.slide(isTouching)
         } onMove: {
-            playback.choose(KeyChange($0 * 12))
+            playback.key = KeyChange($0 * 12)
         } onStep: {
             playback.stepKey($0)
         }
     }
 
-    /// 指では合わせにくい細かい高さを、0.1 ずつ合わせる。いっしょに変えるときは、速さの 1% ずつ
+    /// 指では合わせにくい細かい高さを、0.1 ずつ合わせる
     private var fineTuneRow: some View {
-        let isLinked = playback.effects.isLinked
-        return buttonRow("微調整") {
-            softButton(isLinked ? "−1%" : "−0.1") { playback.fineTune(-1) }
-                .accessibilityLabel(isLinked ? "速さとキーを少し下げる" : "キーを0.1下げる")
+        buttonRow("微調整") {
+            softButton("−0.1") { playback.fineTune(-1) }
+                .accessibilityLabel("キーを0.1下げる")
                 .buttonRepeatBehavior(.enabled)
-            softButton(isLinked ? "+1%" : "+0.1") { playback.fineTune(1) }
-                .accessibilityLabel(isLinked ? "速さとキーを少し上げる" : "キーを0.1上げる")
+            softButton("+0.1") { playback.fineTune(1) }
+                .accessibilityLabel("キーを0.1上げる")
                 .buttonRepeatBehavior(.enabled)
-            softButton("効果", isOn: !playback.effects.isOff) { isChoosingEffects = true }
-                .accessibilityLabel("音の効果")
         }
     }
 
     private var speedRow: some View {
         SliderRow(
             title: "速さ", value: playback.speed.label, valueLabel: "今の速さ \(playback.speed.label)",
-            roughness: playback.roughness, position: playback.speed.position, layout: textSize.isAccessibilitySize ? .twoLines : .oneLine,
+            position: playback.speed.position, layout: textSize.isAccessibilitySize ? .twoLines : .oneLine,
             lower: ("少し遅くする", playback.speed.percent > Speed.range.lowerBound),
             raise: ("少し速くする", playback.speed.percent < Speed.range.upperBound)
-        ) { isTouching in
-            if playback.effects.isLinked { playback.slide(isTouching) }
+        ) { _ in
         } onMove: {
             // まん中の近くでは、100%に止まりやすくする
             let speed = Speed(position: abs($0) < 0.03 ? 0 : $0)
-            if speed != playback.speed { playback.choose(speed) }
+            if speed != playback.speed { playback.speed = speed }
         } onStep: {
-            playback.choose(Speed(percent: playback.speed.percent + Int($0)))
+            playback.speed = Speed(percent: playback.speed.percent + Int($0))
         }
     }
 
@@ -169,7 +163,7 @@ struct ControlPanel<Model: Playback>: View {
         }
     }
 
-    private func softButton(_ title: String, isOn: Bool = false, action: @escaping () -> Void) -> some View {
+    private func softButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.bold().monospacedDigit())
@@ -177,8 +171,8 @@ struct ControlPanel<Model: Playback>: View {
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(isOn ? Theme.accentText : Theme.accent)
-                .background(isOn ? Theme.accent : Theme.accentSoft, in: .rect(cornerRadius: 14))
+                .foregroundStyle(Theme.accent)
+                .background(Theme.accentSoft, in: .rect(cornerRadius: 14))
         }
         .buttonStyle(.plain)
     }
@@ -193,7 +187,6 @@ private struct SliderRow: View {
     }
 
     let title: String, value: String, valueLabel: String
-    let roughness: Roughness
     let position: Double
     let layout: Layout
     let lower: (name: String, isEnabled: Bool), raise: (name: String, isEnabled: Bool)
@@ -248,7 +241,7 @@ private struct SliderRow: View {
 
     @ViewBuilder private var slider: some View {
         stepButton("minus", lower, by: -1)
-        CenterSlider(name: title, position: position, valueText: value, roughness: roughness,
+        CenterSlider(name: title, position: position, valueText: value,
                      onTouch: onTouch, onMove: onMove, onStep: onStep)
         stepButton("plus", raise, by: 1)
     }
