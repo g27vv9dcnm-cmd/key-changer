@@ -1,0 +1,185 @@
+# あとの版で移すテストの一覧
+#
+# アプリを、単純な機能から作り直している(2027-01-03 に本人が決めた)。前の版(枝 claude/ios-0.5-stage3 の b2a0ec1)のテストのうち、
+# まだない機能を調べるものを、ここに残らず書いておく。機能を入れる版で、テストを移し、ここから消し、台帳の later から tests へ移す。
+# 1 本でも残っている間は、全部の機能がそろった版(1.0)は送れない(gate.py)。途中の版は送れる。
+#
+#   step   どの機能の版で移すか
+#   why    いま移せないわけ
+#   tests  「ファイル::クラス.テスト」。終わりに ForFiles の付く名前は、移したテストから外した場面で、そのとき新しく作る
+
+[[later]]
+step = "速さと、アプリの再生・5 秒のボタン"
+why = "まだ、キーの操作しかない"
+tests = [
+  "ios/KeyChangerTests/PageControlsTests.swift::PageControlsTests.testControlsVideoInPage",
+  "ios/KeyChangerTests/SpeedTests.swift::SpeedTests.testEveryPercentComesBackFromSlider",
+  "ios/KeyChangerTests/SpeedTests.swift::SpeedTests.testRateAndLabel",
+  "ios/KeyChangerTests/SpeedTests.swift::SpeedTests.testSliderCenterIsOriginalSpeed",
+  "ios/KeyChangerTests/SpeedTests.swift::SpeedTests.testStaysWithinRange",
+]
+
+[[later]]
+step = "マイキー帳"
+why = "まだ、曲と設定を覚えない"
+tests = [
+  "ios/KeyChangerTests/AddressTests.swift::AddressTests.testRemovesSecretsBeforeRemembering",
+  "ios/KeyChangerTests/BookNoticeCardTests.swift::BookNoticeCardTests.testShowsWholeMessages",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testDoesNotRememberWhileSliding",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testEachPageKeepsItsOwnSettings",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testEachVideoKeepsItsOwnSettings",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testKnowsWhetherSongHasTitle",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testMakesOpenSongFavorite",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testPlayedSongIsNotAddedToBook",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testReadsSongTitleFromPage",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testRemembersSyncForAllSongs",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testReopensFileWithItsSettings",
+  "ios/KeyChangerTests/RememberingTests.swift::RememberingTests.testTakesSavedSettingsWhenBookBecomesReady",
+  "ios/KeyChangerTests/SongBookTests.swift::SongBookTests.testDoesNotAddSongLeftAsItIs",
+  "ios/KeyChangerTests/SongBookTests.swift::SongBookTests.testKeepsFavorite",
+  "ios/KeyChangerTests/SongBookTests.swift::SongBookTests.testRemembersAfterRestart",
+  "ios/KeyChangerTests/SongBookTests.swift::SongBookTests.testRemembersSongWithOnlySpeedChanged",
+  "ios/KeyChangerTests/SongBookTests.swift::SongBookTests.testRemovesSong",
+  "ios/KeyChangerTests/SongBookTests.swift::SongBookTests.testSavesByItself",
+  "ios/KeyChangerTests/SongBookTests.swift::SongBookTests.testUpdatesInsteadOfAddingTwice",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testAsksWhenNoSongIsReadable",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testAsksWhenOldFileIsBroken",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testKeepsWorkingWhenItCannotSave",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testMovesEmptyList",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testMovesReadableSongsAndTellsCount",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testMovesWhatVersion02Wrote",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testNeverTouchesOldFile",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testRemovedSongDoesNotComeBack",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testStartsEmptyWithoutOldData",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testStartsOverAfterInterruption",
+  "ios/KeyChangerTests/SongMigrationTests.swift::SongMigrationTests.testWaitsWhenItCannotReadYet",
+  "ios/KeyChangerTests/SongSafetyTests.swift::SongSafetyTests.testDoesNotMigrateAgainWhenBothAreBroken",
+  "ios/KeyChangerTests/SongSafetyTests.swift::SongSafetyTests.testGoesBackToLastGoodList",
+  "ios/KeyChangerTests/SongSafetyTests.swift::SongSafetyTests.testLeavesNewerFileAlone",
+  "ios/KeyChangerTests/SongSafetyTests.swift::SongSafetyTests.testReadsVersion2AsWritten",
+  "ios/KeyChangerTests/SongSafetyTests.swift::SongSafetyTests.testRemovedSongIsNotInBackup",
+  "ios/KeyChangerTests/SongSafetyTests.swift::SongSafetyTests.testTellsOnceWhenSavingFails",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testAsksWhenOldBookIsBroken",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testNoticeIsNotCutOff",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testPageMenuAndBook",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSlideSpeedAndReopenFromBook",
+]
+
+[[later]]
+step = "自分の音のファイルと、ほかの画面"
+why = "まだ、YouTube の画面しかない"
+tests = [
+  "ios/KeyChangerTests/BrowserPageTests.swift::BrowserPageTests.testPageKeepsPlayingWhenScreenIsRemoved",
+  "ios/KeyChangerTests/KeyChangeTests.swift::KeyChangeTests.testFrameNeverGoesBeforeStart",
+  "ios/KeyChangerTests/KeyChangeTests.swift::KeyChangeTests.testKeyAndSpeedWorkForMonoSong",
+  "ios/KeyChangerTests/KeyChangeTests.swift::KeyChangeTests.testPitchChangesButTempoDoesNot",
+  "ios/KeyChangerTests/KeyChangeTests.swift::KeyChangeTests.testPositionFollowsSpeed",
+  "ios/KeyChangerTests/KeyChangeTests.swift::KeyChangeTests.testSpeedChangesTempoButNotPitch",
+  "ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testFailedPageKeepsSong",
+  "ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testFileAndPageNeverPlayTogether",
+  "ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testPageButtonTakesOverFromFile",
+  "ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testPageStaysQuietAfterUnblocking",
+  "ios/KeyChangerTests/OnlyOneSoundTests.swift::OnlyOneSoundTests.testSharedPageTakesOverFromFile",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testAsksPageOnlyOnce",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testCallStaysStopped",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testFailedSongOpensAgain",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testFailureKeepsPreviousSong",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testGivesUpWhenPreviousDoesNotStop",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testIgnoresOlderRequest",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testLeavingAppStaysStopped",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testLeavingWhileLoadingStaysQuiet",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testPluggingInContinuesOnce",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testSameSongKeepsPosition",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testScreenStaysOnOnlyWhilePlaying",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testStopWhileLoadingStaysQuiet",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testStopsOneBeforeStartingOther",
+  "ios/KeyChangerTests/PlaybackManagerTests.swift::PlaybackManagerTests.testUnpluggingStops",
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testDoesNotStartAfterPause",
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testNewSongStartsWithOriginalSettings",
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testOpeningBrokenFileKeepsCurrentSong",
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testPlayAndPauseKeepPosition",
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testSeekStaysInsideSong",
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testSkipStaysInsideSong",
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testStopsAtEndAndReplaysFromStart",
+  "ios/KeyChangerTests/SongPlayerTests.swift::SongPlayerTests.testStopsWhenSkippingPastEnd",
+  "ios/KeyChangerTests/SongTests.swift::SongImporterTests.testImportsReadableFile",
+  "ios/KeyChangerTests/SongTests.swift::SongImporterTests.testKnowsSameSongByContentAndReopens",
+  "ios/KeyChangerTests/SongTests.swift::SongImporterTests.testRejectsAudioOverTwentyMinutes",
+  "ios/KeyChangerTests/SongTests.swift::SongImporterTests.testRejectsEmptyAudio",
+  "ios/KeyChangerTests/SongTests.swift::SongImporterTests.testRejectsFileThatIsNotAudio",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSoundContinuesAcrossScreens",
+]
+
+[[later]]
+step = "ほかのサイト(1 つのファイルや HLS で届く音)"
+why = "まだ、YouTube の届き方(細切れ)の音しか変えられない"
+tests = [
+  "ios/KeyChangerTests/BrowserPageTests.swift::BrowserPageTests.testChangesKeyOfEmbeddedVideo",
+  "ios/KeyChangerTests/BrowserPageTests.swift::BrowserPageTests.testClearsSiteData",
+  "ios/KeyChangerTests/BrowserPageTests.swift::BrowserPageTests.testRemembersKeyOfMusicPage",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testCatchesUpAfterLateFirstReply",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testFragmentedMP4",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLS",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP3",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSOfMP4",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testHLSWithSeparateSound",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testM4A",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testMP3",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testMP4",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testMP4WithTableAtEnd",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testNoGapBeforeNextPieceIsRead",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testScrambledHLS",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsEvenIfFirstRequestIsSilent",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenOneReplyIsLate",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStaysQuietWhenSoundRunsOutWhileDeciding",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testVaryingMP3",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testWave",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testAcceptsWholeFile",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testAsksAgainOverAnotherConnection",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testAsksOnlyForThePartItNeeds",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testDoesNotAskAgainForWhatIsArriving",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testGoesOnlyToPublicPlaces",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testRefusesTooMuch",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testRefusesWhatIsNotSound",
+  "ios/KeyChangerTests/MediaLoaderTests.swift::MediaLoaderTests.testTellsWhereItCameFrom",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testChangesKeyOnOtherSites",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSearchesAndClearsSiteData",
+]
+
+[[later]]
+step = "映像と音のずれを直す"
+why = "まだ、直す画面がない"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSyncCanBeAdjusted",
+  "ios/KeyChangerTests/SoundLeadTests.swift::SoundLeadTests.testMovesByStepsInsideRange",
+  "ios/KeyChangerTests/SoundLeadTests.swift::SoundLeadTests.testTellsWhatItDoes",
+  "ios/KeyChangerUITests/OpenPageTests.swift::OpenPageTests.testSwipingOverButtonDoesNotPressIt",
+]
+
+[[later]]
+step = "共有やショートカットから開く"
+why = "まだ、アプリの中からしか開けない"
+tests = [
+  "ios/KeyChangerTests/OpenPageIntentTests.swift::OpenPageIntentTests.testOpensPageInApp",
+  "ios/KeyChangerTests/OpenPageIntentTests.swift::OpenPageIntentTests.testRefusesTextWithoutLink",
+]
+
+[[later]]
+step = "ほかのサイト: 1 つのファイルや HLS で届く音を調べる場面(移したテストから外した分)"
+why = "まだ、YouTube の届き方(細切れ)の音しか変えられない。移したテストは、細切れの場面だけを調べている"
+tests = [
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testChangesKeyAfterOneSlowReplyForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testDoesNotGiveUpWhileSoundIsComingForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testDoesNotRestartForJitterForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testJoinsSmoothlyAfterGoingBackForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsKeyUntilEndForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeepsPlayingWhileWaitingForLatePieceForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testKeyStaysWhileSpeedSlidesForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testOriginalSoundReturnsWhenDecoderHangsForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testPiecesJoinSmoothlyForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundComesBackWhenOutputGetsStuckForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testSoundStartsOnceAfterSkipForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testStartsWithoutGapWhenDataIsSlowForFiles",
+  "ios/KeyChangerTests/DeliveryTests.swift::DeliveryTests.testWaitsQuietlyUntilVideoStartsMovingForFiles",
+  "ios/KeyChangerTests/KeyShiftScriptTests.swift::KeyShiftScriptTests.testLogHasOnlyTimesAndNumbersForFiles",
+]

@@ -1,0 +1,33 @@
+# すべての変更で、不具合の台帳と PC 版のテストを確かめる(1〜2 分)
+name: 不具合を繰り返さない検査
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  bug-ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}  # 配る版そのものを検査する
+          persist-credentials: false
+      - name: 台帳のすべての不具合に、見張りのテストがあるか確かめる
+        run: python3 checks/check_bugs.py
+      - name: 必要な部品を入れる
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r requirements.txt -r requirements-dev.txt
+      - name: PC 版と検査プログラムのテスト
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -v -rs | tee pc.log
+      - name: 台帳の不具合を見張るテストが、合格しているか確かめる
+        run: python3 checks/check_bugs.py --passed pc.log --in tests

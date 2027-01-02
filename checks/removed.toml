@@ -1,0 +1,34 @@
+# 消した機能の一覧
+#
+# アプリから外すと決めた機能を 1 つずつ書く。目印がアプリのコードに残っていると、自動検査が落ちる。
+# 機能を消すときは、①ここに足して、落ちるのを見る ②コードとテストを消す、の順に進める。行は消さない。
+# 台帳(bugs.toml)で「廃止」と書けるのは、ここにある機能だけ。
+#
+#   feature   機能の名前
+#   approval  本人が「外す」と決めた記録へのリンク
+#   marks     その機能だけで使うコードの名前
+
+[[removed]]
+feature = "歌詞検索"
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
+marks = ["LyricsPage", "lyrics(for", "歌詞", "SafariServices"]
+
+[[removed]]
+feature = "再生履歴"
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
+marks = ["History", "HeardSong", "SavedFile", "履歴"]
+
+[[removed]]
+feature = "続けて流す"
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
+marks = ["QueuedSong", "QueueCard", "mayPlayNext", "isContinuing", "repeatsQueue", "showSampleQueue", "続けて流す", "全部くり返す"]
+
+[[removed]]
+feature = "リピート"
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
+marks = ["RepeatPicker", "repeatMode", "Repeat.", "Repeat?", "enum Repeat", ".repeat(", "isLoopOurs", "wantsLoop", '"ここから"', '"ここまで"', "くり返し中", '"リピート"']
+
+[[removed]]
+feature = "音の効果"
+approval = "https://claude.ai/artifact/N7aNcBEgPZjP2bgDzub58k#9ed29701-c0f8"
+marks = ["SoundEffects", "SoundSheet", "SoundPad", "TurnList", "KeyTurn", "EffectLevel", "Roughness", "roughness", "isLinked", "tapeKey", "canReshapeSound", "sound-shaper", "soundShaper", "shaper", "keepsVoice", "keepVoice", "quietCenter", "turnAt", "AVAudioUnitVarispeed", "AVAudioUnitReverb", "AVAudioUnitEQ", "音の効果"]
