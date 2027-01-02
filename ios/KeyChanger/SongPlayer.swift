@@ -50,17 +50,6 @@ final class SongPlayer: Playback {
         }
     }
 
-    /// 続けて流す曲。1 曲だけ開いているときは空
-    private(set) var queue: [QueuedSong] = []
-    /// いまの曲が、続けて流す曲の何番目か(0 から)
-    private(set) var place: Int?
-    /// 最後の曲のあと、最初の曲へ戻るか
-    var repeatsQueue = false
-    /// 次の曲の用意ができたら、すぐ鳴らすか。用意している間に止めたら、鳴らさない
-    @ObservationIgnored private var isContinuing = false
-    /// 続けて流す次の曲を、鳴らしてよいか。再生の管理役に聞く
-    @ObservationIgnored var mayPlayNext: (() async -> Bool)?
-
     @ObservationIgnored private let graph = KeyChangeGraph()
     @ObservationIgnored private var file: AVAudioFile?
     /// 今の再生を始めた位置(コマ数)。止まっているときは、次に再生する位置。
@@ -98,8 +87,6 @@ final class SongPlayer: Playback {
         } else {
             try load(newSong)
         }
-        queue = []
-        place = nil
     }
 
     func cancelLoading() {
@@ -161,60 +148,6 @@ final class SongPlayer: Playback {
         book?.remember(currentSong)
     }
 
-    // MARK: - 続けて流す
-
-    /// 選んだファイルを開く。何曲かあれば、名前の順に続けて流す
-    func open(_ sources: [URL]) async {
-        if sources.count == 1 {
-            do { try await load(.file(sources[0])) } catch { show(error) }
-            return
-        }
-        let sorted = sources.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-        await change(to: sorted.compactMap { QueuedSong($0) }, at: 0, step: 1, plays: false)
-    }
-
-    func play(at place: Int) async { await change(to: queue, at: place, step: 1, plays: true) }
-    func next() async { await move(1, plays: isPlaying) }
-    func previous() async { await move(-1, plays: isPlaying) }
-
-    /// 次(step が 1)や前(-1)の曲があるか
-    func hasSong(_ step: Int) -> Bool {
-        guard let place else { return false }
-        return repeatsQueue || queue.indices.contains(place + step)
-    }
-
-    private func move(_ step: Int, plays: Bool) async {
-        if let place, hasSong(step) { await change(to: queue, at: place + step, step: step, plays: plays) }
-    }
-
-    /// 一覧の start 番目を開く。開けない曲は飛ばし、step の向きに次を試す。どれも開けなければ、いまの曲を残す。
-    private func change(to list: [QueuedSong], at start: Int, step: Int, plays: Bool) async {
-        guard !isLoading else { return }
-        isContinuing = plays
-        var skipped = "", isOpen = false
-        for i in 0..<list.count where !isOpen {
-            var index = start + step * i
-            if repeatsQueue { index = (index + list.count) % list.count }
-            guard list.indices.contains(index) else { break }
-            let item = list[index]
-            do {
-                try load(try await importing { try SongImporter.importSong(from: item.bookmark) })
-                queue = list
-                place = index
-                isOpen = true
-            } catch is CancellationError {
-                return  // 用意している間に、別の曲を選んだ
-            } catch {
-                skipped += "「\(item.title)」"
-            }
-        }
-        if !skipped.isEmpty { errorMessage = skipped + "は開けなかったので、飛ばしました。" }
-        if list.isEmpty { show(SongError.unreadable) }
-        let number = loading
-        if isOpen, isContinuing, await mayPlayNext?() ?? true, isContinuing, number == loading { play() }
-        if number == loading { isContinuing = false }
-    }
-
     // MARK: - 再生
 
     /// 管理役が呼ぶ
@@ -257,7 +190,6 @@ final class SongPlayer: Playback {
     }
 
     func pause() {
-        isContinuing = false
         halt()
         releaseOutput()
     }
@@ -330,7 +262,7 @@ final class SongPlayer: Playback {
         stopNode()
         graph.engine.pause()
         startFrame = file.length
-        if hasSong(1) { Task { await move(1, plays: true) } } else { releaseOutput() }
+        releaseOutput()
     }
 
     // MARK: - 音の出口の知らせ(SoundNotices)のために
@@ -339,12 +271,4 @@ final class SongPlayer: Playback {
     /// 電話などの知らせが、このファイルの音のことか
     var isUsingOutput: Bool { holdsOutput }
     func outputHasChanged() { needsNewOutput = true }
-
-    #if DEBUG
-    /// 画面の確認に使う、名前だけの一覧
-    func showSampleQueue(_ titles: [String]) {
-        queue = titles.map { QueuedSong(title: $0, bookmark: Data()) }
-        place = 0
-    }
-    #endif
 }

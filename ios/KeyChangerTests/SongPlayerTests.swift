@@ -112,17 +112,6 @@ final class SongPlayerTests: XCTestCase {
         XCTAssertEqual(player.song?.title, "3", "読み込み中に選んだ曲が、無視された")
         XCTAssertTrue(player.isPlaying)
         XCTAssertFalse(player.isLoading)
-
-        // 続けて流すときも同じ
-        player.pause()
-        await player.open([songs[0], songs[1]])
-        player.play()
-        let changing = Task { await player.next() }
-        await waitUntilLoading()
-        player.pause()
-        await changing.value
-        XCTAssertEqual(player.place, 1)
-        XCTAssertFalse(player.isPlaying, "止めたのに、次の曲が鳴り始めた")
     }
 
     func testSkipStaysInsideSong() throws {
